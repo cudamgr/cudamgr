@@ -43,10 +43,8 @@ multi-gigabyte download only appears there.
 ## What the fix needs
 
 Three properties. **Not system-wide**, so no root and nothing shadowed.
-**Per-project resolvable**, from a file in the repo. And **cross-platform**,
-because every switcher I could find was a bash script, a batch file or a Docker
-image, while Windows gets a 3 GB `.exe` per version plus PATH archaeology in the
-registry.
+**Per-project resolvable**, from a file in the repo. And **cross-platform**:
+every switcher I could find was a bash script, a batch file or a Docker image.
 
 NVIDIA already publishes the raw material: each toolkit is a set of independent
 tarballs plus a JSON manifest per release, carrying a `sha256` per artifact. You
@@ -80,10 +78,9 @@ $ cudamgr install 12.6 --minimal
   ✅ CUDA 12.6.3 installed at ~/.cudamgr/versions/12.6.3
 ```
 
-82.5 MB rather than 3.3 GB: minimal is `cuda_nvcc`, `cuda_cudart`, `cuda_cccl`,
-`cuda_nvrtc`, `cuda_nvtx` and `cuda_profiler_api`. The default profile adds
-cuBLAS, cuFFT, cuSOLVER, cuSPARSE and friends; `--full` is everything except
-driver libraries, Nsight, docs and demos.
+82.5 MB rather than 3.3 GB, because minimal is the compiler, runtime and headers
+and nothing else. The default profile adds cuBLAS, cuFFT, cuSOLVER and cuSPARSE;
+`--full` is everything except driver libraries, Nsight, docs and demos.
 
 Driver libraries are excluded from every profile deliberately. They belong to
 your kernel module, and a second copy on `LD_LIBRARY_PATH` is how you get a black
@@ -129,13 +126,32 @@ $ eval "$(cudamgr init)"     # add the printed lines to ~/.bashrc once
 automatically, walking up to the nearest file. `init` emits hooks for bash, zsh,
 fish and PowerShell.
 
+## cuDNN, which is where people actually get stuck
+
+PyTorch and TensorFlow link against cuDNN, and building either from source — or
+compiling any C/C++ inference code — needs it as a system library. Getting it
+that way has meant conda, an `nvidia/cuda` image, or a login-gated `.deb`. cuDNN
+is not in the CUDA redist manifest; it has its own SHA256-manifested redist, with
+separate cuda11 and cuda12 builds.
+
+```console
+$ cudamgr cudnn install 9.5 --cuda 11.8
+$ cudamgr cudnn list
+```
+
+That first command measured 702.8 MB and resolved to cuDNN 9.5.1.17 (cuda11,
+released 2024-10-25). It extracts into the toolkit's own `include/` and `lib/`, so
+`eval "$(cudamgr env 11.8)"` finds it — there is no second activation mechanism.
+A C program built against the installed headers and linked against the installed
+`libcudnn` printed `cudnn runtime version: 90501`, and a merge that fails is
+rolled back, leaving the toolkit as it was.
+
 ## Why it prints shell code
 
 A process cannot modify its parent's environment, so `cudamgr env` emits shell
-code and you `eval` it — setting `CUDA_HOME`, `CUDA_PATH`, `PATH` and
-`LD_LIBRARY_PATH`, and stripping previously activated versions from `PATH` first
-so switching repeatedly cannot stack. `nvm` is a shell function for the same
-reason.
+code and you `eval` it. `nvm` is a shell function for the same reason. It sets
+`CUDA_HOME`, `CUDA_PATH`, `PATH` and `LD_LIBRARY_PATH`, stripping previously
+activated versions from `PATH` first so switching repeatedly cannot stack.
 
 `CUDA_HOME` matters more than `PATH`: CMake's `FindCUDAToolkit`, PyTorch's
 `cpp_extension` and most CUDA-aware build systems read it. `nvcc` on `PATH`
@@ -144,10 +160,11 @@ the toolkit.
 
 ## What it does not do
 
-No cuDNN or TensorRT yet. No resumed downloads — a dropped 3 GB transfer
-restarts, and that is the first thing I would fix. x86_64 only; aarch64 is
-refused rather than downloading binaries that cannot run. No macOS: NVIDIA
-stopped shipping a modern toolkit after 10.2, and the binary says so.
+No TensorRT yet, and cuDNN is verified on Linux only. No resumed downloads — a
+dropped 3 GB transfer restarts, and that is the first thing I would fix. x86_64
+only; aarch64 is refused rather than downloading binaries that cannot run. No
+macOS: NVIDIA stopped shipping a modern toolkit after 10.2, and the binary says
+so.
 
 ## Trying it
 

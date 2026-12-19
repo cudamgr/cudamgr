@@ -27,17 +27,19 @@ you the newest CUDA you can actually run. `install 12.6 --minimal` pulls NVIDIA'
 own redistributables — 82.5 MB rather than 3.3 GB — checks every SHA256 against
 NVIDIA's manifest, and unpacks them under `~/.cudamgr`. No root, nothing
 system-wide. `cudamgr pin 12.6` writes a `.cuda-version`, and the shell hook from
-`cudamgr init` applies it when you `cd`.
+`cudamgr init` applies it when you `cd`. cuDNN works the same way — `cudamgr cudnn
+install 9.5 --cuda 12.6` merges it into the toolkit you already have, so the same
+`eval` finds it.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/cudamgr/cudamgr/main/install.sh | sh
 ```
 
 **Honest about 0.1.1.** x86_64 only — aarch64 is refused rather than downloading
-binaries that cannot run. No cuDNN or TensorRT yet. No resumed downloads, so a
-dropped 3 GB transfer restarts; that is the first thing I will fix. macOS is out
-of scope because CUDA left macOS after 10.2. Cleanup is `cudamgr uninstall` plus
-deleting `~/.cudamgr`.
+binaries that cannot run. No TensorRT yet, and cuDNN is verified on Linux only.
+No resumed downloads, so a dropped 3 GB transfer restarts; that is the first
+thing I will fix. macOS is out of scope because CUDA left macOS after 10.2.
+Cleanup is `cudamgr uninstall` plus deleting `~/.cudamgr`.
 
 Tell me what breaks first — that is worth more to me today than an upvote.
 
@@ -73,8 +75,11 @@ conda, or Docker? Genuinely curious which one I should support best.
   first, or change this comment to name `0.1.0` and drop the claim that the
   `11.8` install works.
 - **The limits paragraph stays.** It is the single most credibility-generating
-  block on the page, and it pre-empts four replies that would otherwise be
-  gotchas. Do not let anyone edit it out for being "negative".
+  block on the page, and it pre-empts the replies that would otherwise be
+  gotchas. Do not let anyone edit it out for being "negative". cuDNN moved from
+  this paragraph to the paragraph above because it now works; what is left here
+  (TensorRT, resumed downloads, aarch64, macOS, Linux-only verification) must
+  stay.
 - **The closing question is the same one from the plan.** It is concrete, it has
   three named answers, and each answer tells you which competitor to
   differentiate against next.

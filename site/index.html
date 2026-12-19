@@ -265,10 +265,11 @@
   .fcard-body{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px;padding:20px 15px 22px}
   .fcard h3{margin:0 0 10px;font-size:12px;letter-spacing:.06em;text-transform:uppercase;font-weight:700}
   .fcard p{margin:0;font-size:12px;line-height:1.8;color:var(--muted);max-width:54ch}
+  .fcard p+p{margin-top:10px}
   .snippet{
     margin:0;background:var(--dark);border:1px solid var(--ink);color:#e6edf3;
     padding:14px 16px;white-space:pre-wrap;overflow-wrap:anywhere;
-    font:400 11.5px/1.85 var(--mono);
+    font:400 11.5px/1.85 var(--mono);align-self:start;
   }
   .snippet .p{color:var(--accent)}
   .snippet .c{color:#8b949e}
@@ -502,6 +503,7 @@
         <li>~4 MB binary</li>
         <li>Windows + Linux</li>
         <li>Driver untouched</li>
+        <li>cuDNN 9.5</li>
       </ul>
     </div>
   </section>
@@ -544,7 +546,7 @@
   <section class="section blueprint" id="features" aria-labelledby="features-title">
     <div class="wrap">
       <p class="kicker"><span class="dot" aria-hidden="true"></span>What it does</p>
-      <h2 id="features-title"><span class="line">Three commands</span> <span class="line">do the work</span></h2>
+      <h2 id="features-title"><span class="line">Four commands</span> <span class="line">do the work</span></h2>
       <p class="section-sub">CudaMgr never edits your system CUDA install or your driver. It prints shell code and lets your shell apply it.</p>
 
       <div class="fcards">
@@ -627,6 +629,23 @@
               <a href="../assets/gallery/01-doctor.png" aria-label="Open the doctor screenshot at full size">Full size</a>
             </figcaption>
           </figure>
+        </article>
+
+        <article class="fcard">
+          <div class="fcard-head"><span><span class="idx">04</span> / cuDNN</span><span>cudamgr cudnn</span></div>
+          <div class="fcard-body">
+            <div>
+              <h3>cuDNN, merged into the toolkit</h3>
+              <p>cuDNN is not in the CUDA redist manifest: it has its own SHA256-manifested redist, with separate cuda11 and cuda12 builds. <code>cudamgr cudnn install 9.5 --cuda 12.6</code> extracts into that toolkit's own <code>include/</code> and <code>lib/</code>, so the <code>eval "$(cudamgr env 12.6)"</code> you already use finds it. There is no second activation mechanism.</p>
+              <p>The measured run: <code>cudamgr cudnn install 9.5 --cuda 11.8</code> downloaded 702.8 MB, resolved to cuDNN 9.5.1.17 (cuda11, released 2024-10-25) and exited 0. A C program compiled against the installed headers and linked against the installed libcudnn printed <code>cudnn runtime version: 90501</code>. A merge that fails is rolled back, leaving the toolkit as it was.</p>
+            </div>
+            <pre class="snippet" tabindex="0" role="region" aria-label="Terminal example: install cuDNN into a toolkit and activate that toolkit"><code><span class="c"># separate cuda11 / cuda12 builds</span>
+<span class="p">$</span> cudamgr cudnn install 9.5 --cuda 12.6
+<span class="p">$</span> cudamgr cudnn list
+
+<span class="c"># same activation as any other toolkit</span>
+<span class="p">$</span> eval "$(cudamgr env 12.6)"</code></pre>
+          </div>
         </article>
 
       </div>
@@ -715,18 +734,28 @@
         </div>
         <div class="limit">
           <span class="num">02</span>
-          <h3>No cuDNN or TensorRT</h3>
-          <p>CudaMgr installs CUDA toolkit components only. Deep-learning libraries are not managed yet.</p>
+          <h3>cuDNN does not cross CUDA majors</h3>
+          <p>cuDNN is supported now, but NVIDIA publishes separate cuda11 and cuda12 redistributables. An install is tied to the toolkit whose major you name, so there is no shared copy across majors.</p>
         </div>
         <div class="limit">
           <span class="num">03</span>
+          <h3>No TensorRT</h3>
+          <p>CudaMgr installs the CUDA toolkit and cuDNN. TensorRT is not managed yet: no download, merge or version switching for it.</p>
+        </div>
+        <div class="limit">
+          <span class="num">04</span>
+          <h3>Windows cuDNN is unverified</h3>
+          <p>The Windows cuDNN path is implemented but has not been verified on Windows. Treat it as untested for now.</p>
+        </div>
+        <div class="limit">
+          <span class="num">05</span>
           <h3>macOS is out of scope</h3>
           <p>NVIDIA stopped shipping a modern CUDA toolkit for macOS after 10.2, and CudaMgr does not pretend otherwise.</p>
         </div>
         <div class="limit">
-          <span class="num">04</span>
-          <h3>0.1.x</h3>
-          <p>Early software: an interrupted <code>cudamgr download</code> starts over from zero, and the Windows install path has had less real-world testing than Linux.</p>
+          <span class="num">06</span>
+          <h3>No resumed downloads</h3>
+          <p>Downloads do not resume yet: a dropped 3 GB transfer restarts from zero.</p>
         </div>
       </div>
 

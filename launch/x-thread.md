@@ -83,16 +83,16 @@ install --dry-run prints the plan and downloads nothing.
 
 ---
 
-**9/ — 230 chars**
+**9/ — 266 chars**
 
-What it does not do, so you do not find out the hard way:
+cuDNN now installs. cudamgr cudnn install 9.5 --cuda 12.6 drops it into the toolkit you already have, so the same eval finds it.
 
-- no cuDNN or TensorRT yet
-- no resumed downloads (a dropped 3 GB transfer restarts)
-- x86_64 only; aarch64 is refused
-- macOS is out, CUDA left it after 10.2
+What it still does not do:
 
-Apache-2.0.
+- TensorRT
+- resumed downloads (a dropped 3 GB transfer restarts)
+- aarch64
+- macOS, CUDA left it after 10.2
 
 ---
 
@@ -122,7 +122,10 @@ What do you actually use to juggle CUDA versions - update-alternatives, conda, o
   before posting and the component count differs, use the number you saw. The
   `~1.1 GB` and `~3.3 GB` figures are the documented profile sizes in README.md.
 - **Post 9 is non-negotiable.** Stating the limits up front is what makes the
-  rest of the thread credible, and it pre-empts the four gotcha replies.
+  rest of the thread credible, and it pre-empts the gotcha replies. It now leads
+  with cuDNN shipping and keeps four limits: TensorRT, resumed downloads,
+  aarch64, macOS. Do not trim the list to make room for the news — the list is
+  the reason the news is believable.
 - **Post 10's question is the point of the thread.** Reply to everyone who
   answers it; that is where the installs come from.
 - **Timing:** post the morning after the Product Hunt launch (24 December PT),

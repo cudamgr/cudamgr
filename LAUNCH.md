@@ -144,9 +144,10 @@ followed by a working install command.
 > verifies every SHA256, and unpacks them under `~/.cudamgr` — no root, nothing
 > system-wide. `echo 12.6 > .cuda-version` pins it per project.
 >
-> Being honest about 0.1.0: x86_64 only, no cuDNN/TensorRT yet, and macOS is out
-> of scope because CUDA left macOS. `cudamgr uninstall` plus deleting `~/.cudamgr`
-> is the whole cleanup.
+> Being honest about 0.1.0: x86_64 only, no TensorRT yet — cuDNN now installs
+> (`cudamgr cudnn install 9.5 --cuda 12.6`), though it is verified on Linux only.
+> macOS is out of scope because CUDA left macOS. `cudamgr uninstall` plus deleting
+> `~/.cudamgr` is the whole cleanup.
 >
 > What do you use today to juggle CUDA versions — `update-alternatives`, conda, or
 > Docker? Curious which one I should support best.
@@ -291,7 +292,8 @@ In rough priority order, based on what people will actually ask for:
 
 1. **Resumable downloads** — a 3 GB transfer on conference wifi will fail, and
    re-downloading from zero is the #1 complaint to expect.
-2. **cuDNN / TensorRT** — same manifest pattern, `libcuvm` already does it.
+2. **TensorRT** — cuDNN shipped (`cudamgr cudnn install`); TensorRT is the same
+   manifest pattern, and `libcuvm` already does it.
 3. **`--json` on `doctor` and `list`** so CudaMgr can be a CI preflight gate.
 4. **Proxy support** — the config keys exist and are currently ignored.
 5. **Self-update**.

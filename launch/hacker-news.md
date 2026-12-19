@@ -60,6 +60,10 @@ driver libraries are never installed into a user prefix — shadowing the system
 driver with a second copy on `LD_LIBRARY_PATH` is a good way to break a working
 desktop.
 
+**cuDNN has its own manifest.** It is not in the CUDA redist above: it has a
+separate SHA256-manifested redist, with separate cuda11 and cuda12 builds. `cudamgr cudnn install 9.5 --cuda 12.6` merges it into an existing
+toolkit so the same `eval` finds it.
+
 **Nothing goes outside your home directory.** No root, no `apt`, no system
 state. Everything is under `~/.cudamgr`, and `uninstall` refuses to delete
 anything outside it. A failed install now removes its own partial tree, so a
@@ -72,11 +76,12 @@ refused outright, symlink entries are skipped, and there is a hard ceiling on
 extracted bytes. Downloads are HTTPS-only with a bounded redirect policy that
 will not downgrade to plain HTTP.
 
-What it does **not** do: no cuDNN or TensorRT yet, and no resumable downloads —
-if a 3 GB transfer drops you restart it, which is the first thing I would fix.
-x86_64 only; aarch64 is refused with a message rather than downloading binaries
-that cannot run. macOS is not supported and will not be: NVIDIA stopped shipping
-a modern toolkit after 10.2. It is Apache-2.0 and it ships no NVIDIA binaries.
+What it does **not** do: no TensorRT yet, and no resumable downloads — if a 3 GB
+transfer drops you restart it, which is the first thing I would fix. x86_64 only;
+aarch64 is refused with a message rather than downloading binaries that cannot
+run. cuDNN installs on Windows but has only been verified on Linux. macOS is not
+supported and will not be: NVIDIA stopped shipping a modern toolkit after 10.2.
+It is Apache-2.0 and it ships no NVIDIA binaries.
 
 Install:
 
