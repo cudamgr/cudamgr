@@ -152,3 +152,7 @@ In rough priority order, based on what people will actually ask for:
 4. **Proxy support** — the config keys exist and are currently ignored.
 5. **Self-update**.
 6. **Mirrors** for users who cannot reach NVIDIA's CDN directly.
+7. **Drop `chrono`.** RustSec flags it as unmaintained (RUSTSEC-2026-0543); it is
+   currently ignored in `deny.toml` because it only stamps install timestamps
+   and never parses untrusted input. Replacing it with epoch seconds changes the
+   registry format, so it belongs in a normal release rather than launch week.
