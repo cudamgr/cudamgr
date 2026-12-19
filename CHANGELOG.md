@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-20
+
+### Fixed
+
+- `eval "$(cudamgr env)"` no longer aborts a shell that has `set -e` and
+  `pipefail`. The emitted script filtered `LD_LIBRARY_PATH` through `grep -v`,
+  which exits 1 when it removes *every* entry — the state the previous activation
+  leaves behind — and under `pipefail` that failed the assignment and killed the
+  caller. The first `eval` worked and the second one silently ended the script,
+  which is why it survived until a CI job switched toolkits twice. Both the
+  pipeline and the script's final status are now guarded.
+
 ## [0.5.1] - 2026-12-20
 
 A patch for the release above: the $GITHUB_ENV parser detail below is the whole

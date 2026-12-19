@@ -255,13 +255,16 @@ pub fn render_env(cuda_home: &Path, versions_root: &Path, shell: Shell) -> Strin
                 r#"# cudamgr: activate CUDA at {home}
 export CUDA_HOME={home_q}
 export CUDA_PATH="$CUDA_HOME"
-_cudamgr_path() {{ printf '%s' "${{1-}}" | tr ':' '\n' | grep -vF "$2" | paste -sd ':' -; }}
+_cudamgr_path() {{ printf '%s' "${{1-}}" | tr ':' '\n' | grep -vF "$2" | paste -sd ':' - || true; }}
 _cudamgr_rest="$({{ _cudamgr_path "${{PATH-}}" {root_q}; }})"
 if [ -n "$_cudamgr_rest" ]; then export PATH={bin_q}:$_cudamgr_rest; else export PATH={bin_q}; fi
 _cudamgr_libs="$({{ _cudamgr_path "${{LD_LIBRARY_PATH-}}" {root_q}; }})"
 if [ -n "$_cudamgr_libs" ]; then export LD_LIBRARY_PATH={lib_q}:$_cudamgr_libs; else export LD_LIBRARY_PATH={lib_q}; fi
 unset _cudamgr_rest _cudamgr_libs
 unset -f _cudamgr_path 2>/dev/null || true
+# Ending on a command that always succeeds keeps `eval "$(cudamgr env)"` at status
+# 0 even under `set -e`; see the comment in the test for why that matters.
+:
 "#,
                 home = home,
                 home_q = quote_posix(&home),
@@ -887,5 +890,74 @@ mod tests {
             assert_eq!(Shell::parse(shell.name()).expect("parses"), shell);
         }
         assert_eq!(Shell::parse("gha").expect("alias"), Shell::Github);
+    }
+
+    /// `eval "$(cudamgr env)"` must not fail a shell that has `set -e` and
+    /// `pipefail` on — which is every CI job and most well-written scripts.
+    ///
+    /// It did. `_cudamgr_path` filters entries through `grep -vF`, and `grep`
+    /// exits 1 when it filters *everything out*. Under `pipefail` that fails the
+    /// pipeline, the `_cudamgr_rest="$(...)"` assignment inherits the failure, and
+    /// `set -e` then kills the caller's script. The symptom is a job that dies
+    /// silently right after "Active CUDA version is now 12.6.3", which reads like
+    /// anything but a shell-quoting bug. Found by the Setup CudaMgr action's
+    /// switch test on a real runner.
+    ///
+    /// The test sources the generated script with `PATH` set to nothing but
+    /// cudamgr's own entries, which is exactly the case that empties grep's output.
+    #[cfg(unix)]
+    #[test]
+    fn the_rendered_script_succeeds_under_set_e_and_pipefail() {
+        use std::io::Write;
+
+        let base = std::env::temp_dir().join(format!("cudamgr-env-{}", std::process::id()));
+        std::fs::create_dir_all(&base).ok();
+
+        let root = base.clone();
+        let home = base.join("12.6.3");
+        let script = render_env(&home, &root, Shell::Bash);
+        let path = base.join("env.sh");
+        std::fs::File::create(&path)
+            .and_then(|mut f| f.write_all(script.as_bytes()))
+            .expect("write the rendered script");
+
+        // The trigger is `LD_LIBRARY_PATH` holding exactly one entry, and that
+        // entry being cudamgr's own: `grep -vF` then filters *everything* out,
+        // exits 1, `pipefail` fails the pipeline, the assignment inherits the
+        // failure and `set -e` aborts. That state is not artificial - it is what
+        // the first activation leaves behind, which is why the bug appeared on the
+        // *second* `cudamgr use` in a CI job and nowhere else.
+        //
+        // PATH keeps real directories so coreutils are reachable; without them the
+        // script fails for an unrelated reason and the test would prove nothing.
+        let run = std::process::Command::new("bash")
+            .arg("-c")
+            .arg(format!(
+                "set -euo pipefail; \
+                 PATH='/usr/bin:/bin:{}'; export PATH; \
+                 LD_LIBRARY_PATH='{}'; export LD_LIBRARY_PATH; \
+                 . '{}'; echo reached-the-end",
+                base.join("12.6.3/bin").display(),
+                base.join("12.6.3/lib64").display(),
+                path.display()
+            ))
+            .output();
+        let _ = std::fs::remove_dir_all(&base);
+
+        let Ok(run) = run else {
+            return; // no bash here
+        };
+        assert!(
+            run.status.success(),
+            "sourcing the env script failed (status {:?}):\n{}\n--- script ---\n{}",
+            run.status.code(),
+            String::from_utf8_lossy(&run.stderr),
+            script
+        );
+        assert!(
+            String::from_utf8_lossy(&run.stdout).contains("reached-the-end"),
+            "the script exited before finishing: {}",
+            String::from_utf8_lossy(&run.stdout)
+        );
     }
 }

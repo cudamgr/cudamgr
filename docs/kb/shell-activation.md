@@ -202,3 +202,37 @@ Tests: `github_dialect_emits_bare_key_value_lines`,
 `every_dialect_round_trips_through_its_name`. The round-trip test uses a path
 containing an apostrophe, because that is the character that separates a working
 quoter from a lucky one.
+
+## The rendered script must survive the caller's `set -e`
+
+`eval "$(cudamgr env)"` is the documented way to activate, and it is evaluated
+*inside* the caller's shell. If that shell has `set -e` and `pipefail` — every CI
+job, and most scripts written by careful people — then any command in the emitted
+script that returns non-zero kills the caller.
+
+The emitted script had two such commands:
+
+```sh
+_cudamgr_path() { printf '%s' "${1-}" | tr ':' '\n' | grep -vF "$2" | paste -sd ':' -; }
+_cudamgr_libs="$({ _cudamgr_path "${LD_LIBRARY_PATH-}" "$root"; })"
+```
+
+`grep -vF` exits **1** when it filters every line out. That happens whenever
+`LD_LIBRARY_PATH` consists entirely of cudamgr's own entries — which is exactly the
+state the *previous* activation leaves behind. So the first `eval` worked and the
+second one aborted the caller's script, with no message, right after
+`✅ Active CUDA version is now …`. It looked like a crash in the switching code and
+was actually a shell-quoting bug two layers away.
+
+Two guards, both needed:
+
+1. `|| true` on the pipeline inside `_cudamgr_path`, so a filter that removes
+   everything is not an error.
+2. A trailing `:` so the script's own exit status is 0 regardless of what the last
+   command did.
+
+Rule: **every command the renderer emits must be able to fail harmlessly.** The
+emitted script runs in someone else's shell under someone else's options; it does
+not get to assume a forgiving environment. `the_rendered_script_succeeds_under_set_e_and_pipefail`
+sources the output under `set -euo pipefail` with `LD_LIBRARY_PATH` set to a single
+cudamgr entry, and it fails with status 1 if either guard is removed.
