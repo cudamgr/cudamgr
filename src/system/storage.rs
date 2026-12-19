@@ -2,6 +2,12 @@ use crate::error::{CudaMgrResult, SystemError};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
+/// Bytes in a gibibyte, used for the human-facing fields.
+const GIB: u64 = 1024 * 1024 * 1024;
+
+/// Free space a toolkit needs, in GiB.
+const REQUIRED_GIB: u64 = 6;
+
 /// Storage and disk space information
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StorageInfo {
@@ -9,6 +15,14 @@ pub struct StorageInfo {
     pub total_space_gb: u64,
     pub install_path: String,
     pub has_sufficient_space: bool,
+    /// Why the probe failed, when it did.
+    ///
+    /// `Some` means the numbers above are placeholders and must be rendered as
+    /// "unknown": the volume could not be measured. The difference between "this
+    /// disk is full" and "we could not look" matters, so it is carried rather
+    /// than flattened into a zero.
+    #[serde(default)]
+    pub unknown_reason: Option<String>,
 }
 
 impl StorageInfo {
@@ -24,7 +38,56 @@ impl StorageInfo {
             total_space_gb,
             install_path,
             has_sufficient_space: available_space_gb >= required_space_gb,
+            unknown_reason: None,
         }
+    }
+
+    /// A volume that could not be measured, with the reason preserved.
+    ///
+    /// `has_sufficient_space` is true on purpose: a probe that failed is not
+    /// evidence of a full disk, and refusing to proceed on no evidence would turn
+    /// a missing `Get-Volume` into a blocked install.
+    pub fn unknown(install_path: &str, reason: String) -> Self {
+        Self {
+            available_space_gb: 0,
+            total_space_gb: 0,
+            install_path: install_path.to_string(),
+            has_sufficient_space: true,
+            unknown_reason: Some(reason),
+        }
+    }
+
+    /// Whether the volume was actually measured.
+    pub fn is_known(&self) -> bool {
+        self.unknown_reason.is_none()
+    }
+
+    /// Build from a byte-count probe, downgrading a failure to an explicit unknown.
+    pub fn from_probe(install_path: &str, probe: CudaMgrResult<(u64, u64)>) -> Self {
+        match probe {
+            Ok(bytes) => Self::from_bytes(install_path, bytes),
+            Err(error) => Self::unknown(install_path, error.to_string()),
+        }
+    }
+
+    fn from_bytes(install_path: &str, (available, total): (u64, u64)) -> Self {
+        Self::new(
+            available / GIB,
+            total / GIB,
+            install_path.to_string(),
+            REQUIRED_GIB,
+        )
+    }
+
+    /// Probe `install_path`, never failing.
+    ///
+    /// A failed or unreadable volume becomes an explicit unknown so `cudamgr
+    /// doctor` can still print the GPU, driver, compiler and CUDA sections.
+    pub fn detect_or_unknown(install_path: &Path) -> Self {
+        Self::from_probe(
+            &install_path.to_string_lossy(),
+            Self::get_disk_space(install_path),
+        )
     }
 
     /// Detect storage information for a given path
@@ -34,13 +97,7 @@ impl StorageInfo {
         // Get disk space information
         let (available_bytes, total_bytes) = Self::get_disk_space(install_path)?;
 
-        let available_gb = available_bytes / (1024 * 1024 * 1024);
-        let total_gb = total_bytes / (1024 * 1024 * 1024);
-
-        // CUDA typically requires 3-6 GB depending on version and components
-        let required_gb = 6;
-
-        Ok(Self::new(available_gb, total_gb, path_str, required_gb))
+        Ok(Self::from_bytes(&path_str, (available_bytes, total_bytes)))
     }
 
     /// Get default CUDA installation path for the current platform
@@ -109,30 +166,45 @@ impl StorageInfo {
         Ok((available_bytes, total_bytes))
     }
 
+    /// The drive a `Get-Volume -DriveLetter` query can name, if any.
+    ///
+    /// The cmdlet only understands a drive letter. A UNC path
+    /// (`\\server\share\...`), a volume mounted into a folder, or a relative path
+    /// has none — asking PowerShell anyway returned an empty string that failed
+    /// later as "EOF while parsing a value", which told the user nothing.
+    #[cfg(any(windows, test))]
+    fn drive_letter_for(path: &Path) -> Option<char> {
+        let text = path.to_string_lossy();
+        let mut chars = text.chars();
+        let letter = chars.next()?;
+        if !letter.is_ascii_alphabetic() || chars.next()? != ':' {
+            return None;
+        }
+        Some(letter.to_ascii_uppercase())
+    }
+
     /// Get disk space on Windows systems
     #[cfg(windows)]
     fn get_disk_space_windows(path: &Path) -> CudaMgrResult<(u64, u64)> {
-        use std::process::Command;
+        use crate::system::executable;
 
-        let path_buf = path.to_path_buf();
-        let drive_letter = path_buf
-            .components()
-            .next()
-            .and_then(|c| c.as_os_str().to_str())
-            .map(|s| s.trim_end_matches('\\').trim_end_matches('/'))
-            .unwrap_or("C:");
+        let drive_letter = Self::drive_letter_for(path).ok_or_else(|| {
+            SystemError::StorageCheck(format!(
+                "{} has no drive letter, so Get-Volume cannot measure it (a UNC share \
+                 or a folder mount has to be checked on the host holding the volume)",
+                path.display()
+            ))
+        })?;
 
         // Powershell command: Get-Volume -DriveLetter C | Select-Object -Property SizeRemaining, Size
-        // We strip the colon from drive letter for Get-Volume
-        let drive_char = drive_letter.trim_end_matches(':');
-
         let ps_command = format!(
-            "Get-Volume -DriveLetter {} | Select-Object -Property SizeRemaining, Size | ConvertTo-Json", 
-            drive_char
+            "Get-Volume -DriveLetter {} | Select-Object -Property SizeRemaining, Size | ConvertTo-Json",
+            drive_letter
         );
 
-        let output = Command::new("powershell")
-            .args(["-NoProfile", "-Command", &ps_command])
+        let output = executable::require("powershell")
+            .map_err(SystemError::StorageCheck)?
+            .args(["-NoProfile", "-NonInteractive", "-Command", &ps_command])
             .output()
             .map_err(|e| SystemError::StorageCheck(format!("Failed to run powershell: {}", e)))?;
 
@@ -152,22 +224,115 @@ impl StorageInfo {
         }
 
         let info: VolumeInfo = serde_json::from_str(&stdout).map_err(|e| {
-            SystemError::StorageCheck(format!("Failed to parse powershell output: {}", e))
+            // `Get-Volume` reports failures as a non-terminating error and still
+            // exits 0, so an empty stdout is the usual shape of "no such volume".
+            SystemError::StorageCheck(format!(
+                "Get-Volume -DriveLetter {} returned nothing usable: {}",
+                drive_letter, e
+            ))
         })?;
 
         Ok((info.size_remaining, info.size))
     }
 
     /// Check if there's enough space for installation
+    ///
+    /// An unmeasured volume answers `true`: nothing is known to be wrong, and the
+    /// caller must not refuse an install because a probe was unavailable.
     pub fn check_space_requirement(&self, required_gb: u64) -> bool {
-        self.available_space_gb >= required_gb
+        self.unknown_reason.is_some() || self.available_space_gb >= required_gb
     }
 
     /// Get human-readable space information
     pub fn format_space_info(&self) -> String {
-        format!(
-            "{:.1} GB available / {:.1} GB total",
-            self.available_space_gb as f64, self.total_space_gb as f64
-        )
+        match &self.unknown_reason {
+            Some(reason) => format!("unknown ({})", reason),
+            None => format!(
+                "{:.1} GB available / {:.1} GB total",
+                self.available_space_gb as f64, self.total_space_gb as f64
+            ),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn failed_probe_is_reported_as_unknown_with_the_reason() {
+        let reason = "Get-Volume: no MSFT_Volume objects found with property 'DriveLetter'";
+        let storage = StorageInfo::from_probe(
+            r"C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA",
+            Err(SystemError::StorageCheck(reason.to_string()).into()),
+        );
+
+        assert!(!storage.is_known());
+        assert_eq!(storage.available_space_gb, 0);
+        let formatted = storage.format_space_info();
+        assert!(formatted.contains("unknown"), "{formatted}");
+        assert!(formatted.contains(reason), "{formatted}");
+    }
+
+    #[test]
+    fn unknown_space_never_blocks_an_install() {
+        let storage = StorageInfo::unknown("/mnt/share", "probe failed".to_string());
+
+        assert!(storage.has_sufficient_space);
+        assert!(storage.check_space_requirement(REQUIRED_GIB));
+        assert!(storage.check_space_requirement(u64::MAX));
+    }
+
+    #[test]
+    fn a_measured_volume_still_reports_and_blocks() {
+        let roomy = StorageInfo::from_probe("/x", Ok((100 * GIB, 500 * GIB)));
+        assert!(roomy.is_known());
+        assert_eq!(roomy.available_space_gb, 100);
+        assert_eq!(roomy.total_space_gb, 500);
+        assert!(roomy.has_sufficient_space);
+        assert!(roomy.check_space_requirement(REQUIRED_GIB));
+        assert!(!roomy.check_space_requirement(200));
+        assert!(roomy.format_space_info().contains("100.0 GB available"));
+
+        let cramped = StorageInfo::from_probe("/x", Ok((GIB, 500 * GIB)));
+        assert!(!cramped.has_sufficient_space);
+        assert!(!cramped.check_space_requirement(REQUIRED_GIB));
+    }
+
+    #[test]
+    fn detecting_an_unreadable_path_does_not_panic() {
+        // Whatever the platform answers, the contract is a value, never a panic
+        // and never a silently missing reason.
+        let storage = StorageInfo::detect_or_unknown(Path::new("/cudamgr-no-such-volume/x"));
+
+        assert!(!storage.format_space_info().is_empty());
+        if !storage.is_known() {
+            assert!(!storage.unknown_reason.unwrap_or_default().is_empty());
+        }
+    }
+
+    #[test]
+    fn drive_letters_come_only_from_a_drive_prefix() {
+        assert_eq!(
+            StorageInfo::drive_letter_for(Path::new(r"C:\Users\me\.cudamgr")),
+            Some('C')
+        );
+        assert_eq!(
+            StorageInfo::drive_letter_for(Path::new("d:/data")),
+            Some('D')
+        );
+        assert_eq!(
+            StorageInfo::drive_letter_for(Path::new(r"\\server\share\cudamgr")),
+            None
+        );
+        assert_eq!(
+            StorageInfo::drive_letter_for(Path::new("/usr/local/cuda")),
+            None
+        );
+        assert_eq!(
+            StorageInfo::drive_letter_for(Path::new("relative\\path")),
+            None
+        );
+        assert_eq!(StorageInfo::drive_letter_for(Path::new("")), None);
     }
 }

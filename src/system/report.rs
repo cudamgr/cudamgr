@@ -54,9 +54,11 @@ impl SystemReportGenerator {
         // Detect distribution information
         let distro = super::distro::DistroInfo::detect()?;
 
-        // Detect storage information
+        // Detect storage information. A failed or unreadable volume must not
+        // abort the report: the probe downgrades to an explicit unknown, so the
+        // GPU, driver, compiler and CUDA sections still print.
         let storage_path = super::storage::StorageInfo::get_default_cuda_path();
-        let storage = super::storage::StorageInfo::detect(&storage_path)?;
+        let storage = super::storage::StorageInfo::detect_or_unknown(&storage_path);
 
         // Detect security information
         let security = super::security::SecurityInfo::detect()?;
@@ -229,6 +231,19 @@ impl SystemReportGenerator {
                         compiler.version
                     ));
                     has_warnings = true;
+                } else if compiler.name.contains("MSVC")
+                    && crate::system::compiler::CompilerInfo::is_msvc_newer_than_tested(
+                        &compiler.version,
+                    )
+                {
+                    // Same shape as the GCC case: the compiler is installed and
+                    // merely above the band we can vouch for, so say that instead
+                    // of "not detected" or a bare "may not work".
+                    warnings.push(format!(
+                        "MSVC {} is newer than any toolchain CudaMgr has verified against; nvcc may refuse it (pass -allow-unsupported-compiler at your own risk)",
+                        compiler.version
+                    ));
+                    has_warnings = true;
                 } else {
                     warnings.push(format!(
                         "Compiler {} {} may not be compatible with CUDA; install a supported version before building",
@@ -246,8 +261,12 @@ impl SystemReportGenerator {
             }
         }
 
-        // Check storage space
-        if !system_info.storage.has_sufficient_space {
+        // Check storage space. An unmeasured volume is a warning that names the
+        // reason, not an error and not "0 GB free".
+        if let Some(reason) = &system_info.storage.unknown_reason {
+            warnings.push(format!("Free space could not be checked: {}", reason));
+            has_warnings = true;
+        } else if !system_info.storage.has_sufficient_space {
             errors.push(format!(
                 "Insufficient disk space. Available: {} GB",
                 system_info.storage.available_space_gb
@@ -412,11 +431,14 @@ impl fmt::Display for SystemReport {
             writeln!(f, "Compiler: Not detected")?;
         }
 
-        writeln!(
-            f,
-            "Storage: {} GB available",
-            self.system_info.storage.available_space_gb
-        )?;
+        match &self.system_info.storage.unknown_reason {
+            Some(reason) => writeln!(f, "Storage: unknown ({reason})")?,
+            None => writeln!(
+                f,
+                "Storage: {} GB available",
+                self.system_info.storage.available_space_gb
+            )?,
+        }
         writeln!(
             f,
             "Admin Privileges: {}",
@@ -544,5 +566,156 @@ impl fmt::Display for super::cuda::ConflictType {
             }
             super::cuda::ConflictType::SymlinkConflict => write!(f, "Symlink Conflict"),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::system::distro::{DistroInfo, LinuxDistro, OsType, PackageManager};
+    use crate::system::driver::DriverInfo;
+    use crate::system::gpu::{GpuInfo, GpuVendor};
+    use crate::system::security::{PathConfigInfo, SecurityInfo};
+    use crate::system::storage::StorageInfo;
+
+    fn system_info(storage: StorageInfo) -> SystemInfo {
+        SystemInfo {
+            gpu: Some(GpuInfo {
+                name: "NVIDIA GeForce RTX 4090".to_string(),
+                vendor: GpuVendor::Nvidia,
+                memory_mb: Some(24_576),
+                compute_capability: Some((8, 9)),
+                driver_version: Some("576.52".to_string()),
+                pci_id: None,
+            }),
+            driver: Some(DriverInfo::new(
+                "576.52".to_string(),
+                true,
+                true,
+                Some("12.9".to_string()),
+            )),
+            compiler: Some(crate::system::compiler::CompilerInfo::new(
+                "GCC".to_string(),
+                "12.3.0".to_string(),
+                true,
+                Some("/usr/bin/gcc".to_string()),
+                true,
+            )),
+            distro: DistroInfo {
+                os_type: OsType::Linux(LinuxDistro::Generic("Test".to_string())),
+                name: "Test OS".to_string(),
+                version: "1.0".to_string(),
+                kernel_version: None,
+                package_manager: PackageManager::Unknown,
+            },
+            storage,
+            security: SecurityInfo {
+                secure_boot_enabled: false,
+                has_admin_privileges: false,
+                can_install_drivers: false,
+                uefi_mode: false,
+                secure_boot_details: None,
+                path_configuration: PathConfigInfo {
+                    cuda_in_path: false,
+                    conflicting_cuda_paths: Vec::new(),
+                    path_entries: Vec::new(),
+                    cuda_home_set: false,
+                    cuda_home_path: None,
+                },
+            },
+            wsl: None,
+            visual_studio: None,
+        }
+    }
+
+    fn detection() -> CudaDetectionResult {
+        CudaDetectionResult {
+            installations: Vec::new(),
+            conflicts: Vec::new(),
+            system_cuda: None,
+        }
+    }
+
+    /// A probe that could not read the volume is a warning that names the reason,
+    /// never "0 GB free" and never an error — `doctor` has to keep going.
+    #[test]
+    fn unknown_storage_is_a_warning_not_an_error() {
+        let reason = "Get-Volume -DriveLetter C returned nothing usable";
+        let system_info = system_info(StorageInfo::unknown(
+            r"\\server\share\CUDA",
+            reason.to_string(),
+        ));
+
+        let (mut recommendations, mut warnings, mut errors) = (Vec::new(), Vec::new(), Vec::new());
+        let status = SystemReportGenerator::analyze_compatibility(
+            &system_info,
+            &detection(),
+            &mut recommendations,
+            &mut warnings,
+            &mut errors,
+        );
+
+        assert!(
+            warnings.iter().any(|warning| warning.contains(reason)),
+            "the reason must reach the user: {warnings:?}"
+        );
+        assert!(
+            !errors
+                .iter()
+                .any(|error| error.contains("Insufficient disk space")),
+            "an unmeasured volume is not a full disk: {errors:?}"
+        );
+        assert!(
+            !recommendations
+                .iter()
+                .any(|recommendation| recommendation.contains("Sufficient disk space")),
+            "must not claim space it never measured: {recommendations:?}"
+        );
+        // Everything else is a healthy machine, so the unmeasured volume alone
+        // decides the status: a warning, not a failure.
+        assert!(
+            matches!(status, CompatibilityStatus::CompatibleWithWarnings),
+            "unmeasured storage must not escalate: {status:?}"
+        );
+
+        let report = SystemReport {
+            system_info,
+            cuda_detection: detection(),
+            compatibility_status: status,
+            recommendations,
+            warnings,
+            errors,
+        };
+        let rendered = report.to_string();
+
+        // Storage reads as unknown, with the reason, and the rest still prints.
+        assert!(rendered.contains("Storage: unknown"), "{rendered}");
+        assert!(rendered.contains(reason), "{rendered}");
+        assert!(
+            rendered.contains("GPU: NVIDIA GeForce RTX 4090"),
+            "{rendered}"
+        );
+        assert!(rendered.contains("Driver: NVIDIA 576.52"), "{rendered}");
+        assert!(rendered.contains("Admin Privileges:"), "{rendered}");
+    }
+
+    /// The measured path keeps its old rendering, so this change is only visible
+    /// where it should be.
+    #[test]
+    fn measured_storage_still_renders_gigabytes() {
+        let system_info = system_info(StorageInfo::from_probe("/x", Ok((100 << 30, 500 << 30))));
+
+        let report = SystemReport {
+            system_info,
+            cuda_detection: detection(),
+            compatibility_status: CompatibilityStatus::Compatible,
+            recommendations: Vec::new(),
+            warnings: Vec::new(),
+            errors: Vec::new(),
+        };
+        let rendered = report.to_string();
+
+        assert!(rendered.contains("Storage: 100 GB available"), "{rendered}");
+        assert!(!rendered.contains("Storage: unknown"), "{rendered}");
     }
 }

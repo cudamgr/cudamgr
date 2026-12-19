@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 // use std::collections::HashMap; // Unused import removed
 use crate::error::{CudaMgrResult, SystemError};
+#[cfg(not(target_os = "windows"))]
 use std::process::Command;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -94,10 +95,17 @@ impl DefaultGpuDetector {
             }
         }
 
-        // Fall back to platform-specific detection
+        // Fall back to platform-specific detection.
+        //
+        // CIM first: `wmic.exe` is an on-demand feature from Windows 11 24H2 and
+        // Server 2025 and is absent by default, while `Get-CimInstance` ships with
+        // every Windows that can run CUDA 12. `wmic` stays last for older machines
+        // whose PowerShell is blocked by AppLocker or Constrained Language Mode but
+        // whose legacy WMI CLI still works; on 24H2 it costs one failed spawn.
         #[cfg(target_os = "windows")]
         {
-            self.detect_windows_wmic_sync()
+            self.detect_windows_cim_sync()
+                .or_else(|_| self.detect_windows_wmic_sync())
         }
         #[cfg(not(target_os = "windows"))]
         {
@@ -159,7 +167,11 @@ impl DefaultGpuDetector {
     /// Detect NVIDIA GPUs using nvidia-smi (synchronous version)
     /// Queries compute_cap directly from the hardware — no hardcoded mapping needed
     pub fn detect_nvidia_smi_sync(&self) -> CudaMgrResult<Vec<GpuInfo>> {
-        let output = std::process::Command::new("nvidia-smi")
+        // Resolved to an absolute path first: on Windows a bare name lets
+        // CreateProcessW search the working directory for `nvidia-smi.exe`
+        // (see `system::executable`).
+        let output = super::executable::require("nvidia-smi")
+            .map_err(|e| SystemError::GpuDetection(format!("Failed to run nvidia-smi: {}", e)))?
             .args([
                 "--query-gpu=name,memory.total,driver_version,pci.bus_id,compute_cap",
                 "--format=csv,noheader,nounits",
@@ -217,7 +229,12 @@ impl DefaultGpuDetector {
 
     /// Detect NVIDIA GPUs using nvidia-smi (async version)
     async fn detect_nvidia_smi(&self) -> CudaMgrResult<Vec<GpuInfo>> {
-        let output = Command::new("nvidia-smi")
+        // Not installed means "no NVIDIA GPU here", not an error; a bare name
+        // would also let CreateProcessW search the working directory first.
+        let Ok(mut command) = super::executable::require("nvidia-smi") else {
+            return Ok(Vec::new());
+        };
+        let output = command
             .args([
                 "--query-gpu=name,memory.total,driver_version,pci.bus_id,compute_cap",
                 "--format=csv,noheader,nounits",
@@ -399,10 +416,65 @@ impl DefaultGpuDetector {
         REGISTRY.get_compute_capability(gpu_name)
     }
 
+    /// Detect GPUs on Windows through CIM (synchronous version).
+    ///
+    /// `Get-CimInstance` is the documented replacement for `wmic` and is present
+    /// on every Windows release CudaMgr supports, including the ones where
+    /// `wmic.exe` is no longer installed by default (Windows 11 24H2, Server 2025).
+    #[cfg(target_os = "windows")]
+    pub fn detect_windows_cim_sync(&self) -> CudaMgrResult<Vec<GpuInfo>> {
+        let script = "Get-CimInstance -ClassName Win32_VideoController | \
+                      Select-Object Name,DriverVersion,AdapterRAM | ConvertTo-Json -Compress";
+
+        let output = super::executable::require("powershell")
+            .map_err(|e| SystemError::GpuDetection(format!("Failed to run powershell: {}", e)))?
+            .args(["-NoProfile", "-NonInteractive", "-Command", script])
+            .output()
+            .map_err(|e| SystemError::GpuDetection(format!("Failed to run powershell: {}", e)))?;
+
+        if !output.status.success() {
+            return Err(SystemError::GpuDetection(
+                "Get-CimInstance failed: powershell exited non-zero".to_string(),
+            )
+            .into());
+        }
+
+        let rows = parse_video_controllers(&String::from_utf8_lossy(&output.stdout));
+        if rows.is_empty() {
+            return Err(SystemError::GpuDetection(
+                "Get-CimInstance returned no video controllers".to_string(),
+            )
+            .into());
+        }
+
+        Ok(rows
+            .into_iter()
+            .map(|row| {
+                let vendor = vendor_from_name(&row.name);
+                let compute_capability = if matches!(vendor, GpuVendor::Nvidia) {
+                    self.get_compute_capability(&row.name)
+                } else {
+                    None
+                };
+                GpuInfo {
+                    name: row.name,
+                    vendor,
+                    memory_mb: row.adapter_ram.map(|bytes| bytes / (1024 * 1024)),
+                    compute_capability,
+                    driver_version: row.driver_version,
+                    pci_id: None,
+                }
+            })
+            .collect())
+    }
+
     /// Detect GPUs on Windows using wmic (synchronous version)
     #[cfg(target_os = "windows")]
     pub fn detect_windows_wmic_sync(&self) -> CudaMgrResult<Vec<GpuInfo>> {
-        let output = std::process::Command::new("wmic")
+        // Last-resort fallback; resolved so the working directory is never
+        // searched for `wmic.exe`.
+        let output = super::executable::require("wmic")
+            .map_err(|e| SystemError::GpuDetection(format!("Failed to run wmic: {}", e)))?
             .args([
                 "path",
                 "win32_VideoController",
@@ -477,7 +549,12 @@ impl DefaultGpuDetector {
     /// Detect GPUs on Windows using wmic
     #[cfg(target_os = "windows")]
     async fn detect_windows_wmic(&self) -> CudaMgrResult<Vec<GpuInfo>> {
-        let output = Command::new("wmic")
+        let Ok(mut command) = super::executable::require("wmic") else {
+            return Err(
+                SystemError::GpuDetection("Failed to run wmic: not found".to_string()).into(),
+            );
+        };
+        let output = command
             .args([
                 "path",
                 "win32_VideoController",
@@ -561,7 +638,10 @@ impl GpuDetector for DefaultGpuDetector {
         if all_gpus.is_empty() {
             #[cfg(target_os = "windows")]
             {
-                if let Ok(gpus) = self.detect_windows_wmic().await {
+                // Same order as the synchronous path: CIM, then the legacy CLI.
+                if let Ok(gpus) = self.detect_windows_cim_sync() {
+                    all_gpus.extend(gpus);
+                } else if let Ok(gpus) = self.detect_windows_wmic().await {
                     all_gpus.extend(gpus);
                 }
             }
@@ -587,9 +667,126 @@ impl GpuDetector for DefaultGpuDetector {
         Ok(nvidia_gpus)
     }
 }
+/// One `Win32_VideoController` row as reported by CIM.
+#[cfg(any(windows, test))]
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct VideoController {
+    name: String,
+    driver_version: Option<String>,
+    adapter_ram: Option<u64>,
+}
+
+/// Vendor from an adapter name.
+///
+/// CIM and WMI both report only display names, so the vendor has to be inferred
+/// from the string; the CUDA-specific work is then gated on `GpuVendor::Nvidia`.
+#[cfg(any(windows, test))]
+fn vendor_from_name(name: &str) -> GpuVendor {
+    let lower = name.to_lowercase();
+    if lower.contains("nvidia") {
+        GpuVendor::Nvidia
+    } else if lower.contains("amd") || lower.contains("radeon") || lower.contains("ati ") {
+        GpuVendor::Amd
+    } else if lower.contains("intel") {
+        GpuVendor::Intel
+    } else {
+        GpuVendor::Unknown("Unknown".to_string())
+    }
+}
+
+/// Parse the JSON `Get-CimInstance … | ConvertTo-Json` prints.
+///
+/// `ConvertTo-Json` emits a bare object for a single adapter and an array for
+/// several, so both shapes are accepted. Fields WMI has no value for arrive as
+/// JSON `null`; a row without a name is unusable and is dropped.
+#[cfg(any(windows, test))]
+fn parse_video_controllers(json: &str) -> Vec<VideoController> {
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(json) else {
+        return Vec::new();
+    };
+
+    let rows: Vec<&serde_json::Value> = match &value {
+        serde_json::Value::Array(items) => items.iter().collect(),
+        serde_json::Value::Object(_) => vec![&value],
+        _ => Vec::new(),
+    };
+
+    rows.into_iter()
+        .filter_map(|row| {
+            let name = row.get("Name")?.as_str()?.trim();
+            if name.is_empty() {
+                return None;
+            }
+            Some(VideoController {
+                name: name.to_string(),
+                driver_version: row
+                    .get("DriverVersion")
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::trim)
+                    .filter(|version| !version.is_empty())
+                    .map(str::to_string),
+                adapter_ram: row.get("AdapterRAM").and_then(serde_json::Value::as_u64),
+            })
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cim_json_single_object_is_one_adapter() {
+        let json = r#"{"Name":"NVIDIA GeForce RTX 4090","DriverVersion":"576.52","AdapterRAM":25757220864}"#;
+        let rows = parse_video_controllers(json);
+
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].name, "NVIDIA GeForce RTX 4090");
+        assert_eq!(rows[0].driver_version.as_deref(), Some("576.52"));
+        assert_eq!(rows[0].adapter_ram, Some(25_757_220_864));
+        assert_eq!(vendor_from_name(&rows[0].name), GpuVendor::Nvidia);
+    }
+
+    #[test]
+    fn cim_json_array_keeps_nulls_and_drops_nameless_rows() {
+        // `ConvertTo-Json` prints an array once there is more than one adapter,
+        // and WMI reports `null` for a field it has no value for.
+        let json = r#"[
+            {"Name":"Intel(R) UHD Graphics 770","DriverVersion":null,"AdapterRAM":null},
+            {"Name":"AMD Radeon RX 7900 XTX","DriverVersion":"31.0.24033.1003","AdapterRAM":4293918720},
+            {"Name":null,"DriverVersion":"1","AdapterRAM":1},
+            {"Name":"   ","DriverVersion":"1","AdapterRAM":1}
+        ]"#;
+        let rows = parse_video_controllers(json);
+
+        assert_eq!(rows.len(), 2, "{rows:?}");
+        assert_eq!(rows[0].driver_version, None);
+        assert_eq!(rows[0].adapter_ram, None);
+        assert_eq!(vendor_from_name(&rows[0].name), GpuVendor::Intel);
+        assert_eq!(vendor_from_name(&rows[1].name), GpuVendor::Amd);
+    }
+
+    #[test]
+    fn cim_output_that_is_not_an_object_yields_nothing() {
+        assert!(parse_video_controllers("").is_empty());
+        assert!(parse_video_controllers("Get-CimInstance : Access is denied").is_empty());
+        assert!(parse_video_controllers("[]").is_empty());
+    }
+
+    #[test]
+    fn vendor_detection_covers_the_adapters_windows_reports() {
+        assert_eq!(
+            vendor_from_name("NVIDIA GeForce RTX 3080"),
+            GpuVendor::Nvidia
+        );
+        assert_eq!(vendor_from_name("AMD Radeon RX 6800"), GpuVendor::Amd);
+        assert_eq!(vendor_from_name("ATI FirePro V"), GpuVendor::Amd);
+        assert_eq!(vendor_from_name("Intel(R) UHD Graphics"), GpuVendor::Intel);
+        assert_eq!(
+            vendor_from_name("Microsoft Basic Display Adapter"),
+            GpuVendor::Unknown("Unknown".to_string())
+        );
+    }
 
     #[test]
     fn test_gpu_info_creation() {

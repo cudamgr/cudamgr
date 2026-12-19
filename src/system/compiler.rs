@@ -119,23 +119,8 @@ impl CompilerInfo {
     #[cfg(target_os = "windows")]
     fn detect_msvc() -> CudaMgrResult<Self> {
         // 1. Try to detect Visual Studio Build Tools via `cl` command first (PATH check)
-        let output = Command::new("cl").output();
-
-        if let Ok(out) = output {
-            let output_str = String::from_utf8_lossy(&out.stderr);
-            if output_str.contains("Microsoft") {
-                let version = Self::parse_msvc_version(&output_str)?;
-                let is_compatible = Self::is_msvc_compatible(&version);
-                let path = Self::get_command_path("cl");
-
-                return Ok(Self::new(
-                    "MSVC".to_string(),
-                    version,
-                    is_compatible,
-                    path,
-                    true,
-                ));
-            }
+        if let Some(info) = Self::detect_msvc_from_path() {
+            return Ok(info);
         }
 
         // 2. If not in PATH, try to find it via Visual Studio installation
@@ -210,6 +195,26 @@ impl CompilerInfo {
         }
 
         Err(SystemError::CompilerDetection("MSVC not found".to_string()).into())
+    }
+
+    /// `cl` from PATH, resolved so the working directory is never searched for it.
+    #[cfg(target_os = "windows")]
+    fn detect_msvc_from_path() -> Option<Self> {
+        let output = super::executable::require("cl").ok()?.output().ok()?;
+        let banner = String::from_utf8_lossy(&output.stderr);
+        if !banner.contains("Microsoft") {
+            return None;
+        }
+
+        let version = Self::parse_msvc_version(&banner).ok()?;
+        let is_compatible = Self::is_msvc_compatible(&version);
+        Some(Self::new(
+            "MSVC".to_string(),
+            version,
+            is_compatible,
+            Self::get_command_path("cl"),
+            true,
+        ))
     }
 
     /// Parse GCC version from output
@@ -317,30 +322,88 @@ impl CompilerInfo {
         }
     }
 
-    /// Check if MSVC version is compatible with CUDA
-    #[cfg(target_os = "windows")]
-    fn is_msvc_compatible(version: &str) -> bool {
-        if let Ok(major) = version.split('.').next().unwrap_or("0").parse::<u32>() {
-            // CUDA typically supports MSVC 2017 (19.1x) and later
-            major >= 19
-        } else {
-            false
+    /// The `(major, minor)` of an MSVC `_MSC_VER` string such as `19.38.33135`.
+    fn msvc_band(version: &str) -> Option<(u32, u32)> {
+        let mut parts = version
+            .split('.')
+            .map(|part| part.trim().parse::<u32>().ok());
+        Some((parts.next()??, parts.next()??))
+    }
+
+    /// Whether an MSVC release is one a CUDA toolkit will actually accept.
+    ///
+    /// `19.20` is Visual Studio 2017 15.x, the oldest compiler any installable
+    /// CUDA still supports (CUDA 11 dropped VS2015, `19.00`); `19.44` is VS2022
+    /// 17.14, the newest release CudaMgr is prepared to vouch for. The previous
+    /// check was `major >= 19`, which called VS2015 and every future VS2022
+    /// equally "compatible" and let `nvcc` reject them later.
+    ///
+    /// The per-toolkit ceiling (12.4 and 12.6 accept different compiler builds)
+    /// is deliberately not encoded here: this function has no toolkit argument,
+    /// and guessing the table is how the old check went wrong. Anything above the
+    /// band is reported by [`Self::is_msvc_newer_than_tested`] instead.
+    pub fn is_msvc_compatible(version: &str) -> bool {
+        matches!(
+            Self::msvc_band(version),
+            Some((19, minor)) if (MSVC_MIN_MINOR..=MSVC_TESTED_MAX_MINOR).contains(&minor)
+        )
+    }
+
+    /// Whether an installed MSVC is merely newer than the band above.
+    ///
+    /// Mirrors [`Self::is_gcc_newer_than_tested`]: "install a supported compiler"
+    /// is the wrong advice for a machine that already has one, so the report says
+    /// "newer than tested" and mentions `-allow-unsupported-compiler`.
+    pub fn is_msvc_newer_than_tested(version: &str) -> bool {
+        match Self::msvc_band(version) {
+            Some((major, _)) if major > 19 => true,
+            Some((19, minor)) => minor > MSVC_TESTED_MAX_MINOR,
+            _ => false,
         }
     }
 
-    /// Get the full path of a command
+    /// Get the full path of a command, resolved without the working directory.
     fn get_command_path(command: &str) -> Option<String> {
-        let lookup_cmd = if cfg!(windows) { "where" } else { "which" };
-        Command::new(lookup_cmd)
-            .arg(command)
-            .output()
-            .ok()
-            .filter(|output| output.status.success())
-            .and_then(|output| String::from_utf8(output.stdout).ok())
-            .map(|path| {
-                // On Windows, `where` may return multiple lines; take the first
-                path.lines().next().unwrap_or("").trim().to_string()
-            })
-            .filter(|path| !path.is_empty())
+        super::executable::resolve(command).map(|path| path.to_string_lossy().to_string())
+    }
+}
+
+/// The `_MSC_VER` band this build is willing to assert, as the minor component of
+/// `19.<minor>`. See [`CompilerInfo::is_msvc_compatible`].
+const MSVC_MIN_MINOR: u32 = 20;
+const MSVC_TESTED_MAX_MINOR: u32 = 44;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn msvc_is_supported_only_inside_the_checked_band() {
+        // VS2017 15.x through VS2022 17.14.
+        for version in ["19.20.27508", "19.29.30153", "19.38.33135", "19.44.35207"] {
+            assert!(CompilerInfo::is_msvc_compatible(version), "{version}");
+            assert!(
+                !CompilerInfo::is_msvc_newer_than_tested(version),
+                "{version}"
+            );
+        }
+
+        // VS2015 and anything older: no installable CUDA accepts them.
+        for version in ["19.00.24215", "18.00.31101", "unknown", "19", ""] {
+            assert!(!CompilerInfo::is_msvc_compatible(version), "{version}");
+            assert!(
+                !CompilerInfo::is_msvc_newer_than_tested(version),
+                "{version}"
+            );
+        }
+
+        // Above the band: "newer than tested", never "compatible", never "too old".
+        for version in ["19.45.1", "19.50.0", "20.00.1"] {
+            assert!(!CompilerInfo::is_msvc_compatible(version), "{version}");
+            assert!(
+                CompilerInfo::is_msvc_newer_than_tested(version),
+                "{version}"
+            );
+        }
     }
 }

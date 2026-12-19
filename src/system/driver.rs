@@ -1,5 +1,6 @@
 use crate::error::{CudaMgrResult, SystemError};
 use serde::{Deserialize, Serialize};
+#[cfg(target_os = "linux")]
 use std::process::Command;
 
 /// NVIDIA driver information
@@ -53,9 +54,16 @@ impl DriverInfo {
     /// Detect driver via nvidia-smi command
     fn detect_via_nvidia_smi() -> CudaMgrResult<Self> {
         // Run nvidia-smi without arguments to get the full status table which includes "CUDA Version: XX.X"
-        let output = Command::new("nvidia-smi").output().map_err(|e| {
-            SystemError::DriverDetection(format!("Failed to run nvidia-smi: {}", e))
-        })?;
+        //
+        // Resolved to an absolute path first: on Windows a bare name lets
+        // CreateProcessW search the working directory for `nvidia-smi.exe`
+        // (see `system::executable`).
+        let output = super::executable::require("nvidia-smi")
+            .map_err(|e| SystemError::DriverDetection(format!("Failed to run nvidia-smi: {}", e)))?
+            .output()
+            .map_err(|e| {
+                SystemError::DriverDetection(format!("Failed to run nvidia-smi: {}", e))
+            })?;
 
         if !output.status.success() {
             return Err(

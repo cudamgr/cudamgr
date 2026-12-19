@@ -3,6 +3,7 @@ pub mod compiler;
 pub mod cuda;
 pub mod distro;
 pub mod driver;
+pub mod executable;
 pub mod gpu;
 pub mod report;
 pub mod security;
@@ -38,6 +39,9 @@ pub struct SystemInfo {
     pub driver: Option<driver::DriverInfo>,
     pub compiler: Option<compiler::CompilerInfo>,
     pub distro: distro::DistroInfo,
+    /// Free-space probe for the default CUDA location. Never absent: a failed
+    /// probe is carried as [`storage::StorageInfo::unknown_reason`] so the rest
+    /// of the report still has a value to render.
     pub storage: storage::StorageInfo,
     pub security: security::SecurityInfo,
     pub wsl: Option<wsl::WslInfo>,
@@ -69,9 +73,10 @@ impl SystemChecker for DefaultSystemChecker {
         // Detect distribution information
         let distro = distro::DistroInfo::detect()?;
 
-        // Detect storage information
+        // Detect storage information. A failed or unreadable volume must not
+        // abort the whole check: the probe downgrades to an explicit unknown.
         let storage_path = storage::StorageInfo::get_default_cuda_path();
-        let storage = storage::StorageInfo::detect(&storage_path)?;
+        let storage = storage::StorageInfo::detect_or_unknown(&storage_path);
 
         // Detect security information
         let security = security::SecurityInfo::detect()?;

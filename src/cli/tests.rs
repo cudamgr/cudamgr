@@ -241,6 +241,7 @@ fn test_system_report_display() {
             total_space_gb: 200,
             install_path: "/tmp".to_string(),
             has_sufficient_space: true,
+            unknown_reason: None,
         },
         security: SecurityInfo {
             secure_boot_enabled: false,

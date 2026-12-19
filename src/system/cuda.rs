@@ -343,28 +343,20 @@ impl CudaInstallation {
     /// Detect system-wide CUDA installation (from PATH)
     fn detect_system_cuda() -> CudaMgrResult<Option<SystemCudaInfo>> {
         // Try to find nvcc in PATH
-        let nvcc_output = Command::new("nvcc").arg("--version").output();
+        // Resolved to an absolute path first: on Windows a bare name lets
+        // CreateProcessW search the working directory for `nvcc.exe`
+        // (see `system::executable`).
+        let nvcc_output = super::executable::require("nvcc")
+            .ok()
+            .and_then(|mut command| command.arg("--version").output().ok());
 
-        let (nvcc_version, nvcc_path) = if let Ok(output) = nvcc_output {
+        let (nvcc_version, nvcc_path) = if let Some(output) = nvcc_output {
             if output.status.success() {
                 let version_str = String::from_utf8_lossy(&output.stdout);
                 let version = Self::parse_nvcc_version_output(&version_str)?;
 
                 // Try to find nvcc path
-                let which_output = Command::new(if cfg!(windows) { "where" } else { "which" })
-                    .arg("nvcc")
-                    .output();
-
-                let path = if let Ok(which_out) = which_output {
-                    if which_out.status.success() {
-                        let path_str = String::from_utf8_lossy(&which_out.stdout);
-                        Some(PathBuf::from(path_str.trim()))
-                    } else {
-                        None
-                    }
-                } else {
-                    None
-                };
+                let path = Self::lookup_tool_path("nvcc");
 
                 (Some(version), path)
             } else {
@@ -384,6 +376,21 @@ impl CudaInstallation {
             runtime_version: None, // Could be enhanced to detect runtime version
             driver_version: None,  // Could be enhanced to detect driver version
         }))
+    }
+
+    /// Ask the shell's own lookup tool where `name` lives.
+    ///
+    /// `where`/`which` are themselves resolved to an absolute path first: a bare
+    /// name would let `CreateProcessW` search the working directory (see
+    /// [`super::executable`]).
+    fn lookup_tool_path(name: &str) -> Option<PathBuf> {
+        let lookup = if cfg!(windows) { "where" } else { "which" };
+        let mut command = super::executable::require(lookup).ok()?;
+        let output = command.arg(name).output().ok()?;
+        if !output.status.success() {
+            return None;
+        }
+        first_tool_path(&String::from_utf8_lossy(&output.stdout))
     }
 
     /// Parse NVCC version from command output
@@ -486,9 +493,72 @@ impl std::fmt::Display for CudaVersion {
     }
 }
 
+/// The first usable path in `where`/`which` output.
+///
+/// Both tools print **one match per line**. The previous code trimmed the whole
+/// blob and stored it as a single `PathBuf`, which can never name a file:
+/// `"C:\\a\\nvcc.exe\r\nC:\\b\\nvcc.exe"` is one unopenable path, so every
+/// `exists()` check on the recorded location answered "no". Prefer the first line
+/// that really exists, and fall back to the first well-formed line so the report
+/// still names a location after the file has been removed.
+fn first_tool_path(stdout: &str) -> Option<PathBuf> {
+    let mut first: Option<PathBuf> = None;
+    for line in stdout.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.contains('\0') {
+            continue;
+        }
+        let candidate = PathBuf::from(trimmed);
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+        if first.is_none() {
+            first = Some(candidate);
+        }
+    }
+    first
+}
+
 #[cfg(test)]
 mod dedupe_tests {
     use super::*;
+
+    /// `where`/`which` print one match per line. Treating the blob as one path
+    /// produced a `PathBuf` that could never exist, so the recorded nvcc location
+    /// was wrong as soon as two toolchains were on PATH.
+    #[test]
+    fn lookup_output_is_parsed_one_line_at_a_time() {
+        let fixture = "C:\\Program Files\\NVIDIA GPU Computing Toolkit\\CUDA\\v12.6\\bin\\nvcc.exe\r\nC:\\Users\\me\\.cudamgr\\versions\\12.6.3\\bin\\nvcc.exe\r\n";
+
+        let parsed = first_tool_path(fixture).expect("a path");
+
+        assert_eq!(
+            parsed,
+            PathBuf::from(r"C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v12.6\bin\nvcc.exe")
+        );
+        assert!(!parsed.to_string_lossy().contains('\n'), "{parsed:?}");
+        assert!(!parsed.to_string_lossy().contains('\r'), "{parsed:?}");
+    }
+
+    #[test]
+    fn an_existing_path_wins_over_an_earlier_stale_one() {
+        let dir = std::env::temp_dir().join(format!("cudamgr_where_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("create temp dir");
+        let real = dir.join("nvcc.exe");
+        std::fs::write(&real, b"").expect("write fake nvcc");
+
+        let fixture = format!("/stale/nvcc.exe\n{}\n", real.display());
+
+        assert_eq!(first_tool_path(&fixture), Some(real));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn empty_lookup_output_has_no_path() {
+        assert_eq!(first_tool_path(""), None);
+        assert_eq!(first_tool_path("\r\n\r\n"), None);
+    }
 
     #[test]
     fn dedupe_paths_removes_exact_repeats() {
