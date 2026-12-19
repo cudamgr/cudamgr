@@ -4,51 +4,55 @@ Everything here is scoped to what the code does today. Nothing describes a
 feature that does not exist — that is the single most common way a dev-tool
 launch loses the room in the first ten comments.
 
-## Release status: published
+## Release status: v0.1.1 published
 
-`v0.1.0` is tagged, built and published:
-<https://github.com/cudamgr/cudamgr/releases/tag/v0.1.0>
+<https://github.com/cudamgr/cudamgr/releases/tag/v0.1.1> is the release the
+listing points at, and `releases/latest` resolves to it, so the one-liner installs
+the fixed build.
 
-Assets: `cudamgr-x86_64-unknown-linux-gnu`, `...-linux-musl`,
-`...-pc-windows-msvc.exe`, each with a `.tar.gz`/`.zip`, plus `SHA256SUMS`.
-Both installers were verified against the live release: the Linux one downloads,
-checks the checksum, installs and runs.
+| Surface | State |
+|---|---|
+| `v0.1.1` binaries | gnu, musl and Windows, each with its archive, plus `SHA256SUMS` |
+| `install.sh` | Serves the **static musl** build. The gnu build needs glibc 2.39 and `liblzma`, so it will not start on Ubuntu 22.04, Debian 12 or RHEL 9. `CUDAMGR_LIBC=gnu` opts back in |
+| `install.ps1` | Preserves a `REG_EXPAND_SZ` PATH, sets TLS 1.2, and the documented one-liner carries `-UseBasicParsing` |
+| Landing page | <https://cudamgr.github.io>, served from the org-root Pages repo and linked from the listing |
+| Product Hunt | Listing 1371497, scheduled 2026-12-23 00:01 PT, four gallery images, no known blockers |
+
+Two release-workflow rules learned the hard way, both now encoded in
+`.github/workflows/release.yml`:
+
+1. **Releases publish, they do not draft.** `install.sh` reads
+   `/releases/latest`; a draft silently leaves every installer on the previous
+   build, which is exactly how `v0.1.1` sat unpublished behind its own install
+   fix.
+2. **The tag must match `Cargo.toml`**, or the verify job stops the run.
 
 What is still true: **no macOS build** (CUDA left macOS) and **aarch64 is
 refused**, because NVIDIA's redistributables are x86_64.
 
-For reference, the steps that produced it:
-
-```bash
-# 1. Confirm the tree is clean and green
-cargo fmt --all -- --check
-cargo clippy --all-targets --locked -- -D warnings
-cargo test --locked
-
-# 2. Tag the version that is in Cargo.toml
-git tag -a v0.1.0 -m "CudaMgr 0.1.0"
-git push origin main --tags
-```
-
-The release workflow then:
-
-1. verifies the tag matches `Cargo.toml`,
-2. runs fmt / clippy / tests on the tagged commit,
-3. builds `x86_64-unknown-linux-gnu`, `x86_64-unknown-linux-musl` and
-   `x86_64-pc-windows-msvc`,
-4. generates `SHA256SUMS`,
-5. creates a **draft** release with all assets.
-
-Open the draft, check the assets, publish it. Then verify the installer on a
-clean machine that has never had a Rust toolchain or CUDA:
+Verified on a clean machine, not asserted:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/cudamgr/cudamgr/main/install.sh | sh
-cudamgr doctor
+cudamgr --version          # cudamgr 0.1.1
+readelf -d ~/.local/bin/cudamgr | grep NEEDED   # nothing: fully static
 ```
 
 If the installer cannot find `SHA256SUMS`, it refuses to install. That is
 intentional.
+
+## Windows: read this before launch
+
+`docs/audits/windows.md` records 25 defects found by reading the code, because
+CudaMgr has never run on a Windows machine with a GPU. The five that made the
+advertised workflow impossible are fixed and pinned by tests — the PowerShell
+`| Invoke-Expression` pipe, the stale PATH filter, the `2>/dev/null` hook, the
+`REG_EXPAND_SZ` PATH rewrite, and TLS on PowerShell 5.1.
+
+Twenty remain, ranked by severity, the most consequential being disk-space and
+`wmic` fallbacks that are removed in Windows 11 24H2, and a `bin\x64` layout
+question that needs one real redist archive to settle. Nothing else here should
+be described as verified on Windows until it has run on the VM the budget buys.
 
 ## Do before launch
 
