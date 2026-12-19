@@ -49,10 +49,27 @@ jobs:
               return status == cudaSuccess ? 0 : 1;
           }
           SRC
-          # cudaGetDeviceCount without a driver reports an error, which is the
-          # honest result on a runner with no GPU; either way it must *link*.
-          nvcc /tmp/hello.cu -o /tmp/hello
+          # `-allow-unsupported-compiler` because ubuntu-latest ships a GCC newer
+          # than CUDA 12.6's host_config.h accepts ("gcc versions later than 13
+          # are not supported"). That is a property of the runner image, not of
+          # cudamgr, and `cudamgr doctor` reports it: compiler.is_compatible says
+          # false on this host. Pinning an older gcc is the other answer and needs
+          # sudo; the action deliberately does not take sudo.
+          nvcc -allow-unsupported-compiler /tmp/hello.cu -o /tmp/hello
           /tmp/hello || echo "(no GPU on this runner, which is expected)"
+
+      - name: doctor already told us about the compiler before we downloaded
+        run: |
+          set -euo pipefail
+          # The point of `doctor` is to answer this *before* a 700 MB download.
+          # On this image the answer is "your gcc is too new for CUDA 12.6", and
+          # that is recorded in the JSON rather than discovered at compile time.
+          cudamgr doctor --json 2>/dev/null | jq -c '{
+            compiler: .data.system_info.compiler.name,
+            version: .data.system_info.compiler.version,
+            compatible: .data.system_info.compiler.is_compatible
+          }'
+          cudamgr doctor --json 2>/dev/null | jq -e '.data.system_info.compiler.version != null'
 
       - name: The JSON contract holds through the action
         run: |

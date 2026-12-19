@@ -96,3 +96,22 @@ The action has never run on a GitHub runner as of this writing — only its step
 locally, with a fake registry and a real local binary. The parts that only a
 runner can prove: `actions/checkout` + `uses: ./`, the real installer download,
 `windows-latest`'s Git Bash, and the `$GITHUB_PATH` behaviour on Windows.
+
+## Fact: the runner's GCC is usually newer than CUDA accepts
+
+`ubuntu-latest` ships a GCC beyond what a given CUDA release supports, and
+`host_config.h` refuses it at compile time:
+
+```
+#error -- unsupported GNU version! gcc versions later than 13 are not supported!
+```
+
+This is not a cudamgr bug and there is nothing to install around it in a no-root
+tool. What matters is that `doctor` answers the question *before* the download:
+`doctor --json` reports `system_info.compiler.is_compatible: false` on such a host,
+on this machine for GCC 16.2.1 as well. The action's step summary prints the
+compiler and the verdict, so a user sees the reason instead of a wall at the end.
+
+The compile check in `setup-action.yml` passes `-allow-unsupported-compiler` and
+says why: pinning an older GCC needs `sudo`, and the action's whole point is that
+it does not take `sudo`.
