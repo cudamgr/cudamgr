@@ -44,6 +44,30 @@ Under `set -e` a false test on the left of `&&` makes the *compound command* fai
 so the step exits when the variable is merely unset. Use `if`. This was in the
 action's first draft and would have failed every job without a token.
 
+## Trap: `$GITHUB_ENV` rejects comments, and says so too late
+
+The `github` dialect originally began with `# cudamgr: append to $GITHUB_ENV`.
+GitHub's parser does **not** skip comments: it failed the step with
+
+```
+##[error]Unable to parse your environment settings.
+##[error]Invalid format '# cudamgr: append to $GITHUB_ENV'
+```
+
+A blank line is rejected the same way. Every line must be `KEY=value` or a
+`KEY<<EOF` heredoc opener. There is no room for a helpful header, so the dialect
+emits nothing but variables, and `github_dialect_emits_bare_key_value_lines`
+asserts that no line is a comment or blank — not merely that the good lines are
+good.
+
+## Trap: `doctor` exits non-zero on a runner with no GPU
+
+`cudamgr doctor --json` still prints a complete JSON document when it decides the
+system is `Incompatible`, and it exits 1 to say so. Under `set -euo pipefail` that
+kills the step, which is the wrong outcome for a step whose job is to *report*.
+Gate on the exit code where you mean to gate (`jq -e '.ok'`), and tolerate it
+where you mean to report.
+
 ## Trap: a PATH in `$GITHUB_ENV` is silently discarded
 
 GitHub documents `$GITHUB_PATH` for directories and ignores `PATH` in

@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-20
+
+A patch for the release above: the $GITHUB_ENV parser detail below is the whole
+of it.
+
 ## [0.5.0] - 2026-12-20
 
 ### Added
@@ -17,6 +22,15 @@ All notable changes to this project are documented here. The format follows
   for it. `PATH` is left out on purpose: GitHub ignores it from `$GITHUB_ENV` and
   provides `$GITHUB_PATH` for directories. `cudamgr init github` refuses with an
   explanation rather than printing a hook that does nothing.
+
+### Fixed
+
+- `env --shell github` no longer starts its output with a `#` comment header.
+  GitHub's file-command parser rejects the whole `$GITHUB_ENV` file with
+  `Invalid format '...'` when it meets a line that is not `KEY=value`, so the one
+  helpful comment made the integration fail completely. Found by running the
+  action on a real runner, and now pinned by a test that rejects any line that is
+  not `KEY=value`.
 
 ## [0.4.0] - 2026-12-20
 

@@ -327,8 +327,11 @@ $env:Path = (@({bin_q}) + ($env:Path -split ';' | Where-Object {{ $_ -and ($_ -n
             // silently do nothing, so the caller appends `CUDA_HOME/bin` to that
             // other file. The action does this from `cudamgr current --json`
             // rather than parsing this output a second time.
+            // No comment header, no blank lines. GitHub's file-command parser
+            // rejects the whole file with `Invalid format '# ...'` when it meets a
+            // line it cannot read as `KEY=value`, so one helpful comment makes the
+            // integration fail entirely. Learned from a red runner.
             let mut out = String::new();
-            out.push_str("# cudamgr: append to $GITHUB_ENV\n");
             out.push_str(&format!("CUDA_HOME={}\n", cuda_home.to_string_lossy()));
             out.push_str("CUDA_PATH=");
             out.push_str(&cuda_home.to_string_lossy());
@@ -778,10 +781,21 @@ mod tests {
         let root = Path::new("/home/me/.cudamgr/versions");
         let rendered = render_env(home, root, Shell::Github);
 
+        // Every single line must be `KEY=value`. A runner rejects the entire file
+        // with `Invalid format '<the line>'` when it meets anything else, so a
+        // comment or a blank line is not cosmetic - it breaks the integration.
+        // Verified against a real runner, which is where the original header
+        // comment was found to be fatal.
+        assert!(!rendered.is_empty());
         for line in rendered.lines() {
-            if line.is_empty() || line.starts_with('#') {
-                continue;
-            }
+            assert!(
+                !line.trim().is_empty(),
+                "a blank line is rejected: {line:?}"
+            );
+            assert!(
+                !line.starts_with('#'),
+                "a runner rejects a comment line: {line}"
+            );
             let (key, value) = line
                 .split_once('=')
                 .unwrap_or_else(|| panic!("not KEY=value: {line}"));
