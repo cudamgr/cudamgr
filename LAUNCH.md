@@ -4,15 +4,15 @@ Everything here is scoped to what the code does today. Nothing describes a
 feature that does not exist — that is the single most common way a dev-tool
 launch loses the room in the first ten comments.
 
-## Release status: v0.1.1 published
+## Release status: v0.2.0 published
 
-<https://github.com/cudamgr/cudamgr/releases/tag/v0.1.1> is the release the
+<https://github.com/cudamgr/cudamgr/releases/tag/v0.2.0> is the release the
 listing points at, and `releases/latest` resolves to it, so the one-liner installs
 the fixed build.
 
 | Surface | State |
 |---|---|
-| `v0.1.1` binaries | gnu, musl and Windows, each with its archive, plus `SHA256SUMS` |
+| `v0.2.0` binaries | gnu, musl and Windows, each with its archive, plus `SHA256SUMS` |
 | `install.sh` | Serves the **static musl** build. The gnu build needs glibc 2.39 and `liblzma`, so it will not start on Ubuntu 22.04, Debian 12 or RHEL 9. `CUDAMGR_LIBC=gnu` opts back in |
 | `install.ps1` | Preserves a `REG_EXPAND_SZ` PATH, sets TLS 1.2, and the documented one-liner carries `-UseBasicParsing` |
 | Landing page | <https://cudamgr.github.io>, served from the org-root Pages repo and linked from the listing |
@@ -34,7 +34,7 @@ Verified on a clean machine, not asserted:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/cudamgr/cudamgr/main/install.sh | sh
-cudamgr --version          # cudamgr 0.1.1
+cudamgr --version          # cudamgr 0.2.0
 readelf -d ~/.local/bin/cudamgr | grep NEEDED   # nothing: fully static
 ```
 
@@ -144,7 +144,7 @@ followed by a working install command.
 > verifies every SHA256, and unpacks them under `~/.cudamgr` — no root, nothing
 > system-wide. `echo 12.6 > .cuda-version` pins it per project.
 >
-> Being honest about 0.1.0: x86_64 only, no TensorRT yet — cuDNN now installs
+> Being honest about 0.2.0: x86_64 only, no TensorRT yet — cuDNN now installs
 > (`cudamgr cudnn install 9.5 --cuda 12.6`), though it is verified on Linux x86_64 only, for both the cuda11 and cuda12 builds.
 > macOS is out of scope because CUDA left macOS. `cudamgr uninstall` plus deleting
 > `~/.cudamgr` is the whole cleanup.
