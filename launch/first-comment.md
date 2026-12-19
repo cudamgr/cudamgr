@@ -35,7 +35,7 @@ install 9.5 --cuda 12.6` merges it into the toolkit you already have, so the sam
 curl -fsSL https://raw.githubusercontent.com/cudamgr/cudamgr/main/install.sh | sh
 ```
 
-**Honest about 0.1.1.** x86_64 only — aarch64 is refused rather than downloading
+**Honest about 0.3.** x86_64 only — aarch64 is refused rather than downloading
 binaries that cannot run. No TensorRT yet, and cuDNN is verified on Linux x86_64
 only, for both the cuda11 and cuda12 builds. macOS is out of scope because CUDA
 left macOS after 10.2. Cleanup is `cudamgr uninstall` plus deleting `~/.cudamgr`.

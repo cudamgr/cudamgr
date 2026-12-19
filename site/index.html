@@ -315,7 +315,7 @@
   .ledger .what{color:#27272a}
   .ledger .check{font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
   .ledger-notes{border-top:1px solid var(--ink)}
-  .ledger-note{display:grid;grid-template-columns:132px minmax(0,1fr);gap:3px 16px;padding:11px 14px}
+  .ledger-note{display:grid;grid-template-columns:150px minmax(0,1fr);gap:3px 0;padding:11px 14px}
   .ledger-note+.ledger-note{border-top:1px solid var(--line)}
   .ledger-note .lbl{font:700 9px/1.8 var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--meta)}
   .ledger-note p{margin:0;font-size:11.5px;line-height:1.8;color:var(--muted)}
@@ -479,7 +479,7 @@
         </a>
         <a class="btn btn--ghost" href="https://github.com/cudamgr/cudamgr">View on GitHub</a>
       </div>
-      <p class="meta"><span>0.2</span><span>Windows + Linux</span><span>No root</span></p>
+      <p class="meta"><span>0.3</span><span>Windows + Linux</span><span>No root</span></p>
 
       <div class="cmdbox" role="group" aria-label="Install CudaMgr">
         <div class="cmdrow">
@@ -703,7 +703,7 @@
         <div class="ledger-notes">
           <div class="ledger-note">
             <span class="lbl">Resume</span>
-            <p>A dropped transfer continues with an HTTP Range request; the digest covers the existing prefix plus the new bytes, so it still spans the whole artifact exactly once. Transient failures retry up to three times with backoff. A real 710 MB cuDNN download killed at 214,634,042 bytes (~205 MB) resumed, finished, and still matched NVIDIA's SHA256.</p>
+            <p>A dropped transfer continues with an HTTP Range request; the digest covers the existing prefix plus the new bytes, so it still spans the whole artifact exactly once. Transient failures retry up to three times with backoff. A real 710 MB cuDNN download killed at 214,634,042 bytes (~205 MB): the restart kept every one of those bytes, finished, and the archive still matched NVIDIA's SHA256 and installed.</p>
           </div>
           <div class="ledger-note">
             <span class="lbl">Part file</span>
@@ -745,7 +745,7 @@
   <section class="section" id="limits" aria-labelledby="limits-title">
     <div class="wrap">
       <p class="kicker"><span class="dot" aria-hidden="true"></span>Honest limits</p>
-      <h2 id="limits-title"><span class="line">What 0.2</span> <span class="line">does not do yet</span></h2>
+      <h2 id="limits-title"><span class="line">What 0.3</span> <span class="line">does not do yet</span></h2>
       <p class="section-sub">The edges of the current release, stated plainly.</p>
 
       <div class="limits">
