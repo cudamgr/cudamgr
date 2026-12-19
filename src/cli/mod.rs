@@ -1,5 +1,6 @@
 pub mod commands;
 pub mod interactive;
+pub mod json;
 pub mod output;
 
 #[cfg(test)]
@@ -37,12 +38,21 @@ touching a system-wide CUDA install.")]
 #[command(after_help = AFTER_HELP)]
 #[command(arg_required_else_help = true)]
 pub struct Cli {
+    /// Emit one JSON document instead of prose. Accepted after any subcommand,
+    /// and implied by CUDAMGR_JSON, so a CI job can gate on the result.
+    #[arg(long, global = true)]
+    pub json: bool,
+
     #[command(subcommand)]
     pub command: commands::Command,
 }
 
 impl Cli {
     pub async fn execute(self) -> CudaMgrResult<()> {
+        // Resolve before dispatch so every handler and OutputFormatter call sees
+        // the same answer. The environment is read here, not read twice.
+        let env_value = std::env::var(json::ENV_VAR).ok();
+        json::set_enabled(json::resolve(self.json, env_value.as_deref()));
         self.command.execute().await
     }
 }

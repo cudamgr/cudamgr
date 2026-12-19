@@ -434,6 +434,26 @@ impl Command {
         CommandRouter::route(self).await
     }
 
+    /// The stable name used in `--json` output and in the help text. Kept
+    /// separate from the clap definition so a rename cannot silently change the
+    /// machine contract that `docs/kb/json-schema.md` documents.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Command::Doctor(_) => "doctor",
+            Command::Install(_) => "install",
+            Command::Cudnn(_) => "cudnn",
+            Command::Use(_) => "use",
+            Command::List(_) => "list",
+            Command::Download(_) => "download",
+            Command::Uninstall(_) => "uninstall",
+            Command::Env(_) => "env",
+            Command::Current => "current",
+            Command::Pin(_) => "pin",
+            Command::Init(_) => "init",
+            Command::Logs(_) => "logs",
+        }
+    }
+
     pub fn validate(&self) -> CudaMgrResult<()> {
         match self {
             Command::Doctor(args) => args.validate(),
@@ -497,7 +517,12 @@ impl CommandHandler for DoctorHandler {
         let report = SystemReportGenerator::generate_report().await?;
 
         // Display the report
-        if self.args.verbose {
+        if crate::cli::json::enabled() {
+            // `SystemReport` is already `Serialize` for the cache on disk, so the
+            // machine output is the same data the text view is built from. No
+            // parallel DTO to drift out of sync.
+            crate::cli::json::emit("doctor", &report)?;
+        } else if self.args.verbose {
             // In verbose mode, show the full report
             println!("{}", report);
         } else {
@@ -1275,6 +1300,50 @@ impl CommandHandler for CurrentHandler {
     async fn execute(&self) -> CudaMgrResult<()> {
         let resolved = resolve_active_version(None).await?;
 
+        // Machine output first: `ok` stays true with `active: null` when nothing
+        // is selected. That is a legitimate state, not a failure, and a CI gate
+        // reads `data.active` rather than scraping the exit code for it.
+        if crate::cli::json::enabled() {
+            use serde::Serialize;
+
+            #[derive(Serialize)]
+            struct CurrentData {
+                active: Option<String>,
+                path: Option<String>,
+                selected_by: Option<String>,
+                nvcc_present: Option<bool>,
+                on_path: Option<bool>,
+            }
+
+            return match resolved {
+                Some(resolved) => {
+                    let bin = resolved.info.install_path.join("bin");
+                    let nvcc = bin.join(if cfg!(windows) { "nvcc.exe" } else { "nvcc" });
+                    let on_path = PathManager::new().is_cuda_in_path(&bin).unwrap_or(false);
+                    crate::cli::json::emit(
+                        "current",
+                        CurrentData {
+                            active: Some(resolved.info.version),
+                            path: Some(resolved.info.install_path.display().to_string()),
+                            selected_by: Some(resolved.source.describe()),
+                            nvcc_present: Some(nvcc.is_file()),
+                            on_path: Some(on_path),
+                        },
+                    )
+                }
+                None => crate::cli::json::emit(
+                    "current",
+                    CurrentData {
+                        active: None,
+                        path: None,
+                        selected_by: None,
+                        nvcc_present: None,
+                        on_path: None,
+                    },
+                ),
+            };
+        }
+
         let Some(resolved) = resolved else {
             OutputFormatter::section("Active CUDA version");
             println!("  No active version.");
@@ -1419,6 +1488,10 @@ impl CommandHandler for ListHandler {
     async fn execute(&self) -> CudaMgrResult<()> {
         tracing::info!("Listing CUDA versions, available: {}", self.args.available);
 
+        if crate::cli::json::enabled() {
+            return Self::emit_json(self.args.available).await;
+        }
+
         if self.args.available {
             Self::list_available(&self.args.verbose).await?;
         } else {
@@ -1427,6 +1500,135 @@ impl CommandHandler for ListHandler {
         }
 
         Ok(())
+    }
+}
+
+/// The machine-readable view of `list`.
+///
+/// It follows the same sources as the text view rather than re-deriving them, and
+/// it always carries every key the schema documents — an editor plugin should not
+/// have to guess whether a field is missing because it is empty or because the
+/// flag was not passed. `available` is the one exception: it is omitted unless
+/// asked for, because producing it can hit the network.
+impl ListHandler {
+    async fn emit_json(available: bool) -> CudaMgrResult<()> {
+        use serde::Serialize;
+
+        #[derive(Serialize)]
+        struct Installed {
+            version: String,
+            path: String,
+            active: bool,
+            nvcc_present: bool,
+            size_bytes: u64,
+        }
+
+        #[derive(Serialize)]
+        struct Detected {
+            version: String,
+            path: String,
+            active: bool,
+            managed_by_cudamgr: bool,
+        }
+
+        #[derive(Serialize)]
+        struct Available {
+            version: String,
+            min_driver: Option<String>,
+        }
+
+        #[derive(Serialize)]
+        struct ListData {
+            active: Option<String>,
+            installed: Vec<Installed>,
+            detected: Vec<Detected>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            available: Option<Vec<Available>>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            available_source: Option<&'static str>,
+        }
+
+        let registry = VersionRegistry::load_or_create().await?;
+        let detected = CudaInstallation::detect_all_installations()?;
+        let active = resolve_active_version(None)
+            .await
+            .ok()
+            .flatten()
+            .map(|resolved| resolved.info.version);
+
+        let managed = registry
+            .versions
+            .iter()
+            .map(|v| (v.version.clone(), v.install_path.display().to_string()))
+            .collect::<Vec<_>>();
+
+        let installed = registry
+            .versions
+            .iter()
+            .map(|v| Installed {
+                version: v.version.clone(),
+                path: v.install_path.display().to_string(),
+                active: v.is_active,
+                nvcc_present: v
+                    .install_path
+                    .join("bin")
+                    .join(if cfg!(windows) { "nvcc.exe" } else { "nvcc" })
+                    .is_file(),
+                size_bytes: v.size_bytes,
+            })
+            .collect();
+
+        let detected_entries = detected
+            .installations
+            .iter()
+            .map(|i| Detected {
+                version: i.version.clone(),
+                path: i.install_path.display().to_string(),
+                active: i.is_active,
+                managed_by_cudamgr: managed.iter().any(|(version, path)| {
+                    *version == i.version && *path == i.install_path.display().to_string()
+                }),
+            })
+            .collect();
+
+        let (available_versions, available_source) = if available {
+            let client = crate::install::downloader::build_client()?;
+            match redist::fetch_available_versions(&client).await {
+                Ok(versions) => (versions, Some("nvidia-index")),
+                Err(e) => {
+                    tracing::debug!("Falling back to the built-in registry: {}", e);
+                    (REGISTRY.available_cuda_versions(), Some("builtin-registry"))
+                }
+            }
+        } else {
+            (Vec::new(), None)
+        };
+
+        let minimums: std::collections::HashMap<String, String> = REGISTRY
+            .available_cuda_versions_with_min_driver()
+            .into_iter()
+            .collect();
+
+        let available_entries = available_source.map(|_| {
+            available_versions
+                .into_iter()
+                .map(|version| Available {
+                    min_driver: minimums.get(&version).cloned(),
+                    version,
+                })
+                .collect::<Vec<_>>()
+        });
+
+        crate::cli::json::emit(
+            "list",
+            ListData {
+                active,
+                installed,
+                detected: detected_entries,
+                available: available_entries,
+                available_source,
+            },
+        )
     }
 }
 

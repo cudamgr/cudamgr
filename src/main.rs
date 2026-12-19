@@ -21,10 +21,19 @@ async fn main() -> ExitCode {
         .init();
 
     let cli = Cli::parse();
+    // Captured before `execute` consumes the CLI. It is `&'static str`, so it
+    // survives into the error path without keeping a borrow alive.
+    let command = cli.command.name();
 
     match cli.execute().await {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
+            // In JSON mode the caller gets a parsable document on stdout as well
+            // as the non-zero exit code, so a CI job can say *why* it failed
+            // without regexing stderr.
+            if cudamgr::cli::json::enabled() {
+                cudamgr::cli::json::emit_error(command, &error);
+            }
             report(&error);
             ExitCode::from(EXIT_FAILURE)
         }

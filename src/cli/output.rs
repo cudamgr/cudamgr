@@ -1,13 +1,41 @@
 use std::io::{self, Write};
 use std::time::Instant;
 
+/// `println!` that yields stdout to the JSON document.
+///
+/// When `--json` is on, stdout must contain exactly one JSON document and
+/// nothing else, so every human line steps aside onto stderr. A macro rather
+/// than a function so the format string keeps its compile-time checks and no
+/// allocation happens on the hot path. Colours are unaffected: stderr is a
+/// terminal whenever stdout is.
+macro_rules! outln {
+    ($($arg:tt)*) => {{
+        if crate::cli::json::enabled() {
+            eprintln!($($arg)*);
+        } else {
+            println!($($arg)*);
+        }
+    }};
+}
+
+/// The `print!` counterpart of [`outln!`].
+macro_rules! outprint {
+    ($($arg:tt)*) => {{
+        if crate::cli::json::enabled() {
+            eprint!($($arg)*);
+        } else {
+            print!($($arg)*);
+        }
+    }};
+}
+
 /// Utility functions for formatted output and progress indicators
 pub struct OutputFormatter;
 
 impl OutputFormatter {
     /// Print a success message with green checkmark
     pub fn success(message: &str) {
-        println!("✅ {}", message);
+        outln!("✅ {}", message);
     }
 
     /// Print an error message with red X
@@ -17,47 +45,51 @@ impl OutputFormatter {
 
     /// Print a warning message with yellow warning sign
     pub fn warning(message: &str) {
-        println!("⚠️  {}", message);
+        outln!("⚠️  {}", message);
     }
 
     /// Print an info message with blue info icon
     pub fn info(message: &str) {
-        println!("ℹ️  {}", message);
+        outln!("ℹ️  {}", message);
     }
 
     /// Print a progress message
     pub fn progress(message: &str) {
-        print!("⏳ {}...", message);
-        let _ = io::stdout().flush();
+        outprint!("⏳ {}...", message);
+        let _ = if crate::cli::json::enabled() {
+            io::stderr().flush()
+        } else {
+            io::stdout().flush()
+        };
     }
 
     /// Complete a progress message
     pub fn progress_done() {
-        println!(" ✅");
+        outln!(" ✅");
     }
 
     /// Print a section header
     pub fn section(title: &str) {
-        println!("\n📋 {}", title);
-        println!("{}", "─".repeat(title.len() + 3));
+        outln!("\n📋 {}", title);
+        outln!("{}", "─".repeat(title.len() + 3));
     }
 
     /// Print a table header
     pub fn table_header(headers: &[&str]) {
         let header_line = headers.join(" | ");
-        println!("{}", header_line);
-        println!("{}", "─".repeat(header_line.len()));
+        outln!("{}", header_line);
+        outln!("{}", "─".repeat(header_line.len()));
     }
 
     /// Print a table row
     pub fn table_row(columns: &[&str]) {
-        println!("{}", columns.join(" | "));
+        outln!("{}", columns.join(" | "));
     }
 
     /// Print a status with colored indicator
     pub fn status(label: &str, status: &str, is_ok: bool) {
         let indicator = if is_ok { "✅" } else { "❌" };
-        println!("{} {}: {}", indicator, label, status);
+        outln!("{} {}: {}", indicator, label, status);
     }
 
     /// Print a spinner for long operations
@@ -67,18 +99,18 @@ impl OutputFormatter {
 
     /// Print formatted command usage
     pub fn command_usage(command: &str, description: &str) {
-        println!("  {:<20} {}", command, description);
+        outln!("  {:<20} {}", command, description);
     }
 
     /// Print a divider line
     pub fn divider() {
-        println!("{}", "═".repeat(60));
+        outln!("{}", "═".repeat(60));
     }
 
     /// Print with indentation
     pub fn indent(level: usize, message: &str) {
         let indent = "  ".repeat(level);
-        println!("{}{}", indent, message);
+        outln!("{}{}", indent, message);
     }
 }
 
@@ -128,16 +160,24 @@ impl ProgressBar {
         let filled = (percentage as usize * bar_width / 100).min(bar_width);
         let bar: String = "█".repeat(filled) + &"░".repeat(bar_width - filled);
 
-        print!(
+        outprint!(
             "\r  [{}] {}% ({}/{}) {:.0} B/s",
-            bar, percentage, current, self.total, rate
+            bar,
+            percentage,
+            current,
+            self.total,
+            rate
         );
-        let _ = io::stdout().flush();
+        let _ = if crate::cli::json::enabled() {
+            io::stderr().flush()
+        } else {
+            io::stdout().flush()
+        };
     }
 
     pub fn finish(&self) {
         let elapsed = self.start_time.elapsed();
-        println!(
+        outln!(
             "\r{}: Complete ✅ (took {:.1}s)",
             self.message,
             elapsed.as_secs_f64()
@@ -175,14 +215,18 @@ impl Spinner {
     }
 
     fn show(&self) {
-        print!("\r{} {}", self.frames[self.current_frame], self.message);
-        let _ = io::stdout().flush();
+        outprint!("\r{} {}", self.frames[self.current_frame], self.message);
+        let _ = if crate::cli::json::enabled() {
+            io::stderr().flush()
+        } else {
+            io::stdout().flush()
+        };
     }
 
     pub fn finish(&self, success: bool) {
         let elapsed = self.start_time.elapsed();
         let icon = if success { "✅" } else { "❌" };
-        println!(
+        outln!(
             "\r{} {} (took {:.1}s)",
             icon,
             self.message,
@@ -193,7 +237,7 @@ impl Spinner {
     pub fn finish_with_message(&self, message: &str, success: bool) {
         let elapsed = self.start_time.elapsed();
         let icon = if success { "✅" } else { "❌" };
-        println!(
+        outln!(
             "\r{} {} (took {:.1}s)",
             icon,
             message,

@@ -1,17 +1,18 @@
 # X / Twitter thread — CudaMgr
 
-Ten posts. Every claim verified against the repo. Text is plain: X does not
+Eleven posts. Every claim verified against the repo. Text is plain: X does not
 render markdown, so nothing here needs backticks stripped before pasting.
 
 No hashtag is used; if you want one, see the notes. Post 1 stands alone, because
 most people will only ever see post 1.
 
-Character counts are listed per post and were checked against the literal text
-below. All are under 280.
+Character counts are listed per post: a plain `len()` of the post body as written
+below, newlines included. Re-check with that definition if you edit a post. All
+are under 280.
 
 ---
 
-**1/ — 241 chars**
+**1/11 — 246 chars**
 
 Your machine has one nvcc. Your repos want different ones.
 
@@ -21,7 +22,7 @@ One binary. Linux and Windows.
 
 ---
 
-**2/ — 243 chars**
+**2/11 — 248 chars**
 
 The failure mode is quiet.
 
@@ -29,7 +30,7 @@ Two toolkits installed, one nvcc on PATH, and nothing tells you which one won un
 
 ---
 
-**3/ — 247 chars**
+**3/11 — 252 chars**
 
 nvidia-smi says "CUDA Version: 12.4".
 
@@ -39,7 +40,7 @@ Two different numbers that get confused constantly. cudamgr doctor prints the se
 
 ---
 
-**4/ — 204 chars**
+**4/11 — 209 chars**
 
 No sudo, nothing system-wide.
 
@@ -47,7 +48,7 @@ Toolkits unpack under ~/.cudamgr/versions. Locked-down work laptop, no Docker, n
 
 ---
 
-**5/ — 264 chars**
+**5/11 — 269 chars**
 
 A tool that downloads archives and unpacks them into your home directory should show its work.
 
@@ -55,7 +56,13 @@ Every artifact is checked against the SHA256 NVIDIA publishes in its redist mani
 
 ---
 
-**6/ — 170 chars**
+**6/11 — 250 chars**
+
+It is machine-readable now, which is the part CI needs.
+
+cudamgr doctor --json prints one JSON document and nothing else. Gate on the GPU and driver before spending 700 MB on a toolkit your machine cannot run. Failures keep the same shape and exit 1.
+
+**7/11 — 175 chars**
 
 .nvmrc, but for CUDA.
 
@@ -65,7 +72,7 @@ Two repos, two toolkits, one shell, no export, no restart.
 
 ---
 
-**7/ — 189 chars**
+**8/11 — 194 chars**
 
 Every other CUDA switcher is a bash script.
 
@@ -73,7 +80,7 @@ On Windows you get a 3 GB .exe per version and PATH archaeology in the registry.
 
 ---
 
-**8/ — 267 chars**
+**9/11 — 272 chars**
 
 Install profiles, because 3.3 GB is a lot to find out you did not want.
 
@@ -83,7 +90,7 @@ install --dry-run prints the plan and downloads nothing. A dropped transfer resu
 
 ---
 
-**9/ — 211 chars**
+**10/11 — 216 chars**
 
 cuDNN now installs. cudamgr cudnn install 9.5 --cuda 12.6 drops it into the toolkit you already have, so the same eval finds it.
 
@@ -95,7 +102,7 @@ What it still does not do:
 
 ---
 
-**10/ — 269 chars (X counts each URL as 23, so this posts far shorter)**
+**11/11 — 274 chars (X counts each URL as 23, so this posts far shorter)**
 
 Install:
 
@@ -109,24 +116,28 @@ What do you actually use to juggle CUDA versions - update-alternatives, conda, o
 
 ## Notes for the person posting
 
-- **Hashtag:** none included. If you want one, put #CUDA on post 10 only —
+- **Hashtag:** none included. If you want one, put #CUDA on post 11 only —
   never on post 1, where it reads as reach-bait.
 - **Post 1 must survive being screenshotted alone.** Do not merge it with post 2.
 - **Post 3 is the one that gets quote-tweeted.** The nvcc-versus-nvidia-smi
   confusion is a real and widely felt annoyance. Be ready to answer follow-ups
   by pointing at the CUDA release notes:
   https://docs.nvidia.com/cuda/cuda-toolkit-release-notes/
-- **Post 8 says `~85 MB`.** The exact figure from the recorded session is
+- **Post 6 is the one for the tooling crowd.** `--json` is a real differentiator
+  and nobody else in this space has it, but it reads as plumbing to a general
+  audience, which is why it sits at six and not at one. If someone asks "does it
+  work in CI" in the replies, quote-post 6 at them.
+- **Post 9 says `~85 MB`.** The exact figure from the recorded session is
   `82.5 MB across 6 components` (see LAUNCH.md). If you re-run the install
   before posting and the component count differs, use the number you saw. The
   `~1.1 GB` and `~3.3 GB` figures are the documented profile sizes in README.md.
-- **Post 9 is non-negotiable.** Stating the limits up front is what makes the
+- **Post 10 is non-negotiable.** Stating the limits up front is what makes the
   rest of the thread credible, and it pre-empts the gotcha replies. It now leads
   with cuDNN shipping and keeps three limits: TensorRT, aarch64, macOS. Resumable
   downloads shipped too, so they moved out of this post; the one clause about
-  them lives in post 8. Do not trim the list to make room for the news — the list is
+  them lives in post 9. Do not trim the list to make room for the news — the list is
   the reason the news is believable.
-- **Post 10's question is the point of the thread.** Reply to everyone who
+- **Post 11's question is the point of the thread.** Reply to everyone who
   answers it; that is where the installs come from.
 - **Timing:** post the morning after the Product Hunt launch (24 December PT),
   not on launch day. Give the listing its own day.

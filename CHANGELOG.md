@@ -6,6 +6,21 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-20
+
+### Added
+
+- `--json` for machine-readable output, on `doctor`, `list` and `current`. One
+  JSON document on stdout and nothing else; progress lines, spinners and traces
+  move to stderr, so `cudamgr doctor --json | jq -e '.ok'` never chokes on a
+  stray `✅`. A failed run keeps the same envelope with `ok: false` and an
+  `error.kind` token, and the exit code is unchanged. The flag is a clap global,
+  so it parses before or after the subcommand, and `CUDAMGR_JSON=1` turns it on
+  for a whole CI job. Envelope versioned by `schema_version`, documented in
+  [docs/kb/json-schema.md](docs/kb/json-schema.md). The payload is the same
+  `SystemReport` the text view prints, so the two cannot drift apart.
+
+
 ## [0.3.0] - 2026-12-19
 
 ### Added
@@ -148,5 +163,9 @@ First public release: install, pin and switch CUDA toolkits without root.
 - `cudamgr download` does not resume an interrupted transfer.
 - No cuDNN or TensorRT installation yet.
 
-[Unreleased]: https://github.com/cudamgr/cudamgr/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/cudamgr/cudamgr/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/cudamgr/cudamgr/compare/v0.3.0...v0.4.0
+[0.3.0]: https://github.com/cudamgr/cudamgr/compare/v0.2.0...v0.3.0
+[0.2.0]: https://github.com/cudamgr/cudamgr/compare/v0.1.1...v0.2.0
+[0.1.1]: https://github.com/cudamgr/cudamgr/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/cudamgr/cudamgr/releases/tag/v0.1.0

@@ -331,3 +331,75 @@ mod output_tests {
         // Spinner renders on construction; reaching here proves it did not panic.
     }
 }
+
+/// The `--json` contract, guarded against drift.
+///
+/// `docs/kb/json-schema.md` promises that `command` in the envelope names the
+/// subcommand. The name lives in `Command::name()`, which is separate from the
+/// clap definition, so nothing stops a rename from silently changing what every
+/// downstream `jq` filter matches on. This walks the actual parser.
+mod json_contract {
+    use crate::cli::commands::Command;
+    use crate::cli::Cli;
+    use clap::Parser;
+
+    /// One minimal, valid command line per subcommand. A new subcommand must be
+    /// added here, because the count assertion below fails otherwise.
+    const ARGV: &[(&[&str], &str)] = &[
+        (&["cudamgr", "doctor"], "doctor"),
+        (&["cudamgr", "install", "12.6"], "install"),
+        (&["cudamgr", "cudnn", "list"], "cudnn"),
+        (&["cudamgr", "use", "12.6"], "use"),
+        (&["cudamgr", "list"], "list"),
+        (&["cudamgr", "download"], "download"),
+        (&["cudamgr", "uninstall", "12.6"], "uninstall"),
+        (&["cudamgr", "env"], "env"),
+        (&["cudamgr", "current"], "current"),
+        (&["cudamgr", "pin"], "pin"),
+        (&["cudamgr", "init"], "init"),
+        (&["cudamgr", "logs"], "logs"),
+    ];
+
+    #[test]
+    fn every_subcommand_reports_the_documented_json_name() {
+        for (argv, expected) in ARGV {
+            let cli = Cli::try_parse_from(*argv)
+                .unwrap_or_else(|e| panic!("{} must parse: {e}", argv.join(" ")));
+            assert_eq!(cli.command.name(), *expected, "argv: {}", argv.join(" "));
+        }
+    }
+
+    #[test]
+    fn the_argv_table_covers_every_subcommand() {
+        // If a variant is added without a row above, this fails rather than the
+        // contract quietly going stale.
+        assert_eq!(
+            ARGV.len(),
+            <Command as clap::Subcommand>::augment_subcommands(clap::Command::new("cudamgr"))
+                .get_subcommands()
+                .count(),
+            "add the new subcommand to ARGV above"
+        );
+    }
+
+    #[test]
+    fn json_flag_parses_before_and_after_the_subcommand() {
+        // `global = true` is what lets `cudamgr --json list` and
+        // `cudamgr list --json` both work, which matters because people write it
+        // both ways and scripts are copied from both.
+        for argv in [
+            ["cudamgr", "--json", "list"],
+            ["cudamgr", "list", "--json"],
+            ["cudamgr", "--json", "current"],
+        ] {
+            let cli = Cli::try_parse_from(argv).expect("global flag parses anywhere");
+            assert!(cli.json, "argv: {}", argv.join(" "));
+        }
+    }
+
+    #[test]
+    fn json_is_off_by_default() {
+        let cli = Cli::try_parse_from(["cudamgr", "list"]).expect("parses");
+        assert!(!cli.json, "human output must stay the default");
+    }
+}

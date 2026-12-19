@@ -1,0 +1,148 @@
+# Machine-readable output (`--json`)
+
+`cudamgr --json <command>` prints exactly one JSON document on stdout and
+nothing else. Everything human — progress bars, spinners, `✅` lines, traces —
+goes to stderr instead. That is the whole contract: **a pipe to `jq` or
+`serde_json` never has to skip a line.**
+
+```
+cudamgr doctor --json | jq -e '.ok and .data.compatibility_status != "Incompatible"'
+```
+
+Added in 0.4.0. Source: `src/cli/json.rs`; tests: `src/cli/json.rs` (`mod tests`)
+and `src/cli/tests.rs` (`mod json_contract`).
+
+## The three ways to turn it on
+
+| Form | Why it exists |
+|---|---|
+| `cudamgr doctor --json` | The obvious one. |
+| `cudamgr --json doctor` | `--json` is a clap **global** argument, so it parses on either side of the subcommand. People write both. |
+| `CUDAMGR_JSON=1 cudamgr doctor` | Set it once at the top of a CI job instead of editing twelve command lines. `CUDAMGR_JSON=0`, `false`, or empty is an explicit "off". |
+
+The flag beats the variable. Resolution happens in `Cli::execute` **before**
+dispatch (`src/cli/mod.rs`), stores into a process-wide `AtomicBool`
+(`json::set_enabled`), and every later reader — including `main`'s error path —
+sees the same answer. It is a global because there is exactly one process, one
+parse, and one output stream; threading a `bool` through twelve handler
+constructors would buy a testability we do not need.
+
+## Envelope
+
+Successful:
+
+```json
+{
+  "schema_version": 1,
+  "tool": "cudamgr",
+  "tool_version": "0.4.0",
+  "command": "current",
+  "ok": true,
+  "data": { "active": "12.6", "path": "/home/you/.cudamgr/versions/12.6",
+            "selected_by": "set by `cudamgr use`",
+            "nvcc_present": true, "on_path": true }
+}
+```
+
+Failed — note it keeps every key, so a parser reads one shape and not two:
+
+```json
+{
+  "schema_version": 1,
+  "tool": "cudamgr",
+  "tool_version": "0.4.0",
+  "command": "use",
+  "ok": false,
+  "error": { "kind": "cli",
+             "message": "CUDA version '99.9' is not installed. …" }
+}
+```
+
+Rules the tests enforce:
+
+- `data` and `error` are **absent**, never `null`, when they do not apply — so
+  `jq -e '.error'` fails on success instead of yielding `null`.
+- `error.kind` is a stable machine token (`system`, `install`, `version`,
+  `config`, `network`, `io`, `cli`) mapped exhaustively from `CudaMgrError`
+  (`json::error_kind`). No `_` arm, so a new variant cannot be forgotten.
+- Output is pretty-printed and newline-terminated: humans read bug reports
+  containing this, and a machine does not care about the extra bytes.
+- The exit code is unchanged by `--json`. A failure is still **1**; `ok` is a
+  convenience, not a replacement for the code.
+
+## Per-command payloads
+
+### `doctor`
+
+`data` is the `SystemReport` that the text view is built from — the same
+`Serialize` type, not a parallel DTO that can drift (`src/system/report.rs`).
+
+```
+schema_version, tool, tool_version, command: "doctor", ok, data:
+  system_info{ gpu, driver, compiler, distro, storage, security, wsl, visual_studio }
+  cuda_detection{ installations[], conflicts[], system_cuda }
+  compatibility_status   "Compatible" | "CompatibleWithWarnings"
+                       | "Incompatible" | "PrerequisitesMissing" | "Unknown"
+  recommendations[]  warnings[]  errors[]
+```
+
+Note `compatibility_status` serialises as its Rust variant name, which is what
+`jq` matches on. If it ever needs renaming, rename the enum, not the JSON.
+
+### `list`
+
+Always carries `active`, `installed[]`, `detected[]`. `available[]` and
+`available_source` appear only with `--available`, because building them can hit
+NVIDIA's release index (`available_source` is `"nvidia-index"` when that
+succeeded and `"builtin-registry"` when we fell back offline — so a CI job can
+tell a stale list from a fresh one).
+
+```
+data:
+  active: "12.6" | null
+  installed[]  { version, path, active, nvcc_present, size_bytes }   # cudamgr-managed
+  detected[]   { version, path, active, managed_by_cudamgr }         # found on this machine
+  available[]  { version, min_driver }        # only with --available
+  available_source: "nvidia-index" | "builtin-registry"
+```
+
+`installed[]` and `detected[]` are separate on purpose: `detected[]` includes
+`/opt/cuda`, conda toolkits, and anything else on the box, and a tool must not
+confuse "cudamgr installed this" with "this exists".
+
+### `current`
+
+`{ active, path, selected_by, nvcc_present, on_path }`, each nullable.
+`active: null` with `ok: true` is the correct answer when nothing is selected —
+that is a legitimate state, not a failure, so a CI gate should read
+`data.active` rather than infer from the exit code.
+
+`selected_by` is `VersionSource::describe()` (`src/config/session.rs:83`), the same
+sentence the text view prints — "set by `cudamgr use`", "pinned by
+/path/.cuda-version", or "specified on the command line" — so the two views cannot
+disagree about *why* a version won.
+
+## Commands not yet covered
+
+`install`, `cudnn`, `use`, `uninstall`, `download`, `env`, `pin`, `init`, `logs`
+accept the flag (it is global) but still print prose. They already route their
+human lines through `outln!` in `src/cli/output.rs`, so the conversion is
+mechanical: gather the facts, derive a `Serialize` struct, call
+`json::emit("<command>", payload)`. Keep the payload **in the same order as the
+schema table above gets extended here**, and add the command to `ARGV` in
+`src/cli/tests.rs` if it starts emitting documents.
+
+## The one rule for new output
+
+Never call `println!` directly in command code. Use `OutputFormatter`, which
+funnels through the `outln!` / `outprint!` macros and therefore respects the
+mode. A raw `println!` is a bug that only shows up in JSON mode — the pipe
+breaks, and the bug report says "your JSON is invalid" with no obvious cause.
+`src/cli/output.rs` is the only file allowed to contain a bare `println!`, and
+only inside the macro definitions.
+
+## History
+
+- **0.4.0** — introduced for `doctor`, `list`, `current`, plus the error
+  envelope. Built for CI gating: gate a build on the GPU/driver pair before
+  spending 700 MB on a download, and stop parsing `doctor` text with `grep`.

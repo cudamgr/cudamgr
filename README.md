@@ -89,6 +89,7 @@ eval "$(cudamgr init)"        # add the printed lines to your shell profile
 | `cudamgr list --available` | Versions available to install |
 | `cudamgr cudnn install <version>` | Install cuDNN into a toolkit, verified, no root |
 | `cudamgr cudnn list` | Which cuDNN each toolkit has |
+| `cudamgr --json <command>` | One JSON document on stdout, for CI and editors |
 | `cudamgr download <version>...` | Fetch redistributables without installing |
 | `cudamgr uninstall <version>` | Remove a version |
 
@@ -126,6 +127,27 @@ $ cudamgr cudnn list
 The variant follows the toolkit's major version, so a 12.x toolkit gets the
 `cuda12` build. Headers land in `include/`, libraries in `lib/`, and a failed
 merge is rolled back rather than leaving a half-copied tree.
+
+### Machine-readable output
+
+`--json` (or `CUDAMGR_JSON=1`) prints one JSON document on stdout and nothing
+else — progress lines and traces move to stderr, so a pipe never needs filtering:
+
+```console
+$ cudamgr doctor --json | jq -e '.ok and .data.compatibility_status != "Incompatible"'
+true
+
+$ cudamgr list --json | jq -r '.installed[].version'
+12.6.3
+11.8.0
+```
+
+`doctor`, `list` and `current` support it today. A failure keeps the same
+envelope with `"ok": false` and an `"error": {"kind": ..., "message": ...}`, and
+the exit code stays `1`. `list --json` separates `installed[]` (what cudamgr
+manages) from `detected[]` (anything else on the box), so a tool can tell the
+difference. The full contract is in
+[docs/kb/json-schema.md](docs/kb/json-schema.md).
 
 ## How switching works
 

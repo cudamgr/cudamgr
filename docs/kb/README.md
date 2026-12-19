@@ -12,6 +12,7 @@ environment renderer, because both have already shipped a bug that broke users.
 | File | Covers |
 |---|---|
 | [architecture.md](architecture.md) | Process entry, command dispatch, module map, data flow of one install |
+| [json-schema.md](json-schema.md) | `--json` envelope, per-command payloads, and the one rule that keeps stdout parsable |
 | [invariants.md](invariants.md) | The properties that must hold across every change, and the bugs that taught us |
 | [install-pipeline.md](install-pipeline.md) | Redist manifest → plan → download → verify → extract → merge → registry |
 | [shell-activation.md](shell-activation.md) | `env`, `init`, `use`, `pin`, the hook, and per-shell rendering |
