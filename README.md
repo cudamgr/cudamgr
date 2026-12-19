@@ -87,6 +87,8 @@ eval "$(cudamgr init)"        # add the printed lines to your shell profile
 | `cudamgr init [shell]` | Print the shell hook for bash, zsh, fish or PowerShell |
 | `cudamgr list` | Installed versions (including system-detected ones) |
 | `cudamgr list --available` | Versions available to install |
+| `cudamgr cudnn install <version>` | Install cuDNN into a toolkit, verified, no root |
+| `cudamgr cudnn list` | Which cuDNN each toolkit has |
 | `cudamgr download <version>...` | Fetch redistributables without installing |
 | `cudamgr uninstall <version>` | Remove a version |
 
@@ -103,6 +105,27 @@ Use `--minimal` when you only need `nvcc` and headers, or `--full` for everythin
 
 GPU driver libraries are **never** installed — they belong to your system driver, and putting a
 second copy on `LD_LIBRARY_PATH` is how you break a working desktop.
+
+### cuDNN
+
+PyTorch, TensorFlow and JAX all need cuDNN, and NVIDIA ships it outside the CUDA
+manifest with its own SHA256-published archives. CudaMgr installs it into the
+toolkit you point it at, so the activation you already use finds it:
+
+```console
+$ cudamgr cudnn install 9.5 --cuda 12.6
+  cuDNN      9.5.1.17 (cuda12)
+  Download   710.2 MB
+  ✅ cuDNN 9.5.1.17 (cuda12) installed into CUDA 12.6.3
+
+$ cudamgr cudnn list
+  cuDNN      Variant  Released     CUDA
+  9.5.1.17   cuda12   2024-10-25   12.6.3
+```
+
+The variant follows the toolkit's major version, so a 12.x toolkit gets the
+`cuda12` build. Headers land in `include/`, libraries in `lib/`, and a failed
+merge is rolled back rather than leaving a half-copied tree.
 
 ## How switching works
 

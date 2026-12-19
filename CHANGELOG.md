@@ -8,6 +8,15 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Downloads are no longer capped at 60 seconds. `reqwest`'s `.timeout()` is a
+  deadline for the entire request, not an idle read timeout, so any artifact that
+  took longer than a minute failed mid-stream with `error decoding response body`.
+  A 700 MB cuDNN archive died at roughly 60%; a 3.3 GB `--full` install could
+  never have finished on any connection. Now `.read_timeout()`, which is what the
+  code always claimed.
+- Verification no longer re-reads every artifact. The digest computed while
+  streaming is compared directly, so a `--full` install does not read 3.3 GB
+  twice.
 - Windows: the PowerShell activation path works. `cudamgr env --shell powershell
   | Invoke-Expression` could never have applied an environment, because the
   emitted assignment spanned five lines and `Invoke-Expression` receives one
@@ -29,6 +38,13 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `cudamgr cudnn install <version> --cuda <version>` and `cudamgr cudnn list`.
+  cuDNN is published outside the CUDA manifest with its own SHA256-signed
+  archives; CudaMgr resolves it, picks the build matching the toolkit's CUDA
+  major, verifies the digest and merges it into the toolkit's `include/` and
+  `lib/` so the activation you already use finds it. Verified against the real
+  702.8 MB archive: a program compiled against the installed headers and linked
+  against the installed libraries reports `cudnn runtime version: 90501`.
 - A landing page at <https://cudamgr.github.io>, and a 20-second recording of a
   real session in `assets/demo/`.
 - `docs/kb/`, a maintainer knowledge base: the module map, the install pipeline,
