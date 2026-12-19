@@ -1,0 +1,61 @@
+name: setup-action
+
+# Dogfood: cudamgr's own CI installs CUDA through the published action, the same
+# way a user's project would. If this breaks, the action is broken for everyone.
+# Separate from CI on purpose - a red action must not look like a red test suite.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  install-and-compile:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: cudamgr/setup-cudamgr@v1
+        id: cuda
+        with:
+          cuda: 12.6
+
+      - name: The action's outputs are real
+        run: |
+          set -euo pipefail
+          echo "cudamgr ${{ steps.cuda.outputs.version }}"
+          echo "CUDA ${{ steps.cuda.outputs.cuda-version }} at ${{ steps.cuda.outputs.cuda-home }}"
+          test -n "${{ steps.cuda.outputs.version }}"
+          test -n "${{ steps.cuda.outputs.cuda-home }}"
+          test -d "${{ steps.cuda.outputs.cuda-home }}"
+
+      - name: A real CUDA program compiles and links through the action
+        run: |
+          set -euo pipefail
+          command -v nvcc
+          nvcc --version | grep -F 'release 12.6'
+          cat > /tmp/hello.cu <<'SRC'
+          #include <cstdio>
+          int main() {
+              int devices = 0;
+              // No GPU on a hosted runner, so query the count rather than launch.
+              cudaError_t status = cudaGetDeviceCount(&devices);
+              std::printf("cudaGetDeviceCount -> %d, devices %d\n", (int)status, devices);
+              return status == cudaSuccess ? 0 : 1;
+          }
+          SRC
+          # cudaGetDeviceCount without a driver reports an error, which is the
+          # honest result on a runner with no GPU; either way it must *link*.
+          nvcc /tmp/hello.cu -o /tmp/hello
+          /tmp/hello || echo "(no GPU on this runner, which is expected)"
+
+      - name: The JSON contract holds through the action
+        run: |
+          set -euo pipefail
+          cudamgr current --json | jq -e '.schema_version == 1 and (.data.active | startswith("12.6"))'
+          cudamgr list --json | jq -e '.installed | length >= 1'
