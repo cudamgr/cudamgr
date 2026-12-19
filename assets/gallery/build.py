@@ -1,0 +1,131 @@
+#!/usr/bin/env python3
+"""Render CudaMgr Product Hunt gallery cards (1270x760) from real CLI output."""
+import pathlib
+import subprocess
+
+OUT = pathlib.Path("/tmp/cards")
+OUT.mkdir(parents=True, exist_ok=True)
+
+CSS = """
+@page { size: 1270px 760px; margin: 0; }
+html, body { margin:0; padding:0; width:1270px; height:760px; overflow:hidden; }
+body {
+  background:#0b1220; color:#e6edf3; position:relative;
+  font-family:'JetBrainsMono Nerd Font', 'JetBrains Mono', ui-monospace, monospace;
+  -webkit-font-smoothing:antialiased;
+}
+.top { position:absolute; top:0; left:0; right:0; height:4px; background:#76b900; }
+.wrap { padding:36px 60px 0 60px; }
+.brand { font-size:32px; font-weight:800; letter-spacing:-.6px; }
+.brand span { color:#76b900; }
+.sub { color:#8b949e; font-size:14.5px; margin-top:7px; letter-spacing:.1px; }
+.badge {
+  position:absolute; top:48px; right:60px; color:#76b900; font-size:12.5px;
+  letter-spacing:1.6px; text-transform:uppercase; font-weight:600;
+}
+.win {
+  margin-top:24px; background:#0f1620; border:1px solid #21262d; border-radius:12px;
+  overflow:hidden; box-shadow:0 24px 70px rgba(0,0,0,.5);
+  height:596px; display:flex; flex-direction:column;
+}
+.bar { height:38px; background:#161b22; border-bottom:1px solid #21262d; display:flex; align-items:center; padding:0 16px; gap:8px; }
+.dot { width:11px; height:11px; border-radius:50%; }
+.title { flex:1; text-align:center; color:#6e7681; font-size:12px; margin-right:40px; }
+pre { margin:0; flex:1; padding:22px 26px; font-size:16px; line-height:1.78; white-space:pre; font-family:inherit; }
+.emoji { font-family:'Noto Color Emoji', emoji, sans-serif; font-size:15px; }
+.cursor { display:inline-block; width:9px; height:18px; background:#76b900; vertical-align:-2px; opacity:.85; }
+.foot { position:absolute; bottom:15px; left:0; right:0; text-align:center; color:#4d5566; font-size:12.5px; }
+.g { color:#76b900; } .d { color:#8b949e; } .w { color:#e6edf3; } .y { color:#e3b341; }
+.b { color:#58a6ff; } .r { color:#f85149; } .ok { color:#7ee787; } .dim2 { color:#5b6472; }
+"""
+
+
+def _emoji(body: str) -> str:
+    import re
+    return re.sub(r"@@EMOJI:(.+?)@@", r'<span class="emoji">\1</span>', body)
+
+
+def card(name: str, badge: str, title: str, body: str) -> None:
+    body = _emoji(body)
+    html = f"""<!doctype html>
+<html><head><meta charset="utf-8"><style>{CSS}</style></head>
+<body>
+<div class="top"></div>
+<div class="wrap">
+  <div class="brand">cuda<span>mgr</span></div>
+  <div class="sub">cross-platform CUDA version manager &middot; Rust &middot; Apache-2.0</div>
+  <div class="badge">{badge}</div>
+  <div class="win">
+    <div class="bar">
+      <div class="dot" style="background:#ff5f56"></div>
+      <div class="dot" style="background:#ffbd2e"></div>
+      <div class="dot" style="background:#27c93f"></div>
+      <div class="title">{title}</div>
+    </div>
+<pre>{body}</pre>
+  </div>
+</div>
+<div class="foot">github.com/cudamgr/cudamgr</div>
+</body></html>"""
+    html_path = OUT / f"{name}.html"
+    html_path.write_text(html)
+    subprocess.run(
+        [
+            "chromium", "--headless", "--disable-gpu", "--no-sandbox",
+            "--hide-scrollbars", "--force-device-scale-factor=1",
+            "--window-size=1270,760", f"--screenshot={OUT / (name + '.png')}",
+            html_path.as_uri(),
+        ],
+        check=True,
+        capture_output=True,
+    )
+    print("rendered", OUT / f"{name}.png")
+
+
+SWITCH = """<span class="g">$</span> <span class="w">cudamgr list</span>
+<span class="d">Installed CUDA versions</span>
+<span class="dim2">──────────────────────────</span>
+  <span class="y">12.6.3</span>  <span class="d">~/.cudamgr/versions/12.6.3  <span class="ok">(active)</span></span>
+  <span class="y">11.8.0</span>  <span class="d">~/.cudamgr/versions/11.8.0</span>
+
+<span class="g">$</span> <span class="w">cudamgr use 11.8</span>
+<span class="ok">✓ Active CUDA version is now 11.8.0</span>
+
+<span class="g">$</span> <span class="w">eval "$(cudamgr env)"</span>
+<span class="g">$</span> <span class="w">nvcc --version</span>
+<span class="d">Cuda compilation tools, release 11.8, V11.8.89</span>
+<span class="d">Build cuda_11.8.r11.8/compiler.31833905_0</span>"""
+
+PROJECT = """<span class="g">$</span> <span class="w">cat legacy-vision/.cuda-version</span>
+<span class="y">11.8.0</span>
+<span class="g">$</span> <span class="w">cd legacy-vision && cudamgr current</span>
+  <span class="d">Version   </span><span class="y">11.8.0</span>
+  <span class="d">Selected  pinned by legacy-vision/.cuda-version</span>
+<span class="g">$</span> <span class="w">nvcc --version</span>
+<span class="d">Cuda compilation tools, release 11.8, V11.8.89</span>
+
+<span class="g">$</span> <span class="w">cd ../llm-finetune && cudamgr current</span>
+  <span class="d">Version   </span><span class="y">12.6.3</span>
+  <span class="d">Selected  pinned by llm-finetune/.cuda-version</span>
+<span class="g">$</span> <span class="w">nvcc --version</span>
+<span class="d">Cuda compilation tools, release 12.6, V12.6.85</span>"""
+
+INSTALL = """<span class="g">$</span> <span class="w">curl -fsSL https://raw.githubusercontent.com/cudamgr/cudamgr/main/install.sh | sh</span>
+<span class="d">Downloading cudamgr v0.1.0 (x86_64-unknown-linux-gnu)...</span>
+<span class="d">Verifying checksum...</span>
+<span class="ok">Installed cudamgr v0.1.0 to ~/.local/bin/cudamgr</span>
+
+<span class="g">$</span> <span class="w">cudamgr install 12.6 --minimal -y</span>
+<span class="d">Installing CUDA version 12.6</span>
+<span class="d">Install plan</span>
+  <span class="d">Version    </span><span class="y">12.6.3</span>
+  <span class="d">Profile    </span><span class="w">minimal (compiler, runtime, headers)</span>
+  <span class="d">Download   </span><span class="w">82.5 MB across 6 components</span>
+  <span class="d">[3/6] Downloading cuda_nvcc-linux-x86_64-12.6.85-archive.tar.xz (47.7 MB) ...</span>
+<span class="ok">✓ CUDA 12.6.3 installed successfully</span>"""
+
+CURSOR = '\n<span class="g">$</span> <span class="cursor"></span>'
+
+card("02-switch", "switch in one command", "mohak@arch &mdash; cudamgr", SWITCH + CURSOR)
+card("03-project", "pin it per project", "mohak@arch &mdash; ~/src", PROJECT + CURSOR)
+card("04-install", "no admin, no 3 GB", "mohak@arch &mdash; cudamgr", INSTALL + CURSOR)

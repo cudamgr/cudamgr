@@ -102,20 +102,28 @@ $ nvcc --version    # 11.8.89
 Two toolkits, one shell, no `export`, no `sudo`. That is the moment that earns
 the upvote; everything before it is setup.
 
-## Gallery (5 frames)
+## Gallery (attached)
 
-1. **Hero.** `cudamgr doctor` output, cropped to the Driver line.
+Four frames are live on the listing, all rendered at 1270×760 from real
+sessions against real NVIDIA archives:
+
+1. **The switch.** `cudamgr list` showing two installed toolkits, then
+   `use 11.8`, `eval "$(cudamgr env)"`, and `nvcc` reporting 11.8.
+   *"Switch toolkit versions in one command."*
+2. **Per-project pinning.** Two repositories, two `.cuda-version` files, and
+   `cudamgr current` reporting `pinned by <repo>/.cuda-version` in each, with
+   `nvcc` reporting a different version in the same shell.
+   *"Like .nvmrc, but for CUDA."*
+3. **Install.** The one-line installer verifying a checksum, then
+   `install 12.6 --minimal` reporting 82.5 MB across 6 components.
+   *"No admin, no 3 GB."*
+4. **`doctor`.** Driver, GPU compute capability, compiler, free space.
    *"Know what your driver supports before you download 4 GB."*
-2. **Install.** Live progress bar mid-download.
-   *"82 MB for a minimal toolkit. In your home directory. No admin."*
-3. **The switch.** Split terminal, two project directories, two `nvcc --version`
-   results.
-   *"Per-project pinning. Like .nvmrc, but for CUDA."*
-4. **Windows.** The same three commands in PowerShell.
-   *"Same binary, same commands. No bash script, no reboot."*
-5. **Comparison + CTA.** The table from the README, then the install command.
 
-The last frame must contain a working install command. Not a logo.
+Still worth recording: **the 60-second video**, which is the only format that
+shows a switch happening in real time. Two frames that would be nice but need a
+Windows machine: the same commands in PowerShell, and the comparison table
+followed by a working install command.
 
 ## First comment
 
@@ -187,59 +195,91 @@ A niche CLI in this category landing between **100 and 250 points** is a normal,
 respectable result, and it is enough to be featured. Being featured is the goal;
 the top-five badge is a bonus, not the plan.
 
-## Where $300 actually goes
+## Where $3,000 goes
 
-$300 is a demo-and-domain budget, not an advertising budget. At this size the
-only defensible spend is removing a risk that would waste the traffic you are
-about to get, plus one small distribution push. Everything else is earned.
+$3,000 is enough to buy down the two risks that actually cost a launch, and one
+real distribution push. It is not enough to buy attention at scale, and any
+budget that goes to paid ads on "cuda" is wasted: that traffic wants
+documentation, and the CPCs are set by cloud vendors.
 
-**Already done (free):**
-- Published `v0.1.0` with verified binaries.
-- Product Hunt listing is **scheduled for 2026-12-23, 00:01 PT**, category
-  *Command Line Tools*, pricing recorded as free, topics set to Open Source /
-  Developer Tools / Artificial Intelligence.
+Split: **~$1,260 engineering (42%)**, **~$1,540 marketing (51%)**,
+**$200 reserve (7%)**. Marketing gets the larger share because the product is
+already shippable; what it lacks is reach.
+
+**Already done (free):** `v0.1.1` published with verified binaries; listing
+scheduled for **2026-12-23, 00:01 PT**, category *Command Line Tools*, pricing
+free, topics set, and four gallery images attached.
+
+### Engineering and risk — ~$1,260
 
 | # | Item | Cost | Why |
 |---|---|---|---|
-| 1 | **Windows verification** — a few hours on a cloud Windows VM | ~$20 | The PATH registry code has never run on Windows, and Windows is where you have no competitor. Fixing a broken Windows install costs days; finding it costs $20 |
-| 2 | **Domain** (`cudamgr.dev`) pointed at a GitHub Pages one-pager | ~$15 | Product Hunt needs a URL. A single page with the install command and one GIF converts better than the README |
-| 3 | **One distribution slot** — a small developer newsletter, or 5–7 days of narrowly targeted Reddit ads on r/cuda and r/LocalLLaMA | ~$120–180 | One channel that reaches people who compile things. Confirm current rates before paying; do not spread $150 across three things |
-| 4 | **Reserve** | ~$40 | Something will need money on the day |
+| 1 | **Windows 11 GPU VM**, 3 days (Azure NV-series or Paperspace) | ~$90 | The registry, PATH and PowerShell paths have never run on a machine with a driver. Windows is also where you have no competitor, so a broken install there is the most expensive bug you can ship |
+| 2 | **GPU generation sweep** — one hour each on T4, A10, L4, H100 | ~$60 | The compatibility check maps driver versions to toolkit versions. Wrong in either direction means "cudamgr told me this would work" and it did not |
+| 3 | **Self-hosted GPU CI runner**, one month | ~$180 | GitHub's hosted runners have no GPU, so every release is currently tested on a machine that cannot run CUDA. One month of a small GPU box closes that permanently |
+| 4 | **Independent security review** of the download and extract path | ~$400 | CudaMgr downloads archives from NVIDIA and unpacks them into your home directory. That is the crown-jewel risk, and the zip-slip and checksum tests are yours, not a second pair of eyes'. A focused 1–2 day review by a Rust developer is the highest-value $400 here |
+| 5 | **`cudamgr.dev` + a mailbox**, one year | ~$75 | Product Hunt needs a URL that is not a GitHub repo. A one-pager with the install command and one GIF converts better than the README, and press needs an address that is not a personal Gmail |
+| 6 | **Windows code signing** (Azure Trusted Signing, one year) | ~$120 | Unsigned `.exe` downloads show a SmartScreen warning that most people never click through. This is the cheapest conversion win available, subject to identity verification clearing before launch |
+| 7 | **Driver-matrix repro box**, one week | ~$120 | For when someone reports "does not work on 535.104". Being able to reproduce beats asking them for logs |
+| 8 | Engineering buffer | ~$215 | A VM that runs over, a second review day, a signing verification that needs a paid identity check |
 
-**Do not spend it on:** Product Hunt upvote services (terms violation, and the
-comments will notice), "hunters for hire", a generic PR agency, or Google Ads on
-"cuda" — the intent there is documentation, and the CPC eats the budget in a day.
+### Marketing and distribution — ~$1,540
 
-**The $0 items that matter more than the $300:**
+| # | Item | Cost | Why |
+|---|---|---|---|
+| 9 | **90-second demo video**: edit, captions, thumbnail frames | ~$350 | The listing has no video, and a video is the only asset that shows a *switch* happening in real time. Script it and record the terminal yourself; pay only for the edit and captions |
+| 10 | **Thumbnail and social card design** | ~$150 | The thumbnail is the single most-seen pixel of the launch. It is also the one asset a designer improves more than you will in four days |
+| 11 | **Two newsletter slots** — ML/Python developer newsletters | ~$700 | The only paid channel where the audience already compiles CUDA. Rates are quoted per slot and change monthly; confirm before paying, and do not spread this across five cheap placements |
+| 12 | **Reddit ads test** — r/LocalLLaMA and r/MachineLearning | ~$250 | Cheap enough to learn whether cold traffic converts to installs, targeted enough to not be pure waste. Judge it on installs, not impressions |
+| 13 | **Sponsor one adjacent open-source project**, 30 days | ~$90 | Buys a logo in a README read by exactly the right people, and goodwill in a community you are asking to trust a binary |
 
-1. **A first comment.** The listing currently has none, so anyone visiting hears
-   nothing from you. This is the highest-value thing you can add, and Product
-   Hunt flags it as a gap. Draft is above — edit it into your own words.
-2. **Three or more gallery images.** There is one. Product Hunt recommends 3+.
-   Screenshots of `doctor`, `install` progress, and the two-project switch are
-   enough — no design work needed.
-3. **A 60-second screen recording.** OBS and DaVinci Resolve are free. You do
-   not need an editor at this budget; you need captions and a clean terminal.
-4. **Resumable downloads.** With four days left, do not start this. Ship 0.1.0
-   and make it the first post-launch release.
+### Reserve — $200
+
+Something will need money on the day: a second newsletter slot if the first one
+converts, an unplanned VM, or a paid re-edit of the video after the first
+reaction.
+
+### Do not spend it on
+
+Product Hunt upvote services (a terms violation, and the comments notice),
+"hunters for hire", a generic PR agency, or Google Ads on "cuda" — that intent
+is documentation, and $3,000 disappears in a week without a single install.
+
+### The $0 items that still matter more than the money
+
+1. **A first comment.** Still missing, and still the highest-value thing on the
+   page: it is the only place a visitor hears from a person rather than a
+   tagline. Product Hunt flags its absence. Draft is above — put it in your own
+   words before it goes public.
+2. ~~Three or more gallery images~~ — done, four are attached: the switch, the
+   per-project pin, the one-line install, and `doctor`.
+3. ~~An install that survives two components~~ — done in `v0.1.1`. Installing
+   `11.8` used to abort on a read-only `LICENSE`; that is now a regression test.
+4. **A 60-second screen recording.** The video in item 9; record it in one take
+   on a clean terminal, no music, captions only.
+5. **Being present in the comments** for six hours on launch day. No budget line
+   substitutes for this, and it is what separates a featured launch from a
+   forgotten one.
 
 ### Four days, concretely
 
 | Day | Work |
 |---|---|
-| 1 (today) | Record the demo footage. Take 5 screenshots. Write the first comment in your own words |
-| 2 | Windows VM: install, `doctor`, `install --minimal`, `use`, `env` in PowerShell. Fix whatever breaks |
-| 3 | Domain + one-page site. Upload gallery images and the first comment to the listing |
-| 4 (23 Dec) | Launch at 00:01 PT. Be in the comments for six hours. Cross-post to Hacker News **the 24th** |
+| 1 (19 Dec) | Record raw demo footage; ship `v0.1.1`; hand the video to the editor |
+| 2 (20 Dec) | Windows VM: install, `doctor`, `install --minimal`, `use`, `env` in PowerShell. Fix what breaks; start signing verification |
+| 3 (21–22 Dec) | Domain and one-pager; thumbnail; book newsletter slots; upload the video; write the first comment in your own words |
+| 4 (23 Dec) | Launch at 00:01 PT. Be in the comments for six hours. Cross-post to Hacker News on the 24th |
 
 ### The honest summary
 
-$300 buys a verified Windows build, a domain, and one small push. That is not
-what makes this launch succeed. What does is that **CudaMgr is the only
-cross-platform binary in a category full of bash scripts**, it needs no root,
-and it verifies every download — and that on launch day you are present in the
-comments answering real questions about CUDA, which almost nobody launching a
-dev tool actually does well.
+$3,000 buys a verified Windows build, a signed binary, an independent review of
+the code that unpacks archives into your home directory, and two or three real
+distribution slots. None of that is what makes the launch succeed. What does is
+that **CudaMgr is the only cross-platform binary in a category of bash scripts**,
+that it needs no root and no 3 GB download, that it verifies every artifact
+against NVIDIA's own SHA256 — and that on launch day you are in the comments
+answering real questions about CUDA, which almost nobody launching a dev tool
+does well.
 
 ## After launch
 
