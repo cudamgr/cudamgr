@@ -6,6 +6,42 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Windows: the PowerShell activation path works. `cudamgr env --shell powershell
+  | Invoke-Expression` could never have applied an environment, because the
+  emitted assignment spanned five lines and `Invoke-Expression` receives one
+  string per line. The payload is now complete statements only.
+- Windows: the stale `PATH` filter matched nothing, so `$env:Path` grew on every
+  activation and every `cd`. The pattern is now a properly escaped PowerShell
+  wildcard, and it also removes forward-slash entries written by earlier builds.
+- Windows: the shell hook redirected stderr to `2>/dev/null`, which PowerShell
+  reads as a file name, so the hook errored on every directory change.
+- Windows: `install.ps1` rewrote the user `PATH` as `REG_SZ`, silently freezing
+  every `%VAR%` entry in an expandable `PATH`. The value kind is preserved.
+- Windows: `install.ps1` now sets TLS 1.2 before its first network call, and the
+  documented one-liner carries `-UseBasicParsing` so it works on Server Core.
+- Linux: `install.sh` installs the static musl build by default. The gnu build
+  needs glibc 2.39 and `liblzma`, so it refused to start on Ubuntu 22.04, Debian
+  12 and RHEL 9. `CUDAMGR_LIBC=gnu` still selects the native build.
+- `install.sh` resolves the latest release from the `/releases/latest` redirect
+  instead of the rate-limited API, with the API kept as a fallback.
+
+### Added
+
+- A landing page at <https://cudamgr.github.io>, and a 20-second recording of a
+  real session in `assets/demo/`.
+- `docs/kb/`, a maintainer knowledge base: the module map, the install pipeline,
+  and the invariants each with the bug that produced it.
+- `docs/audits/`, holding the Windows audit (25 findings) and the v0.1.1 release
+  verification.
+
+### Changed
+
+- Releases are published rather than drafted. `install.sh` resolves
+  `/releases/latest`, so a draft release leaves every installer on the previous
+  build - which is how v0.1.1 sat unpublished behind its own install fix.
+
 ## [0.1.1]
 
 ### Fixed
