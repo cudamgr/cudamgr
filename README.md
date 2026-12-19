@@ -83,6 +83,7 @@ eval "$(cudamgr init)"        # add the printed lines to your shell profile
 | `cudamgr use <version>` | Make a version the default |
 | `cudamgr pin [<version>]` | Pin a version for this directory tree (`.cuda-version`) |
 | `cudamgr env [<version>]` | Print shell code that activates a version — `eval "$(cudamgr env)"` |
+| `cudamgr env --shell github` | `KEY=value` lines for `$GITHUB_ENV` instead of shell code |
 | `cudamgr current` | Which version is active, where it came from, whether `nvcc` is reachable |
 | `cudamgr init [shell]` | Print the shell hook for bash, zsh, fish or PowerShell |
 | `cudamgr list` | Installed versions (including system-detected ones) |
@@ -149,6 +150,22 @@ the exit code stays `1`. `list --json` separates `installed[]` (what cudamgr
 manages) from `detected[]` (anything else on the box), so a tool can tell the
 difference. The full contract is in
 [docs/kb/json-schema.md](docs/kb/json-schema.md).
+
+### CI: `env --shell github`
+
+`cudamgr env --shell github` prints `KEY=value` lines with no shell quoting,
+ready to append to `$GITHUB_ENV`:
+
+```bash
+cudamgr use 12.6
+cudamgr env --shell github >> "$GITHUB_ENV"
+cudamgr current --json | jq -r '.data.path + "/bin"' >> "$GITHUB_PATH"
+```
+
+`PATH` is deliberately not in that output: GitHub ignores a `PATH` set through
+`$GITHUB_ENV` and has a separate `$GITHUB_PATH` file for directories. Emitting
+one would look like it worked. The [Setup CudaMgr
+action](https://github.com/cudamgr/setup-cudamgr) does all three lines for you.
 
 ### Shell completions
 

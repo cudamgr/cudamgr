@@ -20,6 +20,15 @@ pub enum Shell {
     Zsh,
     Fish,
     Pwsh,
+    /// Not a shell: the `KEY=value` format a CI runner reads from an env file.
+    ///
+    /// `cudamgr env --shell github >> "$GITHUB_ENV"` is the whole integration.
+    /// It exists because parsing `export X='...'` out of the bash dialect is the
+    /// kind of thing that works until a path contains a quote, and because the
+    /// quoting in that dialect is *wrong* for this format: a file GitHub reads
+    /// wants the literal value, so `export CUDA_HOME='/opt/cuda'` would install
+    /// a path with quotes in it.
+    Github,
 }
 
 impl Shell {
@@ -30,8 +39,9 @@ impl Shell {
             "zsh" => Ok(Shell::Zsh),
             "fish" => Ok(Shell::Fish),
             "powershell" | "pwsh" | "ps" => Ok(Shell::Pwsh),
+            "github" | "gha" => Ok(Shell::Github),
             other => Err(ConfigError::Shell(format!(
-                "Unsupported shell '{}'. Supported: bash, zsh, fish, powershell",
+                "Unsupported shell '{}'. Supported: bash, zsh, fish, powershell, github",
                 other
             ))
             .into()),
@@ -63,6 +73,7 @@ impl Shell {
             Shell::Zsh => "zsh",
             Shell::Fish => "fish",
             Shell::Pwsh => "powershell",
+            Shell::Github => "github",
         }
     }
 }
@@ -304,12 +315,41 @@ $env:Path = (@({bin_q}) + ($env:Path -split ';' | Where-Object {{ $_ -and ($_ -n
                 posix_pat_q = quote_powershell(&posix_pat),
             )
         }
+        Shell::Github => {
+            // A runner reads this file literally: `KEY=value`, everything after
+            // the first `=` taken verbatim, no quotes, no expansion. So this arm
+            // emits raw paths and nothing else — every quoting rule the other
+            // dialects follow is wrong here.
+            //
+            // `PATH` is deliberately absent. GitHub ignores a PATH set through
+            // `$GITHUB_ENV`; it has a separate `$GITHUB_PATH` file for
+            // directories. Emitting a PATH line would look like it worked and
+            // silently do nothing, so the caller appends `CUDA_HOME/bin` to that
+            // other file. The action does this from `cudamgr current --json`
+            // rather than parsing this output a second time.
+            let mut out = String::new();
+            out.push_str("# cudamgr: append to $GITHUB_ENV\n");
+            out.push_str(&format!("CUDA_HOME={}\n", cuda_home.to_string_lossy()));
+            out.push_str("CUDA_PATH=");
+            out.push_str(&cuda_home.to_string_lossy());
+            out.push('\n');
+            if !cfg!(windows) {
+                // Meaningless on Windows, where the loader finds DLLs on PATH.
+                // Emitting it there only invites someone to think it does
+                // something.
+                out.push_str(&format!("LD_LIBRARY_PATH={}\n", lib));
+            }
+            out
+        }
     }
 }
 
 /// Render the shell hook that applies `.cuda-version` automatically on `cd`.
 pub fn render_hook(shell: Shell, exe: &str) -> String {
     match shell {
+        // Guarded by `render_hook_checked`, which is what the CLI calls. This arm
+        // only exists to keep the match total.
+        Shell::Github => String::new(),
         Shell::Bash | Shell::Zsh => format!(
             r#"# cudamgr shell hook - add this to ~/.{rc}
 _cudamgr_last_pwd=""
@@ -726,5 +766,112 @@ mod tests {
         assert!(!hook.contains("2>/"), "POSIX redirection in {hook}");
         assert!(hook.contains("2>$null"), "{hook}");
         assert!(hook.contains("env --shell powershell"), "{hook}");
+    }
+
+    /// The `github` dialect is read by a runner as a literal env file, so the one
+    /// thing that must never appear is shell quoting. `export CUDA_HOME='/opt/x'`
+    /// would install a value with quotes in it, and `$CUDA_HOME` would arrive
+    /// unexpanded.
+    #[test]
+    fn github_dialect_emits_bare_key_value_lines() {
+        let home = Path::new("/home/me/.cudamgr/versions/12.6.3");
+        let root = Path::new("/home/me/.cudamgr/versions");
+        let rendered = render_env(home, root, Shell::Github);
+
+        for line in rendered.lines() {
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            let (key, value) = line
+                .split_once('=')
+                .unwrap_or_else(|| panic!("not KEY=value: {line}"));
+            assert!(
+                !key.contains(|c: char| !c.is_ascii_alphanumeric() && c != '_'),
+                "not an env name: {key}"
+            );
+            assert!(
+                !value.starts_with('\'') && !value.starts_with('"'),
+                "a runner takes the value literally, so quoting corrupts it: {line}"
+            );
+            assert!(!value.contains('$'), "nothing expands here: {line}");
+        }
+    }
+
+    /// `PATH` set through `$GITHUB_ENV` is ignored by GitHub, which has a separate
+    /// `$GITHUB_PATH` file for directories. Emitting one would look like it worked
+    /// and do nothing, which is worse than not offering it.
+    #[test]
+    fn github_dialect_leaves_path_to_the_runner() {
+        let rendered = render_env(
+            Path::new("/home/me/.cudamgr/versions/12.6.3"),
+            Path::new("/home/me/.cudamgr/versions"),
+            Shell::Github,
+        );
+
+        // `LD_LIBRARY_PATH=...` legitimately ends in `PATH`, so match at the start
+        // of a line rather than anywhere in the text.
+        assert!(
+            !rendered.lines().any(|line| line.starts_with("PATH=")),
+            "PATH cannot be set from $GITHUB_ENV: {rendered}"
+        );
+        assert!(rendered.contains("CUDA_HOME=/home/me/.cudamgr/versions/12.6.3"));
+    }
+
+    /// Round-trip the way a runner does it: split on the first `=`, take the rest
+    /// verbatim. If a value ever gains quoting or escaping, this reports the
+    /// mangled path rather than the intent.
+    #[test]
+    fn github_dialect_values_survive_a_runner_parse_round_trip() {
+        let home = Path::new("/home/me/it's a path/versions/12.6.3");
+        let root = Path::new("/home/me/it's a path/versions");
+        let rendered = render_env(home, root, Shell::Github);
+
+        let parsed: Vec<(&str, &str)> = rendered
+            .lines()
+            .filter(|line| !line.is_empty() && !line.starts_with('#'))
+            .map(|line| line.split_once('=').expect("KEY=value"))
+            .collect();
+
+        let get = |name: &str| {
+            parsed
+                .iter()
+                .find(|(key, _)| *key == name)
+                .unwrap_or_else(|| panic!("{name} missing"))
+                .1
+        };
+        assert_eq!(get("CUDA_HOME"), home.to_string_lossy());
+        assert_eq!(get("CUDA_PATH"), home.to_string_lossy());
+    }
+
+    /// On Windows the loader finds DLLs through `PATH`, so an `LD_LIBRARY_PATH`
+    /// line is noise that suggests it does something.
+    #[test]
+    fn github_dialect_omits_ld_library_path_on_windows_only() {
+        let rendered = render_env(
+            Path::new("/home/me/.cudamgr/versions/12.6.3"),
+            Path::new("/home/me/.cudamgr/versions"),
+            Shell::Github,
+        );
+        if cfg!(windows) {
+            assert!(!rendered.contains("LD_LIBRARY_PATH"), "{rendered}");
+        } else {
+            assert!(rendered.contains("LD_LIBRARY_PATH="), "{rendered}");
+        }
+    }
+
+    /// Every dialect must be reachable from its own name, or `--shell <name>` from
+    /// `name()` in an error message would be a lie.
+    #[test]
+    fn every_dialect_round_trips_through_its_name() {
+        for shell in [
+            Shell::Bash,
+            Shell::Zsh,
+            Shell::Fish,
+            Shell::Pwsh,
+            Shell::Github,
+        ] {
+            assert_eq!(Shell::parse(shell.name()).expect("parses"), shell);
+        }
+        assert_eq!(Shell::parse("gha").expect("alias"), Shell::Github);
     }
 }

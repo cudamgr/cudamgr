@@ -1531,6 +1531,16 @@ impl CommandHandler for InitHandler {
             Some(name) => crate::config::session::Shell::parse(name)?,
             None => crate::config::session::Shell::detect(),
         };
+        // `--shell github` is an env-file format, not a shell with a `cd` hook.
+        // Printing an empty string would look like success and leave the user
+        // with a hook that does nothing.
+        if shell == crate::config::session::Shell::Github {
+            return Err(CudaMgrError::Cli(
+                "`--shell github` has no shell hook: it produces $GITHUB_ENV lines for \
+                 `cudamgr env`. Pass a real shell to `cudamgr init`."
+                    .to_string(),
+            ));
+        }
         print!(
             "{}",
             crate::config::session::render_hook(shell, env!("CARGO_PKG_NAME"))

@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-20
+
+### Added
+
+- `cudamgr env --shell github`, which prints `KEY=value` lines instead of shell
+  code, so `cudamgr env --shell github >> "$GITHUB_ENV"` is the whole CI
+  integration. Values are emitted unquoted and unexpanded because that is how a
+  runner reads the file — the `bash` dialect's `export X='...'` quoting is wrong
+  for it. `PATH` is left out on purpose: GitHub ignores it from `$GITHUB_ENV` and
+  provides `$GITHUB_PATH` for directories. `cudamgr init github` refuses with an
+  explanation rather than printing a hook that does nothing.
+
 ## [0.4.0] - 2026-12-20
 
 ### Added

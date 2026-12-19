@@ -162,3 +162,43 @@ from inside Tab completion — which blocks the user's shell.
 Adding a subcommand means `Command::name()` and the `ARGV` table in
 `src/cli/tests.rs` both need a line. The second one fails the build if you forget,
 because it counts the subcommands clap knows about.
+
+## The `github` dialect is not a shell
+
+`--shell github` exists because a CI runner's env file and a shell are two
+different grammars that look alike, and reusing the shell one installs corrupted
+values:
+
+| | shell dialect | `$GITHUB_ENV` |
+|---|---|---|
+| syntax | `export CUDA_HOME='/opt/cuda'` | `CUDA_HOME=/opt/cuda` |
+| quoting | required, single quotes | **fatal** — the runner takes the quotes literally |
+| expansion | `"$CUDA_HOME"` expands | nothing expands; `$` stays a `$` |
+| `PATH` | exported | **ignored**; use `$GITHUB_PATH` |
+
+So the dialect emits raw paths and nothing else, and the caller does:
+
+```bash
+cudamgr env --shell github >> "$GITHUB_ENV"
+cudamgr current --json | jq -r '.data.path + "/bin"' >> "$GITHUB_PATH"
+```
+
+Two shape decisions worth knowing:
+
+- **`PATH` is absent, not emitted-and-ignored.** A line that silently does
+  nothing is worse than no line, because it looks handled. The second command
+  above gets the directory from `--json` rather than parsing the first command's
+  output a second time.
+- **`LD_LIBRARY_PATH` is omitted on Windows**, where the loader uses `PATH` and
+  the variable means nothing.
+
+`cudamgr init github` fails on purpose: `init` prints a `cd` hook, and an env file
+has no shell to hook.
+
+Tests: `github_dialect_emits_bare_key_value_lines`,
+`github_dialect_leaves_path_to_the_runner`,
+`github_dialect_values_survive_a_runner_parse_round_trip`,
+`github_dialect_omits_ld_library_path_on_windows_only`,
+`every_dialect_round_trips_through_its_name`. The round-trip test uses a path
+containing an apostrophe, because that is the character that separates a working
+quoter from a lucky one.
