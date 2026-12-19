@@ -19,6 +19,7 @@ describes. Verified on a clean `HOME`: `cudamgr 0.4.0`, no `NEEDED` entries, and
 | Landing page | <https://cudamgr.github.io>, served from the org-root Pages repo and linked from the listing |
 | Product Hunt | Listing 1371497, scheduled 2026-12-23 00:01 PT, six gallery images, zero validation findings |
 | `--json` | `doctor`, `list` and `current`; contract in `docs/kb/json-schema.md` |
+| GitHub Action | <https://github.com/cudamgr/setup-cudamgr> — `uses: cudamgr/setup-cudamgr@v1`, green on linux-latest and windows-latest |
 
 Two release-workflow rules learned the hard way, both now encoded in
 `.github/workflows/release.yml`:
