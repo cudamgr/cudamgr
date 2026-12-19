@@ -144,8 +144,10 @@ RUST_LOG=debug cargo test -- --nocapture
 
 ### Not covered yet
 
-Resumable downloads, proxy support, TensorRT installation, and the Windows PATH
-registry code path (it needs a Windows runner to exercise). cuDNN installation
+Proxy support, TensorRT installation, and the Windows PATH registry code path (it
+needs a Windows runner to exercise). Resumable downloads have unit coverage on a
+network-free transfer core and were verified by killing a real 710 MB download at
+205 MB and resuming it; the interruption itself is not in CI. cuDNN installation
 has unit coverage and was verified end to end by hand against the real archives;
 it is not in CI because the smallest archive is 700 MB.
 
@@ -225,7 +227,7 @@ RUST_BACKTRACE=full cargo run -- doctor
 | Activation: `env`, `.cuda-version`, shell hooks (bash/zsh/fish/PowerShell) | ✅ |
 | `doctor` driver → max CUDA advice | ✅ (data file dated, inferred remotely) |
 | Windows PATH update | ✅ (user registry hive) |
-| Resumable downloads (`Range`) | ❌ |
+| Resumable downloads (`Range`, `.part`, retry) | ✅ (verified by killing a real transfer) |
 | Proxy configuration | ❌ (parsed but not applied) |
 | cuDNN (`cudnn install`) | ✅ (verified against the real archive on Linux; not in CI) |
 | TensorRT | ❌ |

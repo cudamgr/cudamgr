@@ -290,15 +290,14 @@ does well.
 
 In rough priority order, based on what people will actually ask for:
 
-1. **Resumable downloads** — a 3 GB transfer on conference wifi will fail, and
-   re-downloading from zero is the #1 complaint to expect.
-2. **TensorRT** — cuDNN shipped (`cudamgr cudnn install`); TensorRT is the same
-   manifest pattern, and `libcuvm` already does it.
-3. **`--json` on `doctor` and `list`** so CudaMgr can be a CI preflight gate.
-4. **Proxy support** — the config keys exist and are currently ignored.
-5. **Self-update**.
-6. **Mirrors** for users who cannot reach NVIDIA's CDN directly.
-7. **Drop `chrono`.** RustSec flags it as unmaintained (RUSTSEC-2026-0543); it is
+1. **TensorRT** — cuDNN shipped (`cudamgr cudnn install`); TensorRT is harder than
+   it looks. Its SDK downloads are login-gated, and its only root-free channel is
+   a runtime-only wheel with no headers.
+2. **`--json` on `doctor` and `list`** so CudaMgr can be a CI preflight gate.
+3. **Proxy support** — the config keys exist and are currently ignored.
+4. **Self-update**.
+5. **Mirrors** for users who cannot reach NVIDIA's CDN directly.
+6. **Drop `chrono`.** RustSec flags it as unmaintained (RUSTSEC-2026-0543); it is
    currently ignored in `deny.toml` because it only stamps install timestamps
    and never parses untrusted input. Replacing it with epoch seconds changes the
    registry format, so it belongs in a normal release rather than launch week.

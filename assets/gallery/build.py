@@ -133,7 +133,7 @@ card("04-install", "no admin, no 3 GB", "mohak@arch &mdash; cudamgr", INSTALL + 
 DOCTOR = """<span class="g">$</span> <span class="w">cudamgr doctor</span>
 <span class="d">Status: </span><span class="y">Compatible (with warnings)</span>
   <span class="d">GPU       </span><span class="w">NVIDIA TU117M [GeForce GTX 1650 Mobile / Max-Q] (Compute 7.5)</span>
-  <span class="d">Driver    </span><span class="ok">NVIDIA 620.85.02</span><span class="d"> &#8212; supports CUDA 13.1 or newer</span>
+  <span class="d">Driver    </span><span class="ok">NVIDIA 620.85.02</span><span class="d"> &#8212; supports CUDA up to 13.5</span>
   <span class="d">Compiler  </span><span class="y">GCC 16.2.1</span><span class="d"> (newer than CUDA 12.x supports)</span>
   <span class="d">Storage   </span><span class="w">41 GB available</span>
   <span class="d">Existing  </span><span class="w">CUDA 13.5 at /opt/cuda</span>

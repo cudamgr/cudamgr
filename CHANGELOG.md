@@ -6,6 +6,27 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-19
+
+### Added
+
+- Resumable downloads. A transfer streams into `<destination>.part` and only
+  renames into place once the SHA256 matches, so a file at the final path is
+  always complete. A dropped transfer resumes with a `Range` request, and the
+  digest is computed across the existing prefix plus the new bytes so it still
+  covers the whole artifact exactly once. Transient failures retry three times
+  with backoff; a checksum mismatch deletes both files. Verified by killing a real
+  710 MB download at 205 MB and resuming it to a checksum that matches NVIDIA's.
+
+### Fixed
+
+- `doctor` reports the current driver table. The compile-time fallback was a
+  hand-copied duplicate of `data/compatibility.json`, so refreshing the JSON
+  changed nothing: the binary kept reporting data from 2026-02-21 and hedged a
+  620 driver at "13.1 or newer". The table is now `include_str!` of the JSON, and
+  the data is derived from NVIDIA's release-notes tables, which added 620/13.5,
+  615/13.4, 610/13.3 and 595/13.2.
+
 ## [0.2.0] - 2026-12-19
 
 ### Fixed

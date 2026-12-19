@@ -109,8 +109,10 @@ directories, so deleting them is a complete cleanup.
 3. **The network.** No test issues an HTTP request: `CompatibilityRegistry::new` loads from
    cache or built-in defaults and never fetches (`system/compatibility.rs:52-69`). Manifest
    drift, API rate limits, a moved CDN path and the contents of a real archive are therefore
-   untested by `cargo test`. `DEVELOPER.md:86-89` lists the rest of the known gaps: resumable
-   downloads, proxy support, TensorRT, and the Windows `PATH` registry path. cuDNN installation
+   untested by `cargo test`. `DEVELOPER.md:140-152` lists the rest of the known gaps: proxy
+   support, TensorRT, and the Windows `PATH` registry path. Resumable downloads are unit-tested
+   on a network-free transfer core and were verified by killing a real 710 MB transfer at 205 MB
+   and resuming it; the Windows `PATH` registry path still needs a Windows runner. cuDNN installation
    is covered by unit tests and was verified by hand against the real 700 MB archives; it is out
    of CI because of their size.
 

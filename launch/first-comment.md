@@ -36,10 +36,9 @@ curl -fsSL https://raw.githubusercontent.com/cudamgr/cudamgr/main/install.sh | s
 ```
 
 **Honest about 0.1.1.** x86_64 only — aarch64 is refused rather than downloading
-binaries that cannot run. No TensorRT yet, and cuDNN is verified on Linux x86_64 only, for both the cuda11 and cuda12 builds.
-No resumed downloads, so a dropped 3 GB transfer restarts; that is the first
-thing I will fix. macOS is out of scope because CUDA left macOS after 10.2.
-Cleanup is `cudamgr uninstall` plus deleting `~/.cudamgr`.
+binaries that cannot run. No TensorRT yet, and cuDNN is verified on Linux x86_64
+only, for both the cuda11 and cuda12 builds. macOS is out of scope because CUDA
+left macOS after 10.2. Cleanup is `cudamgr uninstall` plus deleting `~/.cudamgr`.
 
 Tell me what breaks first — that is worth more to me today than an upvote.
 
@@ -78,8 +77,9 @@ conda, or Docker? Genuinely curious which one I should support best.
   block on the page, and it pre-empts the replies that would otherwise be
   gotchas. Do not let anyone edit it out for being "negative". cuDNN moved from
   this paragraph to the paragraph above because it now works; what is left here
-  (TensorRT, resumed downloads, aarch64, macOS, Linux-only verification) must
-  stay.
+  (TensorRT, aarch64, macOS, Linux-only cuDNN verification) must stay. Resumable
+  downloads also moved out of this paragraph because they shipped — and per that
+  rule, nothing was added back in their place.
 - **The closing question is the same one from the plan.** It is concrete, it has
   three named answers, and each answer tells you which competitor to
   differentiate against next.

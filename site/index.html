@@ -314,6 +314,12 @@
   .ledger .stage b{display:block;margin-top:4px;font-size:11px;letter-spacing:.06em;text-transform:uppercase}
   .ledger .what{color:#27272a}
   .ledger .check{font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+  .ledger-notes{border-top:1px solid var(--ink)}
+  .ledger-note{display:grid;grid-template-columns:132px minmax(0,1fr);gap:3px 16px;padding:11px 14px}
+  .ledger-note+.ledger-note{border-top:1px solid var(--line)}
+  .ledger-note .lbl{font:700 9px/1.8 var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--meta)}
+  .ledger-note p{margin:0;font-size:11.5px;line-height:1.8;color:var(--muted)}
+  .ledger-note code{font-size:11px}
 
   .profiles-title{
     margin:34px 0 0;font:700 10px/1.4 var(--mono);letter-spacing:.14em;
@@ -331,6 +337,10 @@
   /* limits */
   .limits{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px 28px;margin-top:38px}
   .limit{border-top:1px solid var(--ink);padding-top:13px}
+  .limit--wide{grid-column:1/-1;display:grid;grid-template-columns:150px minmax(0,1fr);gap:0 28px;align-items:start}
+  .limit--wide .num{grid-column:1;grid-row:1}
+  .limit--wide h3{grid-column:1;grid-row:2;margin-top:8px}
+  .limit--wide p{grid-column:2;grid-row:1 / span 2;margin:0;max-width:92ch}
   .limit .num{display:block;font-size:9px;letter-spacing:.16em;color:var(--meta)}
   .limit h3{margin:8px 0 6px;font-size:11.5px;letter-spacing:.06em;text-transform:uppercase;font-weight:700}
   .limit p{margin:0;font-size:12px;line-height:1.8;color:var(--muted)}
@@ -380,10 +390,12 @@
       font-size:9px;letter-spacing:.14em;text-transform:uppercase;color:var(--meta);
     }
     .ledger .stage::before{display:none}
+    .ledger-note{grid-template-columns:1fr;gap:3px}
     .profiles{grid-template-columns:1fr}
   }
   @media (max-width:640px){
     .limits{grid-template-columns:1fr}
+    .limit--wide{display:block}
   }
   @media (max-width:560px){
     .header-inner{gap:10px}
@@ -688,6 +700,16 @@
             </tr>
           </tbody>
         </table>
+        <div class="ledger-notes">
+          <div class="ledger-note">
+            <span class="lbl">Resume</span>
+            <p>A dropped transfer continues with an HTTP Range request; the digest covers the existing prefix plus the new bytes, so it still spans the whole artifact exactly once. Transient failures retry up to three times with backoff. A real 710 MB cuDNN download killed at 214,634,042 bytes (~205 MB) resumed, finished, and still matched NVIDIA's SHA256.</p>
+          </div>
+          <div class="ledger-note">
+            <span class="lbl">Part file</span>
+            <p>Progress streams into a <code>.part</code> file and only renames into place once the SHA256 matches, so a file at the final path is always complete. A checksum mismatch deletes both files.</p>
+          </div>
+        </div>
       </div>
 
       <h3 class="profiles-title">Download size by profile</h3>
@@ -739,23 +761,18 @@
         </div>
         <div class="limit">
           <span class="num">03</span>
-          <h3>No TensorRT</h3>
-          <p>CudaMgr installs the CUDA toolkit and cuDNN. TensorRT is not managed yet: no download, merge or version switching for it.</p>
-        </div>
-        <div class="limit">
-          <span class="num">04</span>
           <h3>Windows cuDNN is unverified</h3>
           <p>The Windows cuDNN path is implemented but has not been verified on Windows. Treat it as untested for now.</p>
         </div>
         <div class="limit">
-          <span class="num">05</span>
+          <span class="num">04</span>
           <h3>macOS is out of scope</h3>
           <p>NVIDIA stopped shipping a modern CUDA toolkit for macOS after 10.2, and CudaMgr does not pretend otherwise.</p>
         </div>
-        <div class="limit">
-          <span class="num">06</span>
-          <h3>No resumed downloads</h3>
-          <p>Downloads do not resume yet: a dropped 3 GB transfer restarts from zero.</p>
+        <div class="limit limit--wide">
+          <span class="num">05</span>
+          <h3>No TensorRT</h3>
+          <p>CudaMgr installs the CUDA toolkit and cuDNN. TensorRT is not managed yet: its SDK downloads are login-gated, and its only root-free channel is a runtime-only wheel with no headers.</p>
         </div>
       </div>
 

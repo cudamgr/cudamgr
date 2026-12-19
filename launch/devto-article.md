@@ -46,9 +46,9 @@ Three properties. **Not system-wide**, so no root and nothing shadowed.
 **Per-project resolvable**, from a file in the repo. And **cross-platform**:
 every switcher I could find was a bash script, a batch file or a Docker image.
 
-NVIDIA already publishes the raw material: each toolkit is a set of independent
-tarballs plus a JSON manifest per release, carrying a `sha256` per artifact. You
-do not need the 3.3 GB `.run` installer to get an `nvcc`.
+NVIDIA publishes the raw material already — each toolkit is independent tarballs
+plus a JSON manifest carrying a `sha256` per artifact — so you do not need the
+3.3 GB `.run` installer to get an `nvcc`.
 
 ## A reproducible walkthrough
 
@@ -85,6 +85,13 @@ and nothing else. The default profile adds cuBLAS, cuFFT, cuSOLVER and cuSPARSE;
 Driver libraries are excluded from every profile deliberately. They belong to
 your kernel module, and a second copy on `LD_LIBRARY_PATH` is how you get a black
 desktop. Every artifact is verified against the manifest SHA256 as it streams.
+
+Downloads stream into a `.part` file and are renamed into place only once the
+digest matches, so a file at the final path is always complete. An interrupted
+transfer resumes with a `Range` request, and the digest is computed over the
+existing prefix plus the new bytes — still the whole artifact, exactly once.
+Killing a 710 MB cuDNN download at 214,634,042 bytes and restarting kept exactly
+those bytes, finished, and the assembled archive still matched NVIDIA's SHA256.
 
 **Pin it per project.**
 
@@ -154,17 +161,14 @@ code and you `eval` it. `nvm` is a shell function for the same reason. It sets
 activated versions from `PATH` first so switching repeatedly cannot stack.
 
 `CUDA_HOME` matters more than `PATH`: CMake's `FindCUDAToolkit`, PyTorch's
-`cpp_extension` and most CUDA-aware build systems read it. `nvcc` on `PATH`
-without it is the difference between the compiler running and the build finding
-the toolkit.
+`cpp_extension` and most CUDA-aware build systems read it.
 
 ## What it does not do
 
-No TensorRT yet, and cuDNN is verified on Linux x86_64 for both the cuda11 and cuda12 builds - not on Windows. No resumed downloads — a
-dropped 3 GB transfer restarts, and that is the first thing I would fix. x86_64
-only; aarch64 is refused rather than downloading binaries that cannot run. No
-macOS: NVIDIA stopped shipping a modern toolkit after 10.2, and the binary says
-so.
+No TensorRT yet — its SDK downloads are login-gated. cuDNN is verified on Linux
+x86_64 for both the cuda11 and cuda12 builds, not on Windows. x86_64 only;
+aarch64 is refused rather than downloading binaries that cannot run. No macOS:
+NVIDIA stopped shipping a modern toolkit after 10.2, and the binary says so.
 
 ## Trying it
 
