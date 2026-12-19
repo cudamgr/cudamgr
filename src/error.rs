@@ -3,16 +3,16 @@ use thiserror::Error;
 /// Main error type for CudaMgr operations
 #[derive(Debug, Error)]
 pub enum CudaMgrError {
-    #[error("System check failed: {0}")]
+    #[error("{0}")]
     System(#[from] SystemError),
 
-    #[error("Installation failed: {0}")]
+    #[error("{0}")]
     Install(#[from] InstallError),
 
-    #[error("Version management failed: {0}")]
+    #[error("{0}")]
     Version(#[from] VersionError),
 
-    #[error("Configuration failed: {0}")]
+    #[error("{0}")]
     Config(#[from] ConfigError),
 
     #[error("Network error: {0}")]
@@ -21,7 +21,7 @@ pub enum CudaMgrError {
     #[error("IO error: {0}")]
     Io(#[from] std::io::Error),
 
-    #[error("CLI error: {0}")]
+    #[error("{0}")]
     Cli(String),
 }
 
@@ -71,7 +71,7 @@ pub enum InstallError {
     #[error("Download failed: {0}")]
     Download(String),
 
-    #[error("Installation failed: {0}")]
+    #[error("{0}")]
     Installation(String),
 
     #[error("Validation failed: {0}")]

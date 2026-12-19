@@ -1,10 +1,8 @@
-#[cfg(test)]
-mod platform_tests {
-    use crate::system::distro::*;
+use crate::system::distro::*;
 
-    #[test]
-    fn test_os_release_parsing() {
-        let os_release_content = r#"NAME="Ubuntu"
+#[test]
+fn test_os_release_parsing() {
+    let os_release_content = r#"NAME="Ubuntu"
 VERSION="20.04.3 LTS (Focal Fossa)"
 ID=ubuntu
 ID_LIKE=debian
@@ -17,20 +15,20 @@ PRIVACY_POLICY_URL="https://www.ubuntu.com/legal/terms-and-policies/privacy-poli
 VERSION_CODENAME=focal
 UBUNTU_CODENAME=focal"#;
 
-        let distro = DistroInfo::parse_os_release(os_release_content).unwrap();
+    let distro = DistroInfo::parse_os_release(os_release_content).unwrap();
 
-        assert_eq!(distro.name, "Ubuntu");
-        assert_eq!(distro.version, "20.04.3 LTS (Focal Fossa)");
-        assert!(matches!(
-            distro.os_type,
-            OsType::Linux(LinuxDistro::Ubuntu(_))
-        ));
-        assert!(matches!(distro.package_manager, PackageManager::Apt));
-    }
+    assert_eq!(distro.name, "Ubuntu");
+    assert_eq!(distro.version, "20.04.3 LTS (Focal Fossa)");
+    assert!(matches!(
+        distro.os_type,
+        OsType::Linux(LinuxDistro::Ubuntu(_))
+    ));
+    assert!(matches!(distro.package_manager, PackageManager::Apt));
+}
 
-    #[test]
-    fn test_fedora_detection() {
-        let os_release_content = r#"NAME="Fedora Linux"
+#[test]
+fn test_fedora_detection() {
+    let os_release_content = r#"NAME="Fedora Linux"
 VERSION="35 (Workstation Edition)"
 ID=fedora
 VERSION_ID=35
@@ -50,43 +48,42 @@ PRIVACY_POLICY_URL="https://fedoraproject.org/wiki/Legal:PrivacyPolicy"
 VARIANT="Workstation Edition"
 VARIANT_ID=workstation"#;
 
-        let distro = DistroInfo::parse_os_release(os_release_content).unwrap();
+    let distro = DistroInfo::parse_os_release(os_release_content).unwrap();
 
-        assert_eq!(distro.name, "Fedora Linux");
-        assert!(matches!(
-            distro.os_type,
-            OsType::Linux(LinuxDistro::Fedora(_))
-        ));
-        assert!(matches!(distro.package_manager, PackageManager::Dnf));
-    }
+    assert_eq!(distro.name, "Fedora Linux");
+    assert!(matches!(
+        distro.os_type,
+        OsType::Linux(LinuxDistro::Fedora(_))
+    ));
+    assert!(matches!(distro.package_manager, PackageManager::Dnf));
+}
 
-    #[test]
-    fn test_lsb_release_parsing() {
-        let lsb_content = r#"DISTRIB_ID=Ubuntu
+#[test]
+fn test_lsb_release_parsing() {
+    let lsb_content = r#"DISTRIB_ID=Ubuntu
 DISTRIB_RELEASE=18.04
 DISTRIB_CODENAME=bionic
 DISTRIB_DESCRIPTION="Ubuntu 18.04.6 LTS""#;
 
-        let distro = DistroInfo::parse_lsb_release(lsb_content).unwrap();
+    let distro = DistroInfo::parse_lsb_release(lsb_content).unwrap();
 
-        assert_eq!(distro.name, "Ubuntu 18.04.6 LTS");
-        assert_eq!(distro.version, "18.04");
-    }
+    assert_eq!(distro.name, "Ubuntu 18.04.6 LTS");
+    assert_eq!(distro.version, "18.04");
+}
 
-    #[test]
-    fn test_unknown_distro_fallback() {
-        let os_release_content = r#"NAME="Custom Linux"
+#[test]
+fn test_unknown_distro_fallback() {
+    let os_release_content = r#"NAME="Custom Linux"
 VERSION="1.0"
 ID=customlinux
 PRETTY_NAME="Custom Linux 1.0""#;
 
-        let distro = DistroInfo::parse_os_release(os_release_content).unwrap();
+    let distro = DistroInfo::parse_os_release(os_release_content).unwrap();
 
-        assert_eq!(distro.name, "Custom Linux");
-        assert!(matches!(
-            distro.os_type,
-            OsType::Linux(LinuxDistro::Generic(_))
-        ));
-        assert!(matches!(distro.package_manager, PackageManager::Unknown));
-    }
+    assert_eq!(distro.name, "Custom Linux");
+    assert!(matches!(
+        distro.os_type,
+        OsType::Linux(LinuxDistro::Generic(_))
+    ));
+    assert!(matches!(distro.package_manager, PackageManager::Unknown));
 }

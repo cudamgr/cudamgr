@@ -4,55 +4,140 @@ on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
 
 env:
   CARGO_TERM_COLOR: always
 
-jobs:
-  publish:
-    name: Release Binary
-    runs-on: ${{ matrix.os }}
-    strategy:
-      matrix:
-        include:
-          - os: ubuntu-latest
-            target: x86_64-unknown-linux-gnu
-            artifact_name: cudamgr
-            asset_name: cudamgr-linux-amd64
-          - os: windows-latest
-            target: x86_64-pc-windows-msvc
-            artifact_name: cudamgr.exe
-            asset_name: cudamgr-windows-amd64.exe
-          - os: macos-latest
-            target: x86_64-apple-darwin
-            artifact_name: cudamgr
-            asset_name: cudamgr-macos-amd64
+# The default GITHUB_TOKEN is read-only for repos created after Feb 2023, which
+# makes the release job fail with a 403 and publish nothing.
+permissions:
+  contents: write
 
+jobs:
+  # Never ship binaries from a commit that has not passed the test suite.
+  verify:
+    name: Verify
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
         with:
-          target: ${{ matrix.target }}
+          components: rustfmt, clippy
 
-      - name: Install Linux Dependencies
-        if: runner.os == 'Linux'
+      - name: Rust Cache
+        uses: Swatinem/rust-cache@v2
+
+      - name: Check the tag matches the crate version
+        if: startsWith(github.ref, 'refs/tags/')
         run: |
-          sudo apt-get update
-          sudo apt-get install -y libssl-dev pkg-config
+          tag="${GITHUB_REF_NAME#v}"
+          crate="$(cargo metadata --format-version 1 --no-deps | sed -n 's/.*"version":"\([^"]*\)".*/\1/p' | head -n 1)"
+          if [ "$tag" != "$crate" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match Cargo.toml version $crate"
+            exit 1
+          fi
 
-      - name: Build Release
-        run: cargo build --release --target ${{ matrix.target }}
+      - name: Format
+        run: cargo fmt --all -- --check
 
-      - name: Rename Binary for Upload
+      - name: Clippy
+        run: cargo clippy --all-targets --locked -- -D warnings
+
+      - name: Test
+        run: cargo test --locked
+
+  build:
+    name: Build ${{ matrix.asset }}
+    needs: verify
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # glibc build for Ubuntu/Debian users on a modern toolchain.
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            asset: cudamgr-x86_64-unknown-linux-gnu
+          # Static musl build: works on any Linux, including old glibc (22.04,
+          # Debian 12) where the gnu binary would fail with GLIBC version errors.
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-musl
+            asset: cudamgr-x86_64-unknown-linux-musl
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            asset: cudamgr-x86_64-pc-windows-msvc.exe
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Install musl tools
+        if: contains(matrix.target, 'musl')
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+
+      - name: Rust Cache
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build
+        run: cargo build --release --locked --target ${{ matrix.target }}
+
+      - name: Package
         shell: bash
         run: |
-          cd target/${{ matrix.target }}/release
-          mv ${{ matrix.artifact_name }} ../../../${{ matrix.asset_name }}
+          set -eu
+          mkdir -p dist
+          name="${{ matrix.asset }}"
+          case "${{ matrix.target }}" in
+            *windows*) cp "target/${{ matrix.target }}/release/cudamgr.exe" "dist/${name}" ;;
+            *)         cp "target/${{ matrix.target }}/release/cudamgr"     "dist/${name}" ;;
+          esac
+          # Also ship a tarball: cargo-binstall and package managers prefer one.
+          if [ "${name%.exe}" != "$name" ]; then
+            (cd dist && 7z a "${name%.exe}.zip" "$name" >/dev/null)
+          else
+            (cd dist && tar czf "${name}.tar.gz" "$name")
+          fi
 
-      - name: Upload Release Asset
-        uses: softprops/action-gh-release@v1
-        if: startsWith(github.ref, 'refs/tags/')
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
         with:
-          files: ${{ matrix.asset_name }}
+          name: ${{ matrix.asset }}
+          path: dist/*
+          if-no-files-found: error
+
+  publish:
+    name: Publish release
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS
+        working-directory: artifacts
+        run: |
+          set -eu
+          ls -l
+          # Installers verify against these; a release without them is
+          # unverifiable and the installer will refuse to run.
+          sha256sum cudamgr-* > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Publish
+        uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/*
+          draft: true
+          generate_release_notes: true
+          fail_on_unmatched_files: true

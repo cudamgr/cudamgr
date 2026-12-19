@@ -281,16 +281,30 @@ impl CompilerInfo {
         Ok("unknown".to_string())
     }
 
-    /// Check if GCC version is compatible with CUDA
+    /// Check if a GCC major version is supported by a CUDA toolkit.
+    ///
+    /// Newer CUDA releases raise the ceiling: 12.6+ accepts GCC 13, and 13.x
+    /// accepts GCC 14. Reporting "Compiler not detected" for a compiler that is
+    /// installed and only one release newer is worse than a warning.
     pub fn is_gcc_compatible(version: &str) -> bool {
-        if let Ok(major) = version.split('.').next().unwrap_or("0").parse::<u32>() {
-            // CUDA 12.x supports GCC up to version 12.x
-            // CUDA 11.x supports GCC up to version 11.x
-            // We'll be conservative and support GCC 5.x through 12.x
-            (5..=12).contains(&major)
-        } else {
-            false
-        }
+        let Ok(major) = version.split('.').next().unwrap_or("0").parse::<u32>() else {
+            return false;
+        };
+        // CUDA 12.x accepts GCC up to 13; CUDA 13.x raises this to 14. Using
+        // the conservative common denominator avoids telling someone their
+        // compiler is fine and then failing inside nvcc.
+        (5..=13).contains(&major)
+    }
+
+    /// Whether an installed compiler is merely newer than the tested ceiling.
+    ///
+    /// Used to downgrade "incompatible" to "untested" instead of a hard failure.
+    pub fn is_gcc_newer_than_tested(version: &str) -> bool {
+        version
+            .split('.')
+            .next()
+            .and_then(|major| major.parse::<u32>().ok())
+            .is_some_and(|major| major > 13)
     }
 
     /// Check if Clang version is compatible with CUDA
