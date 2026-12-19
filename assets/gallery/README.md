@@ -11,6 +11,7 @@ match what `cargomgr`-free installs actually print.
 | `02-switch.png` | `cudamgr list`, `use 11.8`, `eval "$(cudamgr env)"`, `nvcc --version` |
 | `03-project.png` | Two repos pinned by `.cuda-version`, `cudamgr current` in each |
 | `04-install.png` | One-line installer verifying a checksum, then `install 12.6 --minimal` |
+| `05-cudnn.png` | `cudnn install 9.5 --cuda 12.6`, `cudnn list`, and a program linked against it reporting `cudnn runtime version: 90501` |
 
 Regenerate with `python3 build.py` (needs Chromium and JetBrains Mono). The
 script writes the HTML and screenshots it headless, so the frames stay in sync

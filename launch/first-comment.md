@@ -36,7 +36,7 @@ curl -fsSL https://raw.githubusercontent.com/cudamgr/cudamgr/main/install.sh | s
 ```
 
 **Honest about 0.1.1.** x86_64 only — aarch64 is refused rather than downloading
-binaries that cannot run. No TensorRT yet, and cuDNN is verified on Linux only.
+binaries that cannot run. No TensorRT yet, and cuDNN is verified on Linux x86_64 only, for both the cuda11 and cuda12 builds.
 No resumed downloads, so a dropped 3 GB transfer restarts; that is the first
 thing I will fix. macOS is out of scope because CUDA left macOS after 10.2.
 Cleanup is `cudamgr uninstall` plus deleting `~/.cudamgr`.

@@ -145,3 +145,20 @@ DOCTOR = """<span class="g">$</span> <span class="w">cudamgr doctor</span>
   <span class="y">12.2</span>  <span class="y">12.1</span>  <span class="y">12.0</span>  <span class="y">11.8</span>  <span class="y">11.7</span>  <span class="y">11.6</span>"""
 
 card("01-doctor", "know before you download", "mohak@arch &mdash; cudamgr doctor", DOCTOR)
+
+CUDNN = """<span class="g">$</span> <span class="w">cudamgr cudnn install 9.5 --cuda 12.6</span>
+  <span class="d">cuDNN      </span><span class="y">9.5.1.17 (cuda12)</span>
+  <span class="d">Released   </span><span class="w">2024-10-25</span>
+  <span class="d">Download   </span><span class="w">710.2 MB (cudnn-linux-x86_64-9.5.1.17_cuda12-archive.tar.xz)</span>
+<span class="ok">&#10003; cuDNN 9.5.1.17 (cuda12) installed into CUDA 12.6.3</span>
+  <span class="d">cuDNN lives in the toolkit's own include/ and lib/, so the</span>
+  <span class="d">activation you already use finds it.</span>
+
+<span class="g">$</span> <span class="w">cudamgr cudnn list</span>
+  <span class="d">cuDNN      Variant  Released     CUDA</span>
+  <span class="y">9.5.1.17</span>   <span class="w">cuda12</span>   <span class="w">2024-10-25</span>   <span class="w">12.6.3</span>
+
+<span class="g">$</span> <span class="w">nvcc -I$CUDA_HOME/include t.c -L$CUDA_HOME/lib -lcudnn -o t && ./t</span>
+<span class="ok">cudnn runtime version: 90501</span>"""
+
+card("05-cudnn", "what pytorch needs", "mohak@arch &mdash; cudamgr", CUDNN)

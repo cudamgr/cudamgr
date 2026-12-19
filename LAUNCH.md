@@ -145,7 +145,7 @@ followed by a working install command.
 > system-wide. `echo 12.6 > .cuda-version` pins it per project.
 >
 > Being honest about 0.1.0: x86_64 only, no TensorRT yet — cuDNN now installs
-> (`cudamgr cudnn install 9.5 --cuda 12.6`), though it is verified on Linux only.
+> (`cudamgr cudnn install 9.5 --cuda 12.6`), though it is verified on Linux x86_64 only, for both the cuda11 and cuda12 builds.
 > macOS is out of scope because CUDA left macOS. `cudamgr uninstall` plus deleting
 > `~/.cudamgr` is the whole cleanup.
 >

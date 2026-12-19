@@ -79,7 +79,7 @@ will not downgrade to plain HTTP.
 What it does **not** do: no TensorRT yet, and no resumable downloads — if a 3 GB
 transfer drops you restart it, which is the first thing I would fix. x86_64 only;
 aarch64 is refused with a message rather than downloading binaries that cannot
-run. cuDNN installs on Windows but has only been verified on Linux. macOS is not
+run. cuDNN installs on Windows but has only been verified on Linux x86_64, for both the cuda11 and cuda12 builds. macOS is not
 supported and will not be: NVIDIA stopped shipping a modern toolkit after 10.2.
 It is Apache-2.0 and it ships no NVIDIA binaries.
 

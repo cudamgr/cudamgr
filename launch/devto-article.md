@@ -160,7 +160,7 @@ the toolkit.
 
 ## What it does not do
 
-No TensorRT yet, and cuDNN is verified on Linux only. No resumed downloads — a
+No TensorRT yet, and cuDNN is verified on Linux x86_64 for both the cuda11 and cuda12 builds - not on Windows. No resumed downloads — a
 dropped 3 GB transfer restarts, and that is the first thing I would fix. x86_64
 only; aarch64 is refused rather than downloading binaries that cannot run. No
 macOS: NVIDIA stopped shipping a modern toolkit after 10.2, and the binary says
