@@ -120,6 +120,13 @@ impl Installer for DefaultInstaller {
         })?;
 
         let total = plan.artifacts.len();
+        // A failed install must not leave a half-written toolkit behind: it
+        // wastes hundreds of megabytes and the next attempt would merge into
+        // whatever survived. The guard disarms once the toolkit is complete.
+        let mut guard = InstallGuard {
+            path: plan.install_path.clone(),
+            armed: true,
+        };
         for (i, artifact) in plan.artifacts.iter().enumerate() {
             download_and_extract(
                 &downloader,
@@ -162,6 +169,7 @@ impl Installer for DefaultInstaller {
         }
 
         ensure_lib64_symlink(&plan.install_path);
+        guard.armed = false;
 
         tracing::info!(
             "CUDA {} installed at {}",
@@ -410,6 +418,7 @@ fn extract_zip(zip_path: &Path, dest: &Path) -> CudaMgrResult<()> {
                 CudaMgrError::Install(InstallError::Installation(format!("Mkdir: {}", e)))
             })?;
         }
+        clear_existing(&out_path)?;
         let mut out = std::fs::File::create(&out_path).map_err(|e| {
             CudaMgrError::Install(InstallError::Installation(format!("Create file: {}", e)))
         })?;
@@ -524,6 +533,7 @@ fn merge_dir_into(src: &Path, target: &Path) -> CudaMgrResult<()> {
         let name = entry.file_name();
         let dest = target.join(&name);
         if path.is_dir() {
+            clear_existing(&dest)?;
             std::fs::create_dir_all(&dest).map_err(|e| {
                 CudaMgrError::Install(InstallError::Installation(format!("Mkdir: {}", e)))
             })?;
@@ -534,12 +544,54 @@ fn merge_dir_into(src: &Path, target: &Path) -> CudaMgrResult<()> {
                     CudaMgrError::Install(InstallError::Installation(format!("Mkdir: {}", e)))
                 })?;
             }
+            clear_existing(&dest)?;
             std::fs::copy(&path, &dest).map_err(|e| {
                 CudaMgrError::Install(InstallError::Installation(format!("Copy: {}", e)))
             })?;
         }
     }
     Ok(())
+}
+
+/// Removes a partially installed toolkit unless the install completed.
+///
+/// Dropping an armed guard deletes the install directory, which turns every
+/// early return — a checksum mismatch, a dropped connection, a failed
+/// extraction — into a clean slate for the next attempt.
+struct InstallGuard {
+    path: PathBuf,
+    armed: bool,
+}
+
+impl Drop for InstallGuard {
+    fn drop(&mut self) {
+        if self.armed {
+            let _ = std::fs::remove_dir_all(&self.path);
+        }
+    }
+}
+
+/// Unlink an existing non-directory so a new file can take its place.
+///
+/// NVIDIA ships `LICENSE` as mode `0444`, and more than one component archive
+/// carries that same path. Neither `std::fs::copy` nor `File::create` can open
+/// an existing read-only file for writing, not even as its owner, so a plain
+/// overwrite fails with `EACCES` partway through an install. Unlinking only
+/// needs write access to the parent directory, which the install always has.
+fn clear_existing(path: &Path) -> CudaMgrResult<()> {
+    match std::fs::symlink_metadata(path) {
+        // A directory is merged into, never replaced.
+        Ok(meta) if meta.is_dir() => Ok(()),
+        Ok(_) => std::fs::remove_file(path).map_err(|e| {
+            CudaMgrError::Install(InstallError::Installation(format!(
+                "Replace {}: {}",
+                path.display(),
+                e
+            )))
+        }),
+        // Missing is the normal case; any other error surfaces on write.
+        Err(_) => Ok(()),
+    }
 }
 
 #[cfg(test)]
@@ -667,6 +719,84 @@ mod extraction_tests {
 
         let extracted = dest.join("pkg/bin/tool.txt");
         assert_eq!(std::fs::read_to_string(&extracted).unwrap(), "content");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn extraction_replaces_a_read_only_file_from_an_earlier_component() {
+        use std::io::Write;
+
+        // NVIDIA ships LICENSE as 0444, and several component archives carry
+        // that same path. Installing a second component used to fail with
+        // "Copy: Permission denied" because an owner cannot reopen a 0444 file
+        // for writing. Every installer hits this, so it is pinned here.
+        let dir = temp_dir("readonly");
+        let dest = dir.join("prefix");
+        std::fs::create_dir_all(&dest).unwrap();
+
+        let previous = dest.join("LICENSE");
+        std::fs::write(&previous, b"old licence").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&previous, std::fs::Permissions::from_mode(0o444)).unwrap();
+        }
+
+        // Same path arriving from the next component, twice over: once through
+        // the zip path and once through the directory merge.
+        let archive_path = dir.join("second.zip");
+        {
+            let file = std::fs::File::create(&archive_path).unwrap();
+            let mut writer = zip::ZipWriter::new(file);
+            let options = zip::write::SimpleFileOptions::default();
+            writer.start_file("LICENSE", options).unwrap();
+            writer.write_all(b"new licence").unwrap();
+            writer.finish().unwrap();
+        }
+        extract_zip(&archive_path, &dest).expect("zip must replace a read-only file");
+        assert_eq!(std::fs::read_to_string(&previous).unwrap(), "new licence");
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&previous, std::fs::Permissions::from_mode(0o444)).unwrap();
+        }
+        let staged = dir.join("staged");
+        std::fs::create_dir_all(&staged).unwrap();
+        std::fs::write(staged.join("LICENSE"), b"merged licence").unwrap();
+        merge_dir_into(&staged, &dest).expect("merge must replace a read-only file");
+        assert_eq!(
+            std::fs::read_to_string(&previous).unwrap(),
+            "merged licence"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_failed_install_removes_the_partial_prefix() {
+        let dir = temp_dir("guard");
+        let prefix = dir.join("versions/12.6.0");
+        std::fs::create_dir_all(prefix.join("include")).unwrap();
+
+        {
+            let _guard = InstallGuard {
+                path: prefix.clone(),
+                armed: true,
+            };
+        }
+        assert!(!prefix.exists(), "an armed guard must remove the prefix");
+
+        std::fs::create_dir_all(&prefix).unwrap();
+        {
+            let mut guard = InstallGuard {
+                path: prefix.clone(),
+                armed: true,
+            };
+            guard.armed = false;
+        }
+        assert!(prefix.exists(), "a disarmed guard must keep the prefix");
+
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

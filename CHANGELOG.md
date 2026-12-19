@@ -6,6 +6,20 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.1]
+
+### Fixed
+
+- Installing a toolkit no longer aborts with `Permission denied` when two
+  component archives contain the same file. NVIDIA ships `LICENSE` as mode
+  `0444`, and an owner cannot reopen a read-only file for writing, so the second
+  component failed halfway through. Files are now replaced rather than
+  overwritten in place, which fixes `cudamgr install 11.8` and every other
+  version whose components share a path.
+- A failed install now removes the partially extracted toolkit instead of
+  leaving it on disk, so a retry starts from a clean target and a broken tree is
+  never mistaken for an installed version.
+
 ## [0.1.0]
 
 First public release: install, pin and switch CUDA toolkits without root.
