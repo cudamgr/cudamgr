@@ -144,8 +144,10 @@ RUST_LOG=debug cargo test -- --nocapture
 
 ### Not covered yet
 
-Resumable downloads, proxy support, cuDNN/TensorRT installation, and the
-Windows PATH registry code path (it needs a Windows runner to exercise).
+Resumable downloads, proxy support, TensorRT installation, and the Windows PATH
+registry code path (it needs a Windows runner to exercise). cuDNN installation
+has unit coverage and was verified end to end by hand against the real archives;
+it is not in CI because the smallest archive is 700 MB.
 
 ## 🏗️ Development Workflow
 
@@ -225,7 +227,8 @@ RUST_BACKTRACE=full cargo run -- doctor
 | Windows PATH update | ✅ (user registry hive) |
 | Resumable downloads (`Range`) | ❌ |
 | Proxy configuration | ❌ (parsed but not applied) |
-| cuDNN / TensorRT | ❌ |
+| cuDNN (`cudnn install`) | ✅ (verified against the real archive on Linux; not in CI) |
+| TensorRT | ❌ |
 | `logs` | ⚠️ hidden from help: no log file is written yet |
 | Self-update | ❌ |
 
