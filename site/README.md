@@ -11,6 +11,14 @@ The four screenshots are **not copied into this directory**. `index.html` refere
 `../assets/gallery/01-doctor.png` … `04-install.png`, so the page must be served from a
 directory whose sibling is `assets/gallery/`.
 
+## Where this is deployed
+
+<https://cudamgr.github.io> is the live site. GitHub only serves an organization
+Pages site from a repository named `cudamgr.github.io`, so this file is rendered
+into that repository (`index.html` at its root, `assets/gallery/` beside it, with
+the `../assets/` references rewritten to `assets/`). The copy in this repository
+is the source of truth; edit here, then re-render.
+
 ## Preview locally
 
 Serve the **repository root**, not `site/`:
