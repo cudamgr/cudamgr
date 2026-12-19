@@ -12,6 +12,7 @@ environment renderer, because both have already shipped a bug that broke users.
 | File | Covers |
 |---|---|
 | [architecture.md](architecture.md) | Process entry, command dispatch, module map, data flow of one install |
+| [ci.md](ci.md) | The GitHub Action, its three-line contract, and the traps that cost a CI round trip |
 | [json-schema.md](json-schema.md) | `--json` envelope, per-command payloads, and the one rule that keeps stdout parsable |
 | [invariants.md](invariants.md) | The properties that must hold across every change, and the bugs that taught us |
 | [install-pipeline.md](install-pipeline.md) | Redist manifest → plan → download → verify → extract → merge → registry |

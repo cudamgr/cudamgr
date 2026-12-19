@@ -1,0 +1,74 @@
+# CI integration
+
+Two things exist for CI, and they were built in this order because the second
+depends on the first being honest:
+
+1. `--json`, so a job can read a result instead of scraping prose
+   ([json-schema.md](json-schema.md)).
+2. `env --shell github`, so a job can *receive* the environment without parsing
+   shell quoting ([shell-activation.md](shell-activation.md)).
+
+The consumer is [cudamgr/setup-cudamgr](https://github.com/cudamgr/setup-cudamgr),
+a composite action. This file records the decisions and the traps.
+
+## The three-line integration
+
+```bash
+cudamgr env --shell github >> "$GITHUB_ENV"
+cudamgr current --json | jq -r '.data.path + "/bin"' >> "$GITHUB_PATH"
+```
+
+Anything more elaborate is a bug in the surface, not in the caller.
+
+## Trap: `use --install` is not a safe default in CI
+
+`cudamgr use <v> --install` will start a **default-profile** download (~1.1 GB)
+when the version is missing, and a runner has no stdin to prompt against. Measured
+on this machine: `use 11.8 --install < /dev/null` was still downloading after 180
+seconds with no output, which in a job looks like a hang until the timeout.
+
+So the action installs explicitly (`install <v> --minimal --yes`) and then calls
+plain `use`, which fails fast and names the version. A misconfigured
+`cuda-default` should produce one clear error, not a gigabyte of surprise.
+
+**`use <v>` for a version that is not installed exits 1** and prints the remedy. If
+you wrap it in `||`, you are hiding that.
+
+## Trap: `set -e` and `[ test ] && cmd`
+
+```bash
+[ -n "$TOKEN" ] && args=(-H "Authorization: Bearer $TOKEN")
+```
+
+Under `set -e` a false test on the left of `&&` makes the *compound command* fail,
+so the step exits when the variable is merely unset. Use `if`. This was in the
+action's first draft and would have failed every job without a token.
+
+## Trap: a PATH in `$GITHUB_ENV` is silently discarded
+
+GitHub documents `$GITHUB_PATH` for directories and ignores `PATH` in
+`$GITHUB_ENV`. An action that emits `PATH=...` looks correct, passes review, and
+does nothing. That is why the `github` dialect omits it rather than emitting it
+and hoping.
+
+## Verifying an action without GitHub
+
+`action.yml` composite steps are shell scripts with `${{ inputs.x }}`
+interpolation, so they can be extracted and run locally against a throwaway
+`HOME` and file-backed `GITHUB_ENV` / `GITHUB_PATH` / `GITHUB_OUTPUT`. Three steps:
+
+1. Parse `action.yml` and dump each `run:` block to a file (any YAML parser).
+2. `bash -n` each one. This catches syntax errors before a 5-minute CI round trip.
+3. Run it under `env -i` with only the variables a runner would provide, then
+   prove the *next* step sees the result by loading the env file into a fresh
+   `env -i` shell. That second half is the important one: it is what makes
+   `$GITHUB_ENV` a real contract instead of an assumption.
+
+This found the `use --install` problem and the `&&` problem in one sitting.
+
+## What is still untested here
+
+The action has never run on a GitHub runner as of this writing — only its steps,
+locally, with a fake registry and a real local binary. The parts that only a
+runner can prove: `actions/checkout` + `uses: ./`, the real installer download,
+`windows-latest`'s Git Bash, and the `$GITHUB_PATH` behaviour on Windows.
