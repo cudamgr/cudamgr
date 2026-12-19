@@ -286,13 +286,9 @@ impl SecurityInfo {
     pub fn get_security_issues(&self) -> Vec<String> {
         let mut issues = Vec::new();
 
-        if !self.has_admin_privileges {
-            issues.push("Administrator/root privileges required for CUDA installation".to_string());
-        }
-
-        if !self.can_install_drivers {
-            issues.push("Cannot install drivers on this system".to_string());
-        }
+        // CudaMgr installs into the user's home directory and never installs
+        // GPU drivers, so missing root privileges are not a problem. Reporting
+        // them here told every non-root user their system was unsuitable.
 
         if self.secure_boot_enabled {
             issues.push(

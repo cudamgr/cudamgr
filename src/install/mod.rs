@@ -1,14 +1,16 @@
-pub mod cleanup;
 pub mod downloader;
-pub mod installer;
 pub mod redist;
-pub mod validator;
 
 use crate::config::CudaMgrConfig;
 use crate::error::{CudaMgrError, CudaMgrResult, InstallError};
 use serde::{Deserialize, Serialize};
 use std::io;
+use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
+
+/// Hard ceiling on bytes extracted from a single archive. CUDA redist archives
+/// are well under 2 GB, so anything approaching this is a decompression bomb.
+const MAX_EXTRACTED_BYTES: u64 = 32 * 1024 * 1024 * 1024;
 
 /// Installation plan containing all necessary information
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -16,8 +18,11 @@ pub struct InstallationPlan {
     pub cuda_version: String,
     /// First/legacy single URL (e.g. first artifact)
     pub download_url: String,
-    /// All redistributable artifact URLs to download and extract (real install)
-    pub download_urls: Vec<String>,
+    /// Redistributable artifacts to download and extract, with their published
+    /// SHA256 checksums and sizes.
+    pub artifacts: Vec<redist::Artifact>,
+    /// Total compressed download size, when NVIDIA publishes every size.
+    pub download_size: Option<u64>,
     pub install_path: PathBuf,
     pub required_driver: Option<String>,
     pub dependencies: Vec<Dependency>,
@@ -33,7 +38,11 @@ pub struct Dependency {
 
 /// Installer trait for platform-specific installation
 pub trait Installer {
-    async fn create_plan(&self, version: &str) -> CudaMgrResult<InstallationPlan>;
+    async fn create_plan(
+        &self,
+        version: &str,
+        profile: redist::InstallProfile,
+    ) -> CudaMgrResult<InstallationPlan>;
     async fn execute_plan(&self, plan: &InstallationPlan) -> CudaMgrResult<()>;
     async fn validate_installation(&self, path: &std::path::Path) -> CudaMgrResult<bool>;
 }
@@ -42,23 +51,38 @@ pub trait Installer {
 pub struct DefaultInstaller;
 
 impl Installer for DefaultInstaller {
-    async fn create_plan(&self, version: &str) -> CudaMgrResult<InstallationPlan> {
+    async fn create_plan(
+        &self,
+        version: &str,
+        profile: redist::InstallProfile,
+    ) -> CudaMgrResult<InstallationPlan> {
+        if !redist::host_is_supported() {
+            return Err(CudaMgrError::System(
+                crate::error::SystemError::UnsupportedPlatform(format!(
+                    "CudaMgr resolves x86_64 CUDA redistributables only; this host is {}-{}",
+                    std::env::consts::ARCH,
+                    std::env::consts::OS
+                )),
+            ));
+        }
+
         let config = CudaMgrConfig::load()?;
         config.ensure_directories()?;
 
-        let client = reqwest::Client::new();
-        let (full_version, paths) =
+        let client = downloader::build_client()?;
+        let (full_version, artifacts) =
             redist::resolve_version_to_redist_paths(version, &client).await?;
 
+        let artifacts = redist::select_artifacts(artifacts, profile);
+        let download_size = redist::total_size(&artifacts);
         let install_path = config.install_dir.join(&full_version);
-        let base = redist::REDIST_INDEX_URL;
-        let download_urls: Vec<String> = paths.iter().map(|p| format!("{}{}", base, p)).collect();
-        let download_url = download_urls.first().cloned().unwrap_or_default();
+        let download_url = artifacts.first().map(|a| a.url()).unwrap_or_default();
 
         Ok(InstallationPlan {
             cuda_version: full_version,
             download_url,
-            download_urls,
+            artifacts,
+            download_size,
             install_path,
             required_driver: None,
             dependencies: vec![],
@@ -73,7 +97,7 @@ impl Installer for DefaultInstaller {
             )))
         })?;
 
-        if plan.download_urls.is_empty() {
+        if plan.artifacts.is_empty() {
             return Err(CudaMgrError::Install(InstallError::Installation(
                 "No redist artifacts in plan; cannot install toolkit.".to_string(),
             )));
@@ -95,39 +119,49 @@ impl Installer for DefaultInstaller {
             )))
         })?;
 
-        let total = plan.download_urls.len();
-        for (i, url) in plan.download_urls.iter().enumerate() {
-            let filename = url.rsplit('/').next().unwrap_or("archive").to_string();
-            let dest_file = cache_dir.join(&filename);
-            eprintln!("  [{}/{}] Downloading {} ...", i + 1, total, filename);
-            downloader.download(url, &dest_file).await?;
-            eprintln!("  [{}/{}] Extracting {} ...", i + 1, total, filename);
-            extract_and_merge(&dest_file, &plan.install_path)?;
-            let _ = std::fs::remove_file(&dest_file);
+        let total = plan.artifacts.len();
+        for (i, artifact) in plan.artifacts.iter().enumerate() {
+            download_and_extract(
+                &downloader,
+                artifact,
+                &cache_dir,
+                &plan.install_path,
+                i + 1,
+                total,
+            )
+            .await?;
         }
 
-        // If nvcc is still missing (e.g. not in some manifests or wrong layout), install cuda_nvcc explicitly
+        // If nvcc is still missing (e.g. not in some manifests or wrong layout),
+        // install the cuda_nvcc component explicitly.
         if !nvcc_binary_path(&plan.install_path).exists() {
             tracing::info!("nvcc not found after install; fetching cuda_nvcc component...");
-            let client = reqwest::Client::new();
-            if let Ok(manifest) = redist::get_redist_manifest(&plan.cuda_version, &client).await {
-                let nvcc_paths = redist::get_component_paths_from_manifest(&manifest, "cuda_nvcc");
-                for rel in nvcc_paths {
-                    let url = format!("{}{}", redist::REDIST_INDEX_URL, rel);
-                    let filename = url.rsplit('/').next().unwrap_or("nvcc_archive").to_string();
-                    let dest_file = cache_dir.join(&filename);
-                    downloader.download(&url, &dest_file).await?;
-                    extract_and_merge(&dest_file, &plan.install_path)?;
-                    let _ = std::fs::remove_file(&dest_file);
-                }
+            let client = downloader::build_client()?;
+            let manifest = redist::get_redist_manifest(&plan.cuda_version, &client).await?;
+            let nvcc_artifacts = redist::get_component_paths_from_manifest(&manifest, "cuda_nvcc");
+            let nvcc_total = nvcc_artifacts.len();
+            for (i, artifact) in nvcc_artifacts.iter().enumerate() {
+                download_and_extract(
+                    &downloader,
+                    artifact,
+                    &cache_dir,
+                    &plan.install_path,
+                    i + 1,
+                    nvcc_total,
+                )
+                .await?;
             }
             if !nvcc_binary_path(&plan.install_path).exists() {
-                tracing::warn!(
-                    "nvcc still not found at {} (cuda_nvcc may not be available for this version)",
-                    nvcc_binary_path(&plan.install_path).display()
-                );
+                return Err(CudaMgrError::Install(InstallError::Installation(format!(
+                    "nvcc was not found at {} after installing {} artifacts; the toolkit at {} is incomplete",
+                    nvcc_binary_path(&plan.install_path).display(),
+                    total,
+                    plan.install_path.display()
+                ))));
             }
         }
+
+        ensure_lib64_symlink(&plan.install_path);
 
         tracing::info!(
             "CUDA {} installed at {}",
@@ -137,13 +171,93 @@ impl Installer for DefaultInstaller {
         Ok(())
     }
 
-    async fn validate_installation(&self, _path: &std::path::Path) -> CudaMgrResult<bool> {
-        // TODO: Implement installation validation
-        Err(
-            InstallError::Validation("Installation validation not yet implemented".to_string())
-                .into(),
-        )
+    async fn validate_installation(&self, path: &std::path::Path) -> CudaMgrResult<bool> {
+        // An installation is only usable if nvcc is present and the directory
+        // looks like a toolkit, so `list` never reports a broken install as ok.
+        if !path.is_dir() {
+            return Ok(false);
+        }
+        let nvcc = nvcc_binary_path(path);
+        Ok(nvcc.is_file() && path.join("include").is_dir())
     }
+}
+
+/// Download one artifact (verifying its published SHA256), then extract it into
+/// the install directory and drop the archive.
+async fn download_and_extract(
+    downloader: &downloader::PackageDownloader,
+    artifact: &redist::Artifact,
+    cache_dir: &Path,
+    install_path: &Path,
+    index: usize,
+    total: usize,
+) -> CudaMgrResult<()> {
+    let filename = artifact.file_name().ok_or_else(|| {
+        CudaMgrError::Install(InstallError::Validation(format!(
+            "Manifest contains an unsafe artifact path: {}",
+            artifact.relative_path
+        )))
+    })?;
+
+    let dest_file = cache_dir.join(&filename);
+    let label = artifact
+        .size_label()
+        .map(|s| format!(" ({})", s))
+        .unwrap_or_default();
+
+    eprintln!(
+        "  [{}/{}] Downloading {}{} ...",
+        index, total, filename, label
+    );
+    // Live progress only when a human is watching: redirected output would
+    // otherwise fill a log with carriage returns.
+    let interactive = std::io::stderr().is_terminal();
+    let mut last_report = std::time::Instant::now();
+    downloader
+        .download_with_progress(
+            &artifact.url(),
+            &dest_file,
+            artifact.sha256.as_deref(),
+            |done, total_bytes| {
+                if !interactive {
+                    return;
+                }
+                let finished = total_bytes.is_some_and(|t| done >= t);
+                if !finished && last_report.elapsed() < std::time::Duration::from_millis(150) {
+                    return;
+                }
+                last_report = std::time::Instant::now();
+                let pct = total_bytes
+                    .filter(|t| *t > 0)
+                    .map(|t| (done as f64 / t as f64 * 100.0).min(100.0))
+                    .unwrap_or(0.0);
+                eprint!(
+                    "\r  [{}/{}] {} {:>5.1}%  {}{}",
+                    index,
+                    total,
+                    filename,
+                    pct,
+                    downloader::format_bytes(done),
+                    total_bytes
+                        .map(|t| format!(" / {}", downloader::format_bytes(t)))
+                        .unwrap_or_default()
+                );
+                let _ = std::io::stderr().flush();
+            },
+        )
+        .await?;
+    if interactive {
+        eprintln!();
+    }
+
+    eprintln!(
+        "  [{}/{}] Verifying and extracting {} ...",
+        index, total, filename
+    );
+    let extract_result = extract_and_merge(&dest_file, install_path);
+    // The archive is disposable either way; never leave multi-GB files in cache.
+    let _ = std::fs::remove_file(&dest_file);
+    extract_result
 }
 
 /// Expected path to the nvcc binary for a given install path.
@@ -236,32 +350,98 @@ fn extract_zip(zip_path: &Path, dest: &Path) -> CudaMgrResult<()> {
     let mut archive = zip::ZipArchive::new(file).map_err(|e| {
         CudaMgrError::Install(InstallError::Installation(format!("Invalid zip: {}", e)))
     })?;
+
+    let mut extracted_bytes: u64 = 0;
+
     for i in 0..archive.len() {
         let mut entry = archive.by_index(i).map_err(|e| {
             CudaMgrError::Install(InstallError::Installation(format!("Zip entry: {}", e)))
         })?;
-        // Normalize path: zip may use backslashes on Windows; use forward slash for correct structure
-        let name = entry.name().replace('\\', "/");
-        let out_path = dest.join(&name);
+
+        // Symlinks in an archive let a "file" point anywhere on disk once
+        // extracted, so they are never written.
+        if entry.is_symlink() {
+            tracing::warn!("Skipping symlink entry in archive: {}", entry.name());
+            continue;
+        }
+
+        // Path-traversal guard: never trust the archive for where a file lands.
+        let out_path = match safe_relative_path(dest, entry.name()) {
+            Some(path) => path,
+            None => {
+                return Err(InstallError::Validation(format!(
+                    "Refusing to extract unsafe path '{}' from {}",
+                    entry.name(),
+                    zip_path.display()
+                ))
+                .into())
+            }
+        };
+
         if entry.is_dir() {
             std::fs::create_dir_all(&out_path).map_err(|e| {
                 CudaMgrError::Install(InstallError::Installation(format!("Mkdir: {}", e)))
             })?;
-        } else {
-            if let Some(p) = out_path.parent() {
-                std::fs::create_dir_all(p).map_err(|e| {
-                    CudaMgrError::Install(InstallError::Installation(format!("Mkdir: {}", e)))
-                })?;
-            }
-            let mut out = std::fs::File::create(&out_path).map_err(|e| {
-                CudaMgrError::Install(InstallError::Installation(format!("Create file: {}", e)))
-            })?;
-            io::copy(&mut entry, &mut out).map_err(|e| {
-                CudaMgrError::Install(InstallError::Installation(format!("Copy: {}", e)))
+            continue;
+        }
+
+        extracted_bytes += entry.size();
+        if extracted_bytes > MAX_EXTRACTED_BYTES {
+            return Err(InstallError::Validation(format!(
+                "Refusing to extract {}: contents exceed the {} byte limit",
+                zip_path.display(),
+                MAX_EXTRACTED_BYTES
+            ))
+            .into());
+        }
+
+        if let Some(p) = out_path.parent() {
+            std::fs::create_dir_all(p).map_err(|e| {
+                CudaMgrError::Install(InstallError::Installation(format!("Mkdir: {}", e)))
             })?;
         }
+        let mut out = std::fs::File::create(&out_path).map_err(|e| {
+            CudaMgrError::Install(InstallError::Installation(format!("Create file: {}", e)))
+        })?;
+        io::copy(&mut entry, &mut out).map_err(|e| {
+            CudaMgrError::Install(InstallError::Installation(format!("Copy: {}", e)))
+        })?;
     }
     Ok(())
+}
+
+/// Resolve an archive entry name to a path that is guaranteed to stay inside
+/// `dest`.
+///
+/// Rejects absolute paths, Windows drive prefixes, and any `..` component.
+/// Backslashes are treated as separators so a Windows-authored archive cannot
+/// smuggle `..\..\x` past a `/`-only check.
+fn safe_relative_path(dest: &Path, entry_name: &str) -> Option<PathBuf> {
+    use std::path::Component;
+
+    let normalized = entry_name.replace('\\', "/");
+    let mut relative = PathBuf::new();
+
+    for component in Path::new(&normalized).components() {
+        match component {
+            Component::Normal(part) => relative.push(part),
+            Component::CurDir => {}
+            // ParentDir, RootDir, Prefix all escape or re-root the path.
+            Component::ParentDir | Component::RootDir | Component::Prefix(_) => return None,
+        }
+    }
+
+    if relative.as_os_str().is_empty() {
+        return None;
+    }
+
+    let joined = dest.join(relative);
+    // Belt and braces: the resolved path must still be under `dest`.
+    if joined.starts_with(dest) {
+        Some(joined)
+    } else {
+        None
+    }
 }
 
 fn extract_tar_xz(archive_path: &Path, dest: &Path) -> CudaMgrResult<()> {
@@ -273,11 +453,54 @@ fn extract_tar_xz(archive_path: &Path, dest: &Path) -> CudaMgrResult<()> {
     })?;
     let dec = xz2::read::XzDecoder::new(file);
     let mut archive = tar::Archive::new(dec);
-    archive.unpack(dest).map_err(|e| {
-        CudaMgrError::Install(InstallError::Installation(format!("Unpack tar: {}", e)))
+    // `unpack` already rejects entries that escape the destination and strips
+    // setuid/setgid bits; the byte budget below bounds decompression bombs.
+    let mut extracted_bytes: u64 = 0;
+    let entries = archive.entries().map_err(|e| {
+        CudaMgrError::Install(InstallError::Installation(format!(
+            "Read tar entries: {}",
+            e
+        )))
     })?;
+    for entry in entries {
+        let mut entry = entry.map_err(|e| {
+            CudaMgrError::Install(InstallError::Installation(format!("Tar entry: {}", e)))
+        })?;
+        extracted_bytes = extracted_bytes.saturating_add(entry.size());
+        if extracted_bytes > MAX_EXTRACTED_BYTES {
+            return Err(InstallError::Validation(format!(
+                "Refusing to extract {}: contents exceed the {} byte limit",
+                archive_path.display(),
+                MAX_EXTRACTED_BYTES
+            ))
+            .into());
+        }
+        entry.unpack_in(dest).map_err(|e| {
+            CudaMgrError::Install(InstallError::Installation(format!(
+                "Unpack tar entry (possible path traversal): {}",
+                e
+            )))
+        })?;
+    }
     Ok(())
 }
+
+/// Add the `lib64 -> lib` symlink that `.run` installers create.
+///
+/// NVIDIA's redistributable archives ship shared libraries in `lib/` only, but
+/// plenty of build systems and docs assume `$CUDA_HOME/lib64`. Providing the
+/// symlink keeps both spellings working without duplicating gigabytes.
+#[cfg(unix)]
+fn ensure_lib64_symlink(install_path: &Path) {
+    let lib = install_path.join("lib");
+    let lib64 = install_path.join("lib64");
+    if lib.is_dir() && !lib64.exists() {
+        let _ = std::os::unix::fs::symlink("lib", &lib64);
+    }
+}
+
+#[cfg(not(unix))]
+fn ensure_lib64_symlink(_install_path: &Path) {}
 
 /// Recursively copy contents of src into target (merge: existing dirs are merged).
 fn merge_dir_into(src: &Path, target: &Path) -> CudaMgrResult<()> {

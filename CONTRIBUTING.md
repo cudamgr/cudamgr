@@ -1,56 +1,63 @@
 # Contributing to CudaMgr
 
-Thank you for your interest in contributing to CudaMgr! We welcome contributions from the community.
+Thanks for helping. Bug reports, platform testing and documentation fixes are
+as welcome as code.
 
-## Contribution Workflow
+## Before you start
 
-Please follow this exact process to contribute:
+For anything larger than a typo, open an issue first so we can agree on the
+approach. That saves you from writing a patch we cannot merge.
 
-### 1. File an Issue
-Before starting work, ensure there is an issue created for the bug or feature you want to work on. Note the **Issue Number**.
+By participating you agree to the [Code of Conduct](CODE_OF_CONDUCT.md). For
+security issues please follow [SECURITY.md](SECURITY.md) instead of opening a
+public issue.
 
-### 2. Fork the Repository
-Fork the `cudamgr` repository to your own GitHub account.
-
-### 3. Create a Branch
-Create a new branch in your fork. **You MUST name the branch using the issue number** you are addressing.
+## Workflow
 
 ```bash
-# Syntax: issue-<number> or issue-<number>-<short-description>
-git checkout -b issue-123
-# OR
-git checkout -b issue-123-fix-installer
+git clone https://github.com/<you>/cudamgr
+cd cudamgr
+git checkout -b fix-installer-quoting   # include the issue number if there is one
 ```
 
-### 4. Make Changes
-Implement your changes in this branch.
+## Checks (required)
 
-### 5. Run Checks (Mandatory)
-Before committing, you **MUST** run the following checks locally to ensure your code matches our quality standards.
+CI runs exactly these, so run them before pushing:
 
 ```bash
-# 1. Format Check
-cargo fmt -- --check
-
-# 2. Lint Check (Clippy)
-# We treat warnings as errors!
-cargo clippy -- -D warnings
-
-# 3. Compliance Check (Licenses & Bans)
+cargo fmt --all -- --check
+cargo clippy --all-targets --locked -- -D warnings
+cargo test --locked
 cargo deny check
 ```
 
-**If any of these fail, fix the errors before proceeding.**
+If Clippy flags something you believe is wrong, `#[allow(...)]` with a comment
+explaining why is acceptable. Blanket allows at module or crate level are not.
 
-### 6. Create Pull Request
-1.  Push your branch to your fork:
-    ```bash
-    git push origin issue-123
-    ```
-2.  Open a Pull Request (PR) from your branch to the `main` branch of the upstream `cudamgr` repository.
-3.  Reference the issue in your PR description (e.g., "Closes #123").
+## What a good change looks like
 
-## Code Style & Standards
-- **Formatting**: We use standard `rustfmt`.
-- **Linting**: We enforce `clippy` pedantic checks where reasonable.
-- **Licenses**: We use `cargo-deny` to ensure all dependencies use compatible open-source licenses (MIT, Apache-2.0, BSD-3-Clause, MPL-2.0, Unicode-3.0).
+- **Tests for behaviour, not for construction.** `assert!(true)` and tests that
+  only prove a struct can be created are rejected. If a test would still pass
+  when the implementation is deleted, it is not a test.
+- **Errors are actionable.** Say what failed and what the user can do about it.
+  No `unwrap()` on anything reachable from user input, the filesystem, or the
+  network.
+- **Never claim success you did not verify.** If a command cannot change the
+  user's environment (a child process cannot alter its parent shell), print the
+  instructions instead of printing "done".
+- **Anything that writes to disk is atomic or resumable.** Users will Ctrl-C a
+  4 GB download.
+- **New dependencies need a reason.** Prefer `std`; note the size and licence
+  impact in the PR.
+
+## Platform notes
+
+- Windows-specific code is behind `#[cfg(windows)]` and must compile on both
+  targets; run `cargo check --target x86_64-pc-windows-msvc` if you can.
+- Anything touching archive extraction or PATH handling needs a test with a
+  hostile input, not just the happy path.
+
+## Commit messages
+
+Conventional Commits style is appreciated (`feat:`, `fix:`, `docs:`, `test:`,
+`refactor:`), but the important part is that the subject says what changed.

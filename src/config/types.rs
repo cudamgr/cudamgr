@@ -30,10 +30,31 @@ pub enum LogLevel {
     Trace,
 }
 
+/// Root directory for CudaMgr state: `$HOME/.cudamgr`.
+///
+/// Never falls back to the current directory: with `HOME` unset (cron, some
+/// containers) that would install a multi-gigabyte toolkit into whatever
+/// directory the user happened to be in.
+pub fn cudamgr_root() -> crate::error::CudaMgrResult<PathBuf> {
+    match dirs::home_dir() {
+        Some(home) if home.is_dir() => Ok(home.join(".cudamgr")),
+        _ => Err(crate::error::ConfigError::Environment(
+            "Cannot determine your home directory. Set HOME (or USERPROFILE on Windows) and retry."
+                .to_string(),
+        )
+        .into()),
+    }
+}
+
 impl Default for CudaMgrConfig {
     fn default() -> Self {
-        let home_dir = dirs::home_dir().unwrap_or_else(|| PathBuf::from("."));
-        let cudamgr_dir = home_dir.join(".cudamgr");
+        // `default()` cannot fail, so fall back to the data directory when the
+        // home directory is unknown; `load()` surfaces the real error.
+        let cudamgr_dir = cudamgr_root().unwrap_or_else(|_| {
+            dirs::data_local_dir()
+                .unwrap_or_else(|| PathBuf::from("."))
+                .join("cudamgr")
+        });
 
         Self {
             install_dir: cudamgr_dir.join("versions"),
@@ -75,7 +96,7 @@ impl CudaMgrConfig {
             crate::error::ConfigError::Environment(format!("Failed to serialize config: {}", e))
         })?;
 
-        std::fs::write(&config_path, content)?;
+        crate::fsutil::write_atomic(&config_path, &content)?;
         Ok(())
     }
 

@@ -28,7 +28,7 @@ impl OutputFormatter {
     /// Print a progress message
     pub fn progress(message: &str) {
         print!("⏳ {}...", message);
-        io::stdout().flush().unwrap();
+        let _ = io::stdout().flush();
     }
 
     /// Complete a progress message
@@ -100,16 +100,23 @@ impl ProgressBar {
         }
     }
 
+    /// Percentage complete, clamped to 0..=100.
+    ///
+    /// Returns 0 for an unknown total so callers never divide by zero.
+    pub fn percentage(&self) -> u32 {
+        if self.total == 0 {
+            return 0;
+        }
+        let pct = (self.current as f64 / self.total as f64 * 100.0).round();
+        pct.clamp(0.0, 100.0) as u32
+    }
+
     /// Update progress bar
     pub fn update(&mut self, current: u64) {
         self.current = current;
         let elapsed = self.start_time.elapsed();
 
-        let percentage = if self.total > 0 {
-            (current as f64 / self.total as f64 * 100.0) as u32
-        } else {
-            0
-        };
+        let percentage = self.percentage();
 
         let rate = if elapsed.as_secs_f64() > 0.0 {
             self.current as f64 / elapsed.as_secs_f64()
@@ -125,7 +132,7 @@ impl ProgressBar {
             "\r  [{}] {}% ({}/{}) {:.0} B/s",
             bar, percentage, current, self.total, rate
         );
-        io::stdout().flush().unwrap();
+        let _ = io::stdout().flush();
     }
 
     pub fn finish(&self) {
@@ -169,7 +176,7 @@ impl Spinner {
 
     fn show(&self) {
         print!("\r{} {}", self.frames[self.current_frame], self.message);
-        io::stdout().flush().unwrap();
+        let _ = io::stdout().flush();
     }
 
     pub fn finish(&self, success: bool) {

@@ -1,4 +1,8 @@
 /target
 /.vscode
-/.kiro
+/.idea
+*.rs.bk
+*.log
+.env
+.DS_Store
 plan.md

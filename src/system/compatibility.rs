@@ -257,6 +257,23 @@ impl CompatibilityRegistry {
     }
 
     /// Estimate max CUDA version from driver version
+    /// Highest driver major version this registry has data for.
+    ///
+    /// Callers use it to avoid asserting a hard ceiling from stale data: a
+    /// driver newer than anything recorded can run at least the newest CUDA we
+    /// know about, possibly more.
+    pub fn max_recorded_driver_major(&self) -> Option<u32> {
+        self.driver_cuda_map
+            .iter()
+            .filter_map(|(driver, _)| driver.parse::<u32>().ok())
+            .max()
+    }
+
+    /// Date the registry data was generated, for "data may be stale" wording.
+    pub fn data_date(&self) -> Option<&str> {
+        self.last_updated.as_deref()
+    }
+
     pub fn get_max_cuda_version(&self, driver_version: &str) -> Option<String> {
         // Parse the driver major version for range-based matching
         let driver_major: u32 = driver_version

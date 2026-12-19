@@ -38,9 +38,18 @@ impl SystemReportGenerator {
         let driver = super::driver::DriverInfo::detect().ok().flatten();
 
         // Detect compiler information
+        // Prefer a compatible compiler, but never hide an installed one that is
+        // merely newer than the tested ceiling: "Not detected" for a machine
+        // with gcc installed is actively misleading.
         let compiler = super::compiler::CompilerInfo::detect()
             .ok()
-            .and_then(|compilers| compilers.into_iter().find(|c| c.is_compatible));
+            .and_then(|compilers| {
+                compilers
+                    .iter()
+                    .find(|c| c.is_compatible)
+                    .or_else(|| compilers.first())
+                    .cloned()
+            });
 
         // Detect distribution information
         let distro = super::distro::DistroInfo::detect()?;
@@ -207,9 +216,22 @@ impl SystemReportGenerator {
                             ));
                         }
                     }
+                } else if compiler.name.contains("GCC")
+                    && crate::system::compiler::CompilerInfo::is_gcc_newer_than_tested(
+                        &compiler.version,
+                    )
+                {
+                    // Actionable: the usual cause is a newer distro shipping a
+                    // GCC release nvcc refuses. Tell people the fix, not just
+                    // that something is wrong.
+                    warnings.push(format!(
+                        "GCC {} is newer than CUDA 12.x supports (max GCC 13). Install gcc-13 and point nvcc at it, or pass -allow-unsupported-compiler at your own risk.",
+                        compiler.version
+                    ));
+                    has_warnings = true;
                 } else {
                     warnings.push(format!(
-                        "Compiler {} {} may not be compatible with CUDA",
+                        "Compiler {} {} may not be compatible with CUDA; install a supported version before building",
                         compiler.name, compiler.version
                     ));
                     has_warnings = true;
@@ -250,10 +272,7 @@ impl SystemReportGenerator {
             }
         }
 
-        // Add security recommendations
-        if !system_info.security.has_admin_privileges {
-            recommendations.push("Run as administrator/root for CUDA installation".to_string());
-        }
+        // No admin recommendation: a CudaMgr install is user-scoped by design.
 
         if system_info.security.secure_boot_enabled {
             recommendations

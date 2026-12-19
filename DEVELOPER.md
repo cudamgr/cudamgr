@@ -32,222 +32,120 @@ CudaMgr is built using a modular architecture with clear separation of concerns:
 
 ```
 src/
-├── main.rs              # Application entry point
-├── lib.rs               # Library root and public API
-├── error.rs             # Centralized error handling
+├── main.rs              # Binary entry point: logging setup, error rendering, exit codes
+├── lib.rs               # Library root; the binary uses this, so the crate compiles once
+├── error.rs             # Centralized error types (thiserror)
+├── fsutil.rs            # Atomic state writes, corrupt-file quarantine
 │
 ├── cli/                 # Command-line interface layer
-│   ├── mod.rs           # CLI module exports
+│   ├── mod.rs           # Clap parser, top-level help text
 │   ├── commands.rs      # Command definitions and handlers
 │   ├── output.rs        # Formatted output utilities
-│   ├── interactive.rs   # User interaction prompts
+│   ├── interactive.rs   # Confirmation prompts
 │   └── tests.rs         # CLI unit tests
 │
 ├── system/              # System detection and compatibility
 │   ├── mod.rs           # System module exports
 │   ├── gpu.rs           # GPU detection and info
 │   ├── driver.rs        # Driver version detection
-│   ├── compiler.rs      # Compiler detection (gcc, nvcc)
+│   ├── compiler.rs      # Compiler detection (gcc, clang, MSVC)
 │   ├── distro.rs        # OS/distribution detection
-│   ├── storage.rs       # Disk space and permissions
-│   ├── security.rs      # Security validation
-│   ├── cuda.rs          # CUDA-specific utilities
+│   ├── compatibility.rs # Driver -> CUDA map, remote registry with cache
+│   ├── cuda.rs          # Installed-toolkit discovery
+│   ├── storage.rs       # Disk space
+│   ├── security.rs      # Environment sanity checks
+│   ├── report.rs        # Human-readable compatibility report
 │   ├── tests.rs         # System unit tests
-│   └── platform_tests.rs # Platform-specific tests
+│   └── platform_tests.rs
 │
 ├── install/             # Installation management
-│   ├── mod.rs           # Install module exports
-│   ├── downloader.rs    # Package downloading with progress
-│   ├── redist.rs        # NVIDIA redist manifest & URL resolution
-│   ├── installer.rs     # Platform-specific installation
-│   ├── validator.rs     # Installation validation
-│   └── cleanup.rs       # Cleanup and rollback utilities
+│   ├── mod.rs           # Install plan, archive extraction, SHA256 gate
+│   ├── downloader.rs    # HTTP client, streaming download, checksum verification
+│   └── redist.rs        # NVIDIA redist manifest, install profiles, version index
 │
 ├── version/             # Version management
-│   ├── mod.rs           # Version module exports
-│   ├── registry.rs      # Version registry and metadata
-│   ├── switcher.rs      # Version switching logic
-│   └── resolver.rs      # Version resolution and conflicts
+│   ├── mod.rs           # VersionInfo
+│   └── registry.rs      # Installed-version registry (atomic persistence)
 │
-└── config/              # Configuration management
+└── config/              # Configuration and activation
     ├── mod.rs           # Config module exports
-    ├── env.rs           # Environment variable management
-    ├── path.rs          # PATH manipulation
-    ├── symlink.rs       # Symlink management
-    ├── shell.rs         # Shell configuration
+    ├── types.rs         # CudaMgrConfig and paths
+    ├── path.rs          # PATH manipulation (Windows registry)
+    ├── session.rs       # Active-version resolution, .cuda-version, shell env rendering
     └── tests.rs         # Config unit tests
-
-tests/                   # Integration tests
-├── cli_integration_test.rs  # CLI integration tests
-└── ...                      # Additional integration tests
-
 ```
 
 ## 🔧 Dependencies
 
-### Core Dependencies
+| Crate | Purpose |
+|---|---|
+| `clap` | CLI parsing (`derive`) |
+| `tokio` | Async runtime (`rt-multi-thread`, `macros` only) |
+| `serde`, `serde_json` | Manifest parsing, registry and config persistence |
+| `thiserror` | Error types |
+| `reqwest` | HTTP (`rustls-tls-native-roots`, no system OpenSSL) |
+| `sha2` | SHA256 verification of downloaded artifacts |
+| `tar`, `xz2`, `zip` | Archive extraction (zip limited to `deflate`) |
+| `tracing`, `tracing-subscriber` | Logging to stderr, `RUST_LOG` controlled |
+| `chrono` | Timestamps in the registry |
+| `dirs` | Platform data directories |
+| `async-trait` | Async trait methods |
+| `once_cell` | Global compatibility registry |
+| `libc` (unix) / `winreg`, `is_elevated` (windows) | Platform-specific calls |
 
-| Crate | Version | Purpose | Features |
-|-------|---------|---------|----------|
-| `clap` | 4.4 | CLI argument parsing | `derive` for proc macros |
-| `tokio` | 1.0 | Async runtime | `full` for all features |
-| `serde` | 1.0 | Serialization | `derive` for proc macros |
-| `thiserror` | 1.0 | Error handling | Custom error types |
-| `reqwest` | 0.12 | HTTP client | `json` for JSON support |
-| `tracing` | 0.1 | Structured logging | Core logging framework |
-| `tracing-subscriber` | 0.3 | Log subscriber | `env-filter` for filtering |
-| `chrono` | 0.4 | Date/time handling | `serde` for serialization |
-| `dirs` | 5.0 | Platform directories | Cross-platform paths |
-| `serde_json` | 1.0 | JSON serialization | JSON format support |
-| `async-trait` | 0.1 | Async traits | Enable async in traits |
+There are no mock, benchmark or property-testing dependencies: the test suite
+uses `std` and a `TempDir` helper rather than pulling in more crates.
 
-### Development Dependencies
+### Why rustls
 
-```toml
-[dev-dependencies]
-tempfile = "3.0"      # Temporary files for testing
-mockall = "0.11"      # Mocking framework
-criterion = "0.5"     # Benchmarking
-proptest = "1.0"      # Property-based testing
-```
+`reqwest`'s default TLS backend is `native-tls`, which links the system OpenSSL.
+`openssl-sys` refuses to build against OpenSSL versions outside its supported
+range, so a default-feature build fails outright on a modern distribution. The
+`rustls` backend removes the system dependency and makes static binaries
+possible.
 
 ## 🧪 Testing Strategy
 
-### Test Categories
+### Layers
 
-1. **Unit Tests** (`src/**/*tests.rs`)
-   - Test individual functions and modules
-   - Mock external dependencies
-   - Fast execution, no I/O
+1. **Unit tests** (`src/**/tests.rs` and inline `#[cfg(test)]` modules) cover
+   pure logic: version parsing and ordering, `.cuda-version` resolution,
+   shell-script rendering, archive path validation, checksum verification,
+   redist manifest parsing, install-profile selection.
+2. **Integration tests** (`tests/`) run the real binary through
+   `env!("CARGO_BIN_EXE_cudamgr")`. They assert behaviour — exit codes, help
+   output for every subcommand, that an invalid version is rejected — not
+   marketing strings.
 
-2. **Integration Tests** (`tests/*.rs`)
-   - Test CLI interface end-to-end
-   - Test module interactions
-   - Real command execution
+### What a test must do
 
-3. **Property Tests** (planned)
-   - Test invariants with random inputs
-   - Version parsing edge cases
-   - Path manipulation safety
+A test that would still pass if the implementation were deleted is not a test.
+`assert!(true)` and "constructs a struct without panicking" are rejected in
+review. Prefer asserting a value the code computed.
 
-### Running Tests
-
-```bash
-# All tests
-cargo test
-
-# Unit tests only
-cargo test --lib
-
-# Integration tests only
-cargo test --test '*'
-
-# Specific module tests
-cargo test --lib cli
-cargo test --lib system
-cargo test --lib config
-
-# Test with output
-cargo test -- --nocapture
-
-# Test with logging
-RUST_LOG=debug cargo test
-
-# Specific test
-cargo test test_install_args_validation
-
-# Test coverage (requires cargo-tarpaulin)
-cargo tarpaulin --out Html
-```
-
-### Test Patterns
-
-#### CLI Testing Pattern
 ```rust
 #[test]
-fn test_command_validation() {
-    let args = InstallArgs {
-        version: "11.8".to_string(),
-        force: false,
-        skip_driver: false,
-    };
-    assert!(args.validate().is_ok());
-    
-    let invalid_args = InstallArgs {
-        version: "".to_string(),
-        force: false,
-        skip_driver: false,
-    };
-    assert!(invalid_args.validate().is_err());
+fn dedupe_paths_collapses_symlinked_spellings() {
+    // ...
+    let deduped = CudaInstallation::dedupe_paths(vec![real.clone(), link.clone()]);
+    assert_eq!(deduped.len(), 1, "got: {deduped:?}");
 }
 ```
 
-#### Async Handler Testing Pattern
-```rust
-#[tokio::test]
-async fn test_command_execution() {
-    let handler = DoctorHandler::new(DoctorArgs { verbose: true });
-    let result = handler.execute().await;
-    
-    // Should return "not implemented" error for now
-    assert!(result.is_err());
-    match result {
-        Err(CudaMgrError::Cli(msg)) => {
-            assert!(msg.contains("not yet implemented"));
-        }
-        _ => panic!("Expected CLI error"),
-    }
-}
-```
+### Running tests
 
-### Manual Testing Checklist
-
-#### CLI Help System
 ```bash
-# Main help
-cargo run -- --help                    # ✅ Should show main help
-cargo run -- --version                 # ✅ Should show version
-
-# Command help
-cargo run -- doctor --help             # ✅ Should show doctor help
-cargo run -- install --help            # ✅ Should show install help
-cargo run -- download --help           # ✅ Should show download help
-cargo run -- use --help                # ✅ Should show use help
-cargo run -- list --help               # ✅ Should show list help
-cargo run -- uninstall --help          # ✅ Should show uninstall help
-cargo run -- logs --help               # ✅ Should show logs help
+cargo test                       # everything
+cargo test --lib                 # unit tests only
+cargo test --test cli_integration_test
+cargo test dedupe                # filter by name
+RUST_LOG=debug cargo test -- --nocapture
 ```
 
-#### Command Validation
-```bash
-# Valid commands
-cargo run -- doctor                    # ✅ Runs system check
-cargo run -- doctor --verbose          # ✅ Verbose report
-cargo run -- list --available          # ✅ Lists installable versions
-cargo run -- download 12.0             # ✅ Downloads CUDA 12.0 redistributables
-cargo run -- download 11.8 12.6        # ✅ Downloads multiple versions
-cargo run -- download --all            # ✅ Downloads all versions (requires network)
-cargo run -- install 11.8              # ✅ Exit code 1, "not implemented"
-cargo run -- install 12.0 --force      # ✅ Exit code 1, "not implemented"
-cargo run -- use 11.8 --install        # ✅ Exit code 1, "not implemented"
-cargo run -- uninstall 11.8 --yes      # ✅ Exit code 1, "not implemented"
-cargo run -- logs --lines 100          # ✅ Exit code 1, "not implemented"
+### Not covered yet
 
-# Invalid commands (should show validation errors)
-cargo run -- install                   # ❌ Missing version argument
-cargo run -- install ""                # ❌ Empty version
-cargo run -- install "bad-version!"    # ❌ Invalid version format
-cargo run -- download                  # ❌ Missing version or --all
-cargo run -- use                       # ❌ Missing version argument
-cargo run -- use ""                    # ❌ Empty version
-cargo run -- uninstall                 # ❌ Missing version argument
-cargo run -- logs --lines 0            # ❌ Invalid line count
-cargo run -- logs --lines 20000        # ❌ Line count too high
-
-# Unknown commands/flags
-cargo run -- invalid-command           # ❌ Unknown command
-cargo run -- doctor --invalid-flag     # ❌ Unknown flag
-```
+Resumable downloads, proxy support, cuDNN/TensorRT installation, and the
+Windows PATH registry code path (it needs a Windows runner to exercise).
 
 ## 🏗️ Development Workflow
 
@@ -314,54 +212,22 @@ RUST_BACKTRACE=full cargo run -- doctor
 
 ## 🎯 Implementation Status
 
-### Phase 1: CLI Framework ✅ **COMPLETED**
-
-**Task 3: Build CLI framework and command structure**
-- ✅ CLI command definitions using clap (doctor, install, use, list, download, uninstall, logs)
-- ✅ Command handler trait and basic routing logic
-- ✅ Formatted output utilities with progress indicators
-- ✅ Interactive prompts and confirmation dialogs
-- ✅ Unit tests for CLI parsing and command routing
-
-**Implemented Components:**
-- `CommandHandler` trait with async support
-- Individual handler structs for each command
-- `CommandRouter` for dispatching commands
-- Argument validation for all commands
-- `OutputFormatter` with progress bars and spinners
-- `Interactive` module with various prompt types
-- Comprehensive test coverage
-
-### Phase 2: System Detection 🚧 **IN PROGRESS**
-
-**Upcoming Tasks:**
-- GPU detection and compatibility checking
-- Driver version detection and validation
-- OS/distribution detection
-- Package manager identification
-- Storage space and permission validation
-- Security checks and requirements
-
-### Phase 3: Installation Management 🚧 **IN PROGRESS**
-
-**Implemented:**
-- ✅ Package downloading with progress (`PackageDownloader::download()`)
-- ✅ NVIDIA redist manifest resolution (`install/redist.rs`) for batch download
-- ✅ `download` command: one or more versions, or `--all`, with optional `-o/--output-dir`
-
-**Planned Tasks:**
-- Platform-specific installation logic (run installer)
-- Installation validation and verification
-- Cleanup and rollback capabilities
-- Dependency management
-
-### Phase 4: Version Management ⏳ **PENDING**
-
-**Planned Tasks:**
-- Version registry and metadata management
-- Version switching and environment setup
-- Configuration and PATH management
-- Shell integration and activation
+| Area | State |
+|---|---|
+| CLI surface (`doctor`, `install`, `use`, `list`, `download`, `uninstall`, `env`, `current`, `pin`, `init`) | ✅ |
+| GPU, driver, compiler, distro, storage detection | ✅ |
+| NVIDIA redist manifest resolution and install profiles | ✅ |
+| Download with streaming SHA256 verification | ✅ |
+| Archive extraction with traversal and size guards | ✅ |
+| Version registry with atomic persistence | ✅ |
+| Activation: `env`, `.cuda-version`, shell hooks (bash/zsh/fish/PowerShell) | ✅ |
+| `doctor` driver → max CUDA advice | ✅ (data file dated, inferred remotely) |
+| Windows PATH update | ✅ (user registry hive) |
+| Resumable downloads (`Range`) | ❌ |
+| Proxy configuration | ❌ (parsed but not applied) |
+| cuDNN / TensorRT | ❌ |
+| `logs` | ⚠️ hidden from help: no log file is written yet |
+| Self-update | ❌ |
 
 ## 🔍 Code Patterns
 
@@ -442,20 +308,28 @@ if Interactive::confirm("Install CUDA 11.8?")? {
 
 ## 🔒 Security Considerations
 
-### Input Validation
-- All user inputs are validated before processing
-- Version strings are sanitized and checked
-- Path traversal protection for file operations
+These are implemented, not aspirational:
 
-### Download Security
-- HTTPS-only downloads
-- Checksum verification for all packages
-- Signature validation (planned)
-
-### Installation Security
-- Permission checks before installation
-- Temporary file cleanup
-- Rollback capabilities for failed installations
+- **Checksum verification.** Every artifact is hashed while it streams and
+  compared with the SHA256 NVIDIA publishes in the redist manifest
+  (`install/downloader.rs`). A mismatch, a truncated body, or a missing checksum
+  aborts the install and removes the partial file.
+- **Path traversal protection.** `install/mod.rs::safe_relative_path` rejects
+  absolute paths, drive prefixes, `..` components and empty names, and skips
+  symlink entries. The tar path uses `entry.unpack_in` and a byte budget.
+- **Decompression limits.** Both extractors refuse archives that expand past
+  32 GiB, and downloads refuse bodies reported larger than 16 GiB.
+- **Transport.** HTTPS only (`https_only(true)`), connect and read timeouts,
+  bounded redirects; the artifact URL is never taken from user input.
+- **No privilege escalation.** Nothing is written outside `~/.cudamgr` and the
+  version registry; `uninstall` refuses to delete a path that is not under the
+  install directory. GPU driver libraries are never installed into the user
+  prefix.
+- **State integrity.** Registry and config are written to a temporary file,
+  fsynced, then renamed, so an interrupted run cannot leave invalid JSON. A
+  corrupt file is quarantined rather than bricking every command.
+- **Safe shell output.** `cudamgr env` quotes every path for the target shell;
+  a path containing quotes cannot break out of the generated code.
 
 ## 📈 Future Enhancements
 

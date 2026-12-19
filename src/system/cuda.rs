@@ -233,8 +233,9 @@ impl CudaInstallation {
         let mut installations = Vec::new();
         let mut conflicts = Vec::new();
 
-        // Common CUDA installation paths
-        let common_paths = Self::get_common_cuda_paths();
+        // Common CUDA installation paths, deduplicated so that a path listed
+        // both statically (e.g. /opt/cuda) and via CUDA_PATH only shows once.
+        let common_paths = Self::dedupe_paths(Self::get_common_cuda_paths());
 
         for path in common_paths {
             if let Some(installation) = Self::detect_from_path(&path)? {
@@ -253,6 +254,29 @@ impl CudaInstallation {
             conflicts,
             system_cuda,
         })
+    }
+
+    /// Drop duplicate and nested candidate paths, preserving discovery order.
+    ///
+    /// Two spellings of the same directory (`/opt/cuda` from the built-in list
+    /// and again from `CUDA_PATH`, or `/usr/local/cuda` symlinked to
+    /// `/usr/local/cuda-12.6`) must not be reported as two installations.
+    fn dedupe_paths(paths: Vec<PathBuf>) -> Vec<PathBuf> {
+        let mut seen: Vec<PathBuf> = Vec::new();
+        let mut out: Vec<PathBuf> = Vec::new();
+
+        for path in paths {
+            // Canonicalize when possible; fall back to the raw path for
+            // entries that do not exist yet or are inaccessible.
+            let key = fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
+            if seen.contains(&key) {
+                continue;
+            }
+            seen.push(key);
+            out.push(path);
+        }
+
+        out
     }
 
     /// Get common CUDA installation paths for the current platform
@@ -459,5 +483,61 @@ impl std::fmt::Display for CudaVersion {
             CudaVersion::Latest => write!(f, "latest"),
             CudaVersion::LatestLts => write!(f, "latest-lts"),
         }
+    }
+}
+
+#[cfg(test)]
+mod dedupe_tests {
+    use super::*;
+
+    #[test]
+    fn dedupe_paths_removes_exact_repeats() {
+        let paths = vec![
+            PathBuf::from("/opt/cuda"),
+            PathBuf::from("/opt/cuda"),
+            PathBuf::from("/usr/cuda"),
+        ];
+
+        let deduped = CudaInstallation::dedupe_paths(paths);
+
+        assert_eq!(
+            deduped,
+            vec![PathBuf::from("/opt/cuda"), PathBuf::from("/usr/cuda")]
+        );
+    }
+
+    #[test]
+    fn dedupe_paths_collapses_symlinked_spellings() {
+        let base = std::env::temp_dir().join(format!("cudamgr_dedupe_{}", std::process::id()));
+        let real = base.join("cuda-12.6");
+        let link = base.join("cuda");
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&real).expect("create temp dir");
+
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&real, &link).expect("create symlink");
+        #[cfg(not(unix))]
+        std::fs::create_dir_all(&link).expect("create dir");
+
+        let deduped = CudaInstallation::dedupe_paths(vec![real.clone(), link.clone()]);
+
+        // On unix the symlink resolves to `real`, so only the first entry stays.
+        let expected_len = if cfg!(unix) { 1 } else { 2 };
+        assert_eq!(deduped.len(), expected_len, "got: {deduped:?}");
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn dedupe_paths_preserves_discovery_order() {
+        let paths = vec![
+            PathBuf::from("/b"),
+            PathBuf::from("/a"),
+            PathBuf::from("/b"),
+        ];
+
+        let deduped = CudaInstallation::dedupe_paths(paths);
+
+        assert_eq!(deduped, vec![PathBuf::from("/b"), PathBuf::from("/a")]);
     }
 }
