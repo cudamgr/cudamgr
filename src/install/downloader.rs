@@ -9,8 +9,10 @@ const REDIST_BASE: &str = "https://developer.download.nvidia.com/compute/cuda/re
 
 /// Connect timeout: fail fast when the network is unreachable.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
-/// Read timeout for an idle connection. Large downloads may take many minutes
-/// in total, but a single stalled read must not hang the CLI forever.
+/// How long a single read may stall before the transfer is abandoned. This is an
+/// *idle* timeout applied per chunk, not a deadline for the whole request: a
+/// 700 MB archive at 2 MB/s legitimately takes six minutes, and a 3.3 GB `--full`
+/// install takes far longer.
 const READ_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// Cache directory byte budget, used to reject obviously wrong sizes.
@@ -27,7 +29,14 @@ pub fn build_client() -> CudaMgrResult<reqwest::Client> {
         .user_agent(concat!("cudamgr/", env!("CARGO_PKG_VERSION")))
         .https_only(true)
         .connect_timeout(CONNECT_TIMEOUT)
-        .timeout(READ_TIMEOUT)
+        // `.timeout()` is a deadline for the entire request, so it silently
+        // capped every download at 60 seconds however fast the connection was.
+        // A 700 MB cuDNN archive on a 2 MB/s link died at roughly 60% with
+        // "error decoding response body", and a 3.3 GB --full install could
+        // never finish at all. `.read_timeout()` is the idle timeout this always
+        // meant: every read must make progress within the limit, and the
+        // transfer may take as long as it needs.
+        .read_timeout(READ_TIMEOUT)
         .redirect(reqwest::redirect::Policy::limited(5))
         .build()
         .map_err(|e| {

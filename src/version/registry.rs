@@ -187,7 +187,7 @@ impl VersionRegistry {
 }
 
 /// Sortable key for a dotted version, so `12.10` sorts above `12.9`.
-fn version_key(version: &str) -> Vec<u32> {
+pub(crate) fn version_key(version: &str) -> Vec<u32> {
     version
         .split('.')
         .map(|part| part.parse::<u32>().unwrap_or(0))

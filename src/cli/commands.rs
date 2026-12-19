@@ -9,10 +9,10 @@ use crate::config::session::VersionSource;
 use crate::config::CudaMgrConfig;
 use crate::install::downloader::PackageDownloader;
 use crate::install::redist;
-use crate::install::{DefaultInstaller, Installer};
+use crate::install::{cudnn, DefaultInstaller, Installer};
 use crate::system::compatibility::{CompatibilityRegistry, REGISTRY};
 use crate::system::cuda::CudaInstallation;
-use crate::version::registry::VersionRegistry;
+use crate::version::registry::{version_key, VersionRegistry};
 use crate::version::VersionInfo;
 use chrono::Utc;
 use std::io::IsTerminal;
@@ -23,6 +23,8 @@ pub enum Command {
     Doctor(DoctorArgs),
     /// Install a specific CUDA version
     Install(InstallArgs),
+    /// Install NVIDIA cuDNN into an installed CUDA version
+    Cudnn(CudnnArgs),
     /// Switch to a specific CUDA version
     Use(UseArgs),
     /// List installed and available CUDA versions
@@ -120,6 +122,84 @@ pub fn validate_version_string(version: &str) -> CudaMgrResult<()> {
                 version
             )));
         }
+    }
+
+    Ok(())
+}
+
+#[derive(clap::Args)]
+pub struct CudnnArgs {
+    #[command(subcommand)]
+    pub command: CudnnCommand,
+}
+
+/// Subcommands of `cudamgr cudnn`.
+#[derive(Subcommand)]
+pub enum CudnnCommand {
+    /// Install cuDNN into an installed CUDA version
+    Install(CudnnInstallArgs),
+    /// List the cuDNN version installed alongside each CUDA version
+    List,
+}
+
+impl CudnnArgs {
+    pub fn validate(&self) -> CudaMgrResult<()> {
+        match &self.command {
+            CudnnCommand::Install(args) => args.validate(),
+            CudnnCommand::List => Ok(()),
+        }
+    }
+}
+
+#[derive(clap::Args)]
+pub struct CudnnInstallArgs {
+    /// cuDNN version to install (e.g. 9.5, 9.5.0 or 9.5.0.50)
+    pub version: String,
+    /// CUDA version to install cuDNN into [default: the active version]
+    #[arg(long, value_name = "VERSION")]
+    pub cuda: Option<String>,
+    /// Do not ask for confirmation
+    #[arg(short = 'y', long)]
+    pub yes: bool,
+    /// Show what would be downloaded and exit without downloading anything
+    #[arg(long)]
+    pub dry_run: bool,
+}
+
+impl CudnnInstallArgs {
+    pub fn validate(&self) -> CudaMgrResult<()> {
+        validate_cudnn_version(&self.version)?;
+        if let Some(cuda) = &self.cuda {
+            validate_version_string(cuda)?;
+        }
+        Ok(())
+    }
+}
+
+/// Validate a cuDNN version: two to four numeric dot-separated segments.
+///
+/// Three segments name a manifest (`9.5.0`); four are how NVIDIA prints the
+/// library version (`9.5.0.50`) and name the same manifest.
+pub fn validate_cudnn_version(version: &str) -> CudaMgrResult<()> {
+    if version.is_empty() {
+        return Err(CudaMgrError::Cli("Version cannot be empty".to_string()));
+    }
+
+    let parts: Vec<&str> = version.split('.').collect();
+    if parts.len() < 2 || parts.len() > 4 {
+        return Err(CudaMgrError::Cli(format!(
+            "Invalid cuDNN version '{}'. Expected X.Y, X.Y.Z or X.Y.Z.P (e.g. 9.5 or 9.5.0)",
+            version
+        )));
+    }
+    if parts
+        .iter()
+        .any(|part| part.is_empty() || !part.chars().all(|c| c.is_ascii_digit()))
+    {
+        return Err(CudaMgrError::Cli(format!(
+            "Invalid cuDNN version '{}'. Each segment must be a number",
+            version
+        )));
     }
 
     Ok(())
@@ -335,6 +415,7 @@ impl CommandRouter {
         match command {
             Command::Doctor(args) => DoctorHandler::new(args).execute().await,
             Command::Install(args) => InstallHandler::new(args).execute().await,
+            Command::Cudnn(args) => CudnnHandler::new(args).execute().await,
             Command::Use(args) => UseHandler::new(args).execute().await,
             Command::List(args) => ListHandler::new(args).execute().await,
             Command::Download(args) => DownloadHandler::new(args).execute().await,
@@ -357,6 +438,7 @@ impl Command {
         match self {
             Command::Doctor(args) => args.validate(),
             Command::Install(args) => args.validate(),
+            Command::Cudnn(args) => args.validate(),
             Command::Use(args) => args.validate(),
             Command::List(args) => args.validate(),
             Command::Download(args) => args.validate(),
@@ -727,6 +809,208 @@ impl CommandHandler for InstallHandler {
             plan.cuda_version
         );
         Ok(())
+    }
+}
+
+/// `cudamgr cudnn install|list`.
+///
+/// cuDNN is merged into a CUDA version's own `include/` and `lib/`, so there is
+/// nothing to activate: the `cudamgr env` output the toolkit already has puts
+/// those directories on `PATH` and `LD_LIBRARY_PATH`.
+pub struct CudnnHandler {
+    args: CudnnArgs,
+}
+
+impl CudnnHandler {
+    pub fn new(args: CudnnArgs) -> Self {
+        Self { args }
+    }
+
+    async fn install(&self, args: &CudnnInstallArgs) -> CudaMgrResult<()> {
+        tracing::info!("Installing cuDNN version: {}", args.version);
+
+        let config = CudaMgrConfig::load()?;
+        config.ensure_directories()?;
+
+        let registry = VersionRegistry::load_or_create().await?;
+        let target = cudnn::select_cuda_target(
+            &registry.versions,
+            registry.active_version.as_deref(),
+            args.cuda.as_deref(),
+        )?;
+
+        let client = crate::install::downloader::build_client()?;
+        let plan = cudnn::create_plan(
+            &args.version,
+            &target.version,
+            &target.install_path,
+            &client,
+        )
+        .await?;
+
+        let file_name = plan.artifact.file_name()?;
+        // A second install replaces the first; say so before spending 700 MB.
+        let previous = cudnn::read_metadata(&target.install_path)?;
+
+        OutputFormatter::section("cuDNN install plan");
+        println!("  cuDNN      {} ({})", plan.cudnn_version, plan.variant);
+        println!(
+            "  Released   {}",
+            if plan.release_date.is_empty() {
+                "unknown"
+            } else {
+                plan.release_date.as_str()
+            }
+        );
+        println!("  CUDA       {}", plan.cuda_version);
+        println!("  Location   {}", plan.cuda_dir.display());
+        println!(
+            "  Download   {} ({})",
+            plan.artifact.size_label(),
+            file_name
+        );
+        if let Some(previous) = &previous {
+            println!(
+                "  Replacing  cuDNN {} ({})",
+                previous.cudnn_version, previous.variant
+            );
+        }
+        println!();
+
+        if args.dry_run {
+            OutputFormatter::info("Dry run: nothing was downloaded.");
+            return Ok(());
+        }
+
+        // Refuse to start a multi-hundred-megabyte download that cannot fit:
+        // extraction and the merge each need roughly the archive's size again.
+        match crate::system::StorageInfo::detect(&plan.cuda_dir) {
+            Ok(storage) => {
+                let needed = plan.artifact.size.saturating_mul(3);
+                let needed_gb = needed.div_ceil(1024 * 1024 * 1024);
+                if storage.available_space_gb < needed_gb {
+                    return Err(CudaMgrError::Cli(format!(
+                        "Not enough free space at {}: need about {}, have {}. Free space and retry.",
+                        plan.cuda_dir.display(),
+                        crate::install::downloader::format_bytes(needed),
+                        storage.format_space_info()
+                    )));
+                }
+            }
+            Err(e) => tracing::warn!("Could not check free space: {}", e),
+        }
+
+        if !args.yes && std::io::stdin().is_terminal() {
+            let proceed = Interactive::confirm(&format!(
+                "Download and install cuDNN {} ({}) into CUDA {}?",
+                plan.cudnn_version, plan.variant, plan.cuda_version
+            ))
+            .unwrap_or(false);
+            if !proceed {
+                OutputFormatter::info("Install cancelled; nothing was downloaded.");
+                return Ok(());
+            }
+        }
+
+        let downloader = PackageDownloader::new();
+        let metadata = cudnn::install(&plan, &downloader, &config.cache_dir).await?;
+
+        OutputFormatter::success(&format!(
+            "cuDNN {} ({}) installed into CUDA {}",
+            metadata.cudnn_version, metadata.variant, metadata.cuda_version
+        ));
+        println!("  {}", plan.cuda_dir.display());
+        println!();
+        println!(
+            "  cuDNN lives in the toolkit's own include/ and lib/, so the activation you already use finds it:"
+        );
+        println!(
+            "    eval \"$({} env {})\"",
+            env!("CARGO_PKG_NAME"),
+            plan.cuda_version
+        );
+        Ok(())
+    }
+
+    async fn list() -> CudaMgrResult<()> {
+        let registry = VersionRegistry::load_or_create().await?;
+
+        OutputFormatter::section("Installed cuDNN");
+
+        if registry.versions.is_empty() {
+            println!("  No CUDA versions are installed.");
+            println!();
+            println!("  Install CUDA first, then cuDNN into it:");
+            println!("    cudamgr install 12.6");
+            println!("    cudamgr cudnn install 9.5 --cuda 12.6");
+            return Ok(());
+        }
+
+        // The record next to each toolkit is the only source of truth here:
+        // identifying a cuDNN version from file names would be a guess.
+        let mut versions: Vec<&VersionInfo> = registry.versions.iter().collect();
+        versions.sort_by_key(|info| version_key(&info.version));
+
+        println!(
+            "  {:<10} {:<8} {:<12} {:<12} Location",
+            "cuDNN", "Variant", "Released", "CUDA"
+        );
+        println!("  {}", "─".repeat(64));
+
+        let mut installed = 0usize;
+        for info in versions {
+            let active = if info.is_active { " (active)" } else { "" };
+            match cudnn::read_metadata(&info.install_path)? {
+                Some(metadata) => {
+                    installed += 1;
+                    println!(
+                        "  {:<10} {:<8} {:<12} {:<12} {}{}",
+                        metadata.cudnn_version,
+                        metadata.variant,
+                        if metadata.release_date.is_empty() {
+                            "unknown"
+                        } else {
+                            metadata.release_date.as_str()
+                        },
+                        info.version,
+                        info.install_path.join("lib").display(),
+                        active
+                    );
+                }
+                None => println!(
+                    "  {:<10} {:<8} {:<12} {:<12} {} (no cuDNN)",
+                    "-",
+                    "-",
+                    "-",
+                    info.version,
+                    info.install_path.display()
+                ),
+            }
+        }
+
+        println!();
+        if installed == 0 {
+            println!("  No cuDNN is installed. Add it to a toolkit with:");
+            match registry.active_version.as_deref() {
+                Some(active) => println!("    cudamgr cudnn install 9.5 --cuda {}", active),
+                None => println!("    cudamgr cudnn install 9.5 --cuda <version>"),
+            }
+        }
+        Ok(())
+    }
+}
+
+#[async_trait]
+impl CommandHandler for CudnnHandler {
+    async fn execute(&self) -> CudaMgrResult<()> {
+        match &self.args.command {
+            CudnnCommand::Install(args) => self.install(args).await,
+            CudnnCommand::List => Self::list().await,
+        }
+    }
+
+    fn validate(&self) -> CudaMgrResult<()> {
+        self.args.validate()
     }
 }
 

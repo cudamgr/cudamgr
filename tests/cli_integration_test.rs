@@ -34,6 +34,7 @@ fn test_cli_help() {
     for subcommand in [
         "doctor",
         "install",
+        "cudnn",
         "use",
         "list",
         "uninstall",
@@ -93,6 +94,7 @@ fn test_every_subcommand_help_builds() {
     for subcommand in [
         "doctor",
         "install",
+        "cudnn",
         "use",
         "list",
         "download",

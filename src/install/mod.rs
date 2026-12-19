@@ -1,3 +1,4 @@
+pub mod cudnn;
 pub mod downloader;
 pub mod redist;
 
@@ -280,10 +281,6 @@ fn nvcc_binary_path(install_path: &Path) -> PathBuf {
 /// Extract an archive (.zip or .tar.xz) to a temp dir, then merge contents into target.
 /// NVIDIA redist archives have one top-level dir (e.g. *-archive) with bin/, lib/, include/.
 fn extract_and_merge(archive_path: &Path, target: &Path) -> CudaMgrResult<()> {
-    let ext = archive_path
-        .extension()
-        .and_then(|e| e.to_str())
-        .unwrap_or("");
     let parent = archive_path.parent().unwrap_or(Path::new("."));
     let stem = archive_path
         .file_stem()
@@ -292,17 +289,7 @@ fn extract_and_merge(archive_path: &Path, target: &Path) -> CudaMgrResult<()> {
     // For .tar.xz the stem is e.g. "cuda_nvcc-...-archive" (one less extension)
     let extract_dir = parent.join(format!("{}_extract", stem));
 
-    if archive_path.to_string_lossy().ends_with(".zip") {
-        extract_zip(archive_path, &extract_dir)?;
-    } else if ext == "xz" || archive_path.to_string_lossy().ends_with(".tar.xz") {
-        extract_tar_xz(archive_path, &extract_dir)?;
-    } else {
-        return Err(InstallError::Installation(format!(
-            "Unsupported archive format: {}",
-            archive_path.display()
-        ))
-        .into());
-    }
+    extract_archive(archive_path, &extract_dir)?;
 
     // Merge: find the single top-level dir (e.g. *-archive) and copy its contents into target.
     // NVIDIA zips can be either: (1) one wrapper dir *-archive with bin/lib/include inside,
@@ -349,7 +336,32 @@ fn extract_and_merge(archive_path: &Path, target: &Path) -> CudaMgrResult<()> {
     Ok(())
 }
 
-fn extract_zip(zip_path: &Path, dest: &Path) -> CudaMgrResult<()> {
+/// Unpack `archive_path` into `dest`, choosing the decoder by extension.
+///
+/// Both the CUDA and the cuDNN install paths go through here so they share one
+/// set of guards — [`safe_relative_path`], symlink skipping and
+/// [`MAX_EXTRACTED_BYTES`] — instead of each reimplementing them.
+pub(crate) fn extract_archive(archive_path: &Path, dest: &Path) -> CudaMgrResult<()> {
+    let ext = archive_path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("");
+
+    if archive_path.to_string_lossy().ends_with(".zip") {
+        extract_zip(archive_path, dest)
+    } else if ext == "xz" || archive_path.to_string_lossy().ends_with(".tar.xz") {
+        extract_tar_xz(archive_path, dest)
+    } else {
+        Err(InstallError::Installation(format!(
+            "Unsupported archive format: {}",
+            archive_path.display()
+        ))
+        .into())
+    }
+}
+
+/// Unpack a `.zip` into `dest`, refusing traversal paths and skipping symlinks.
+pub(crate) fn extract_zip(zip_path: &Path, dest: &Path) -> CudaMgrResult<()> {
     std::fs::create_dir_all(dest).map_err(|e| {
         CudaMgrError::Install(InstallError::Installation(format!("Create dir: {}", e)))
     })?;
@@ -463,7 +475,8 @@ fn safe_relative_path(dest: &Path, entry_name: &str) -> Option<PathBuf> {
     }
 }
 
-fn extract_tar_xz(archive_path: &Path, dest: &Path) -> CudaMgrResult<()> {
+/// Unpack a `.tar.xz` into `dest` within [`MAX_EXTRACTED_BYTES`].
+pub(crate) fn extract_tar_xz(archive_path: &Path, dest: &Path) -> CudaMgrResult<()> {
     std::fs::create_dir_all(dest).map_err(|e| {
         CudaMgrError::Install(InstallError::Installation(format!("Create dir: {}", e)))
     })?;

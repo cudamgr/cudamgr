@@ -92,6 +92,20 @@ outside this tool's own state.
 **Why:** `winreg`'s `ToRegValue for String` always stamps `REG_SZ`, so the naive
 `set_value` call corrupts the value.
 
+## A download timeout is per read, never a deadline for the whole transfer
+
+`build_client` uses `.connect_timeout()` plus `.read_timeout()`, never
+`.timeout()`. reqwest's `.timeout()` is a deadline for the entire request, so it
+capped every artifact at 60 seconds regardless of connection speed: `nvcc` at
+47 MB survived, a 700 MB cuDNN archive died at roughly 60% with the useless
+message `error decoding response body`, and a 3.3 GB `--full` install could never
+finish on any connection.
+
+**Why it is written down:** the code comment said "read timeout for an idle
+connection" while the call was doing something else, so reading the code confirmed
+a belief instead of testing it. The only thing that found this was running a real
+700 MB install on a 2 MB/s link.
+
 ## The registry is written atomically
 
 `Registry::save` writes a sibling temporary file and renames it over the target

@@ -1,8 +1,8 @@
-# cuDNN support: verified groundwork
+# cuDNN support
 
-Status: **not implemented**. This file records what was checked against NVIDIA's
-servers on 2026-12-19, so the implementation starts from facts instead of a guess
-about where cuDNN lives.
+Status: **implemented** in `src/install/cudnn.rs` — see [What was built](#what-was-built).
+This file records what was checked against NVIDIA's servers on 2026-12-19, so the
+implementation started from facts instead of a guess about where cuDNN lives.
 
 ## What was verified
 
@@ -58,7 +58,44 @@ Three properties matter:
 Sizes: ~700 MB per variant, so this belongs behind an explicit command, never in
 the default install.
 
-## Design sketch (not built)
+## What was built
+
+`cudamgr cudnn install <version> [--cuda <version>]`, backed by
+`src/install/cudnn.rs` and wired up in `src/cli/commands.rs`:
+
+- the manifest is `redistrib_<x.y.z>.json`; `9.5` tries `9.5.9 … 9.5.0` newest
+  first, and a four-part `9.5.0.50` names `9.5.0` and must match the
+  `cudnn.version` inside it;
+- all four platform objects are parsed; the target platform comes from the build
+  target (`linux-x86_64`, `windows-x86_64`, `linux-aarch64`, with `linux-sbsa` as
+  the aarch64 fallback, since a build cannot tell those two apart);
+- the variant comes from the target CUDA major (`cuda12` for `12.x`); a missing
+  variant fails with a message that names the majors the release publishes;
+- `size` is parsed as a `u64` from the published string, and an unparsable size is
+  a hard error rather than a zero; an entry without a usable `sha256` is refused;
+- the archive is downloaded and verified through `PackageDownloader` (the one
+  streamed-digest comparison), extracted by `extract_archive` (the CUDA path's
+  `safe_relative_path`, symlink and byte-budget guards), and only then merged —
+  a journaled merge that puts back every file it replaced, so a failed download,
+  a checksum mismatch or a failed merge all leave the toolkit as it was;
+- **layout:** `include/cudnn*.h` and `lib/libcudnn*` are merged into the CUDA
+  version directory itself rather than the `cudnn/<version>/` subdirectory
+  sketched below. `library_dirs()` only looks at `lib64`/`lib`/`lib32`, so a
+  subdirectory would need the second activation mechanism this feature exists to
+  avoid. `cudnn list` reports what is installed from
+  `<cuda-dir>/.cudamgr-cudnn.json`, never by guessing from file names.
+
+Re-checked against NVIDIA's servers on 2026-12-19 while implementing:
+`redistrib_9.5.0.json` and `redistrib_9.5.1.json` both exist (9.5.1.17, released
+2024-10-25, 710.2 MB for `cuda12`); `linux-aarch64` publishes `cuda12` only, so
+`cuda_variant` and the per-platform keys really do differ. The first 4 MB of the
+9.5.0.50 `cuda12` archive decode to a single wrapper directory,
+`cudnn-linux-x86_64-9.5.0.50_cuda12-archive/`, containing `lib/`. **A full archive
+download was not run** while implementing — that is still unverified.
+
+## Design sketch (superseded)
+
+The subdirectory layout below was not used; see [What was built](#what-was-built).
 
 - `cudamgr cudnn install 9.5 --cuda 12.6` resolves the cuDNN manifest, picks the
   variant matching the CUDA major version, verifies SHA256 through the existing
