@@ -59,6 +59,25 @@ jobs:
       - name: Test
         run: cargo test --locked --verbose
 
+      # Nothing in this workflow used to look at install.sh, which is how the
+      # installer served a gnu build that needs glibc 2.39 to every Linux user.
+      # This installs the published release the way a user would, then asserts
+      # the result is statically linked.
+      - name: Installer smoke test
+        if: runner.os == 'Linux' && github.event_name != 'pull_request'
+        run: |
+          set -euo pipefail
+          sh -n install.sh
+          export HOME="$RUNNER_TEMP/installer-home"
+          mkdir -p "$HOME"
+          sh install.sh
+          "$HOME/.local/bin/cudamgr" --version
+          if readelf -d "$HOME/.local/bin/cudamgr" | grep -q NEEDED; then
+            echo "::error::the Linux installer produced a dynamically linked binary; users on glibc < 2.39 cannot start it"
+            readelf -d "$HOME/.local/bin/cudamgr" | grep NEEDED
+            exit 1
+          fi
+
   minimum-rust-version:
     name: Minimum supported Rust
     runs-on: ubuntu-latest
