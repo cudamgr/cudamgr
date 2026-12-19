@@ -162,3 +162,25 @@ CUDNN = """<span class="g">$</span> <span class="w">cudamgr cudnn install 9.5 --
 <span class="ok">cudnn runtime version: 90501</span>"""
 
 card("05-cudnn", "what pytorch needs", "mohak@arch &mdash; cudamgr", CUDNN)
+
+JSON = """<span class="g">$</span> <span class="w">cudamgr doctor --json | jq -r '.data.compatibility_status'</span>
+<span class="w">CompatibleWithWarnings</span>
+
+<span class="g">$</span> <span class="w">cudamgr doctor --json | jq -e '.ok'</span>
+<span class="ok">true</span>   <span class="d"># gate CI before spending 700 MB</span>
+
+<span class="g">$</span> <span class="w">cudamgr list --json | jq -r '.installed[].version'</span>
+<span class="y">12.6.3</span>
+<span class="y">11.8.0</span>
+
+<span class="g">$</span> <span class="w">cudamgr current --json</span>
+<span class="d">{</span>
+  <span class="b">"schema_version"</span><span class="d">: 1,</span> <span class="b">"tool"</span><span class="d">: "cudamgr",</span>
+  <span class="b">"command"</span><span class="d">: "current",</span> <span class="b">"ok"</span><span class="d">: </span><span class="ok">true</span><span class="d">,</span>
+  <span class="b">"data"</span><span class="d">: { </span><span class="b">"active"</span><span class="d">: "12.6.3", </span><span class="b">"nvcc_present"</span><span class="d">: </span><span class="ok">true</span><span class="d">,</span>
+            <span class="b">"on_path"</span><span class="d">: </span><span class="ok">true</span><span class="d"> }</span>
+<span class="d">}</span>
+
+<span class="d">One document on stdout. Traces go to stderr, so a pipe needs no filtering.</span>"""
+
+card("06-json", "for ci, not eyeballs", "mohak@arch &mdash; cudamgr", JSON)

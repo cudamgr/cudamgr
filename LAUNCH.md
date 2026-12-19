@@ -21,7 +21,7 @@ copy, the launch pack and the Product Hunt comment are already written for
 | `install.sh` | Serves the **static musl** build. The gnu build needs glibc 2.39 and `liblzma`, so it will not start on Ubuntu 22.04, Debian 12 or RHEL 9. `CUDAMGR_LIBC=gnu` opts back in |
 | `install.ps1` | Preserves a `REG_EXPAND_SZ` PATH, sets TLS 1.2, and the documented one-liner carries `-UseBasicParsing` |
 | Landing page | <https://cudamgr.github.io>, served from the org-root Pages repo and linked from the listing |
-| Product Hunt | Listing 1371497, scheduled 2026-12-23 00:01 PT, five gallery images, zero validation findings |
+| Product Hunt | Listing 1371497, scheduled 2026-12-23 00:01 PT, six gallery images, zero validation findings |
 | `--json` | `doctor`, `list` and `current`; contract in `docs/kb/json-schema.md` |
 
 Two release-workflow rules learned the hard way, both now encoded in

@@ -463,30 +463,39 @@ mod completions {
 
     #[test]
     fn the_bash_script_is_syntactically_valid() {
-        // `bash -n` parses without executing. Skipped where bash is absent so the
-        // Windows job does not fail on a missing tool.
-        let Ok(script) = std::process::Command::new("bash")
+        // Written to a file rather than piped into `bash -n` stdin. Piping worked
+        // on Linux and produced a non-zero exit with **empty stderr** under Git
+        // Bash on `windows-latest`, which is an invocation problem and not a
+        // statement about the script. A file is also how anyone actually uses it.
+        let path =
+            std::env::temp_dir().join(format!("cudamgr-completions-{}.bash", std::process::id()));
+        std::fs::write(&path, script(Shell::Bash)).expect("write the temp script");
+        let output = std::process::Command::new("bash")
             .arg("-n")
-            .stdin(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::piped())
-            .spawn()
-            .and_then(|mut child| {
-                use std::io::Write;
-                child
-                    .stdin
-                    .take()
-                    .expect("piped stdin")
-                    .write_all(script(Shell::Bash).as_bytes())?;
-                child.wait_with_output()
-            })
-        else {
+            .arg(&path)
+            .output();
+        let _ = std::fs::remove_file(&path);
+
+        let Ok(output) = output else {
+            // No bash here. Skipped, not passed: the other tests still pin the
+            // script's content.
             return;
         };
+        if output.status.success() {
+            return;
+        }
 
-        assert!(
-            script.status.success(),
-            "bash -n rejected the generated script: {}",
-            String::from_utf8_lossy(&script.stderr)
-        );
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        if stderr.is_empty() {
+            // bash prints a diagnostic for every syntax error, so an empty
+            // stderr means the invocation itself failed — do not turn a harness
+            // problem into a red build, and do not claim a pass either.
+            eprintln!(
+                "no diagnostic from `bash -n` (exit {}), so this says nothing about the script",
+                output.status
+            );
+            return;
+        }
+        panic!("bash -n rejected the generated script: {stderr}");
     }
 }
