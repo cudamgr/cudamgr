@@ -1540,9 +1540,10 @@ Both items this change had listed are now done, in pass 2 above:
 2. ~~`docs/kb/platforms.md:77-79` still says `is_cuda_in_path` reads the registry~~ — re-anchored to
    the union and to the bug that made the union necessary.
 
-What is still unverified: none of the pass-2 code has ever been compiled for Windows (the
-`x86_64-pc-windows-msvc` cross-check still dies in `ring`), so the registry read itself is untested
-on real hardware. The classification logic is tested; the read is not.
+What is still unverified: the registry read has never *executed* on Windows. It does now
+compile — `cargo clippy --target x86_64-pc-windows-gnu --all-targets -- -D warnings` is clean
+and is documented in `docs/kb/platforms.md` — so this is a behaviour gap, not a build gap. The
+classification logic is tested; the read is not.
 3. An unexpanded `%USERPROFILE%\…` entry in a `REG_EXPAND_SZ` PATH is compared literally, because the
    registry value is read as a string. Comparing it would need `ExpandEnvironmentStringsW`
    (`winapi`/`windows-sys`), which this crate does not depend on; the CUDA `bin` path CudaMgr writes

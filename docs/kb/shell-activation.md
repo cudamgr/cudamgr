@@ -133,3 +133,32 @@ is idempotent; `:722` no POSIX redirection in the PowerShell hook.
 
 Every PowerShell test is a Rust model of the semantics; nothing in the suite runs PowerShell.
 See [testing.md](testing.md).
+
+## Completions (and why they are not `eval`)
+
+`cudamgr completions <shell>` prints a script; it does not install one and it does
+not print shell code meant for `eval`. That is a deliberate split from `env` and
+`init`, which exist to change the current shell: a completion script has to land
+where the shell *reads* it at startup, and every shell disagrees about where that
+is. Printing the text and letting the user redirect keeps the README honest about
+each path instead of guessing.
+
+Two implementation notes that are easy to get wrong:
+
+- **`clap_complete::generate` cannot fail.** It writes through a closure that
+  discards the `io::Result`, so handing it a real pipe turns EPIPE into a panic —
+  and the shell panics it produced (`cudamgr completions bash | head`) looked like
+  a crash in our code. `CompletionsHandler::execute` renders into a `Vec<u8>` first
+  and treats `BrokenPipe` from the real write as success.
+- **`completions` ignores `--json`.** It is the only command that does. A script
+  is the output; wrapping it in an envelope would help nobody, and
+  `--json` is documented as applying to commands that have a structured form
+  (`docs/kb/json-schema.md`).
+
+Version arguments (`install 12.6`, `use 11.8`) are intentionally *not* completed.
+The candidate list would either be hardcoded and stale, or require a network call
+from inside Tab completion — which blocks the user's shell.
+
+Adding a subcommand means `Command::name()` and the `ARGV` table in
+`src/cli/tests.rs` both need a line. The second one fails the build if you forget,
+because it counts the subcommands clap knows about.

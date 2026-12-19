@@ -677,6 +677,12 @@ where
 /// so `remove_file` fails until it is dropped. POSIX has no equivalent: a `0444`
 /// file unlinks as long as the directory is writable.
 #[cfg(windows)]
+// `clippy::permissions_set_readonly_false` exists because on Unix
+// `set_readonly(false)` does not restore the old mode — it grants write to
+// everyone, which is a privilege bug. This function is `#[cfg(windows)]`, where
+// the bit means exactly one thing: `FILE_ATTRIBUTE_READONLY`. Clearing it is the
+// whole point, and there is no `std` alternative short of `SetFileAttributesW`.
+#[allow(clippy::permissions_set_readonly_false)]
 fn make_deletable(path: &Path, meta: &std::fs::Metadata) {
     if !meta.permissions().readonly() {
         return;

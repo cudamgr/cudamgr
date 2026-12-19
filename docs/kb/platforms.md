@@ -76,12 +76,49 @@ write cannot reach the already-running shell, so `use` said "added to your PATH"
 process environment is the mirror image of the same bug on a fresh terminal. The union
 is the only answer that is true for both questions.
 
+## Compiling Windows code without a Windows machine
+
+`#[cfg(windows)]` blocks are invisible to a Linux `cargo check`, which is how a
+clippy error in `make_deletable` reached `main` and failed the `windows-latest`
+job. Do not push Windows-only code on the strength of reading it. There is a local
+gate:
+
+```bash
+# once
+sudo pacman -S mingw-w64-gcc          # ~305 MB, provides x86_64-w64-mingw32-gcc
+rustup target add x86_64-pc-windows-gnu
+
+# every time you touch #[cfg(windows)]
+cargo check  --target x86_64-pc-windows-gnu
+cargo clippy --target x86_64-pc-windows-gnu --all-targets -- -D warnings
+```
+
+This compiles every `#[cfg(windows)]` path — the registry reads, the
+`FILE_ATTRIBUTE_READONLY` handling, the `winreg` calls, the `wmic`/CIM parsers. It
+does **not** run them: a passing cross-check means the code built, never that it
+behaved. Proved useful immediately — it reproduces the exact
+`permissions_set_readonly_false` error that failed CI, in about 30 seconds.
+
+Two limits worth knowing:
+
+- CI builds `x86_64-pc-windows-msvc`, this builds `…-gnu`. Anything behind
+  `#[cfg(target_env = "msvc")]` is still only checked by CI. Nothing in this crate
+  is gated that way today.
+- It is a *compiler*, not a machine. The registry contents, Defender's lock on a
+  freshly written file, and whether 20–160 ms is long enough to beat it are all
+  still unmeasured. Those need the VM in `LAUNCH.md`.
+
 ## Verified, unverified, and how to tell
 
 **Backed by a real run:** Linux x86_64 only. The release audit installed v0.1.1 into an
 isolated `HOME`, ran `doctor`, `install 11.8 --minimal` to 6/6, `use`, `current`, `list`,
 `env` and `init`, and checked `nvcc --version` after `eval`
 (`docs/audits/release-v0.1.1.md` §3a-3g).
+
+**Compiled but not executed:** every `#[cfg(windows)]` path, via
+`cargo clippy --target x86_64-pc-windows-gnu` (see the cross-check section above) and the
+`windows-latest` CI job. Compiling proves the code is well-formed; it proves nothing about
+behaviour.
 
 **Not backed by any run:** every Windows behaviour in the table above, `install.ps1` end
 to end, the registry writes, and PowerShell rendering. `LAUNCH.md:44-56` says this

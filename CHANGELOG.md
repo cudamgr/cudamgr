@@ -20,6 +20,25 @@ All notable changes to this project are documented here. The format follows
   [docs/kb/json-schema.md](docs/kb/json-schema.md). The payload is the same
   `SystemReport` the text view prints, so the two cannot drift apart.
 
+- `cudamgr completions <shell>` for bash, zsh, fish, PowerShell and elvish.
+  Completes subcommands, flags and fixed-value arguments. A closed pipe exits 0
+  quietly instead of panicking, so `cudamgr completions bash | head` behaves.
+
+### Fixed
+
+- Windows: five defects from the audit, each with a test proven to fail before the
+  fix. An install no longer aborts on a read-only file and then deletes the
+  partial prefix — `clear_existing` retries with backoff and clears the attribute
+  (W-10). CUDA discovery reads `CUDA_PATH_V<x>_<y>` and the
+  `GPU Computing Toolkit\CUDA` registry key, so a toolkit installed outside
+  `%ProgramFiles%` is found (W-20). The `NVTweak` fallback no longer reports the
+  four-part kernel version where a CUDA ceiling is expected, so `doctor` answers
+  "no driver" instead of inventing one (W-21). A card above 4 GiB no longer
+  reports ~4095 MB, because `AdapterRAM` is a `uint32` and its two wrapping
+  values are now read as unknown (W-22). `cudamgr use` and `cudamgr doctor` no
+  longer contradict each other about PATH: both read the registry and the running
+  shell through one function, which also stops one non-UTF-8 entry from making the
+  whole PATH look empty (W-24).
 
 ## [0.3.0] - 2026-12-19
 

@@ -90,6 +90,7 @@ eval "$(cudamgr init)"        # add the printed lines to your shell profile
 | `cudamgr cudnn install <version>` | Install cuDNN into a toolkit, verified, no root |
 | `cudamgr cudnn list` | Which cuDNN each toolkit has |
 | `cudamgr --json <command>` | One JSON document on stdout, for CI and editors |
+| `cudamgr completions <shell>` | Print a completion script for bash, zsh, fish, PowerShell or elvish |
 | `cudamgr download <version>...` | Fetch redistributables without installing |
 | `cudamgr uninstall <version>` | Remove a version |
 
@@ -148,6 +149,26 @@ the exit code stays `1`. `list --json` separates `installed[]` (what cudamgr
 manages) from `detected[]` (anything else on the box), so a tool can tell the
 difference. The full contract is in
 [docs/kb/json-schema.md](docs/kb/json-schema.md).
+
+### Shell completions
+
+`cudamgr completions <shell>` prints a script on stdout. There is no installer
+side effect and no shell-specific magic — redirect it wherever your shell expects:
+
+```bash
+# bash, per-user
+cudamgr completions bash > ~/.local/share/bash-completion/completions/cudamgr
+# zsh (anywhere on $fpath)
+cudamgr completions zsh > "${fpath[1]}/_cudamgr"
+# fish
+cudamgr completions fish > ~/.config/fish/completions/cudamgr.fish
+# PowerShell, appended to your profile
+cudamgr completions powershell >> $PROFILE
+```
+
+Completes subcommands, flags and the fixed-value arguments (`--shell`,
+`completions <shell>`). Version arguments are free-form, so they are not
+completed — a list would be stale the day NVIDIA ships a release.
 
 ## How switching works
 

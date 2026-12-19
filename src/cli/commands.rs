@@ -15,7 +15,7 @@ use crate::system::cuda::CudaInstallation;
 use crate::version::registry::{version_key, VersionRegistry};
 use crate::version::VersionInfo;
 use chrono::Utc;
-use std::io::IsTerminal;
+use std::io::{IsTerminal, Write};
 
 #[derive(Subcommand)]
 pub enum Command {
@@ -41,6 +41,8 @@ pub enum Command {
     Pin(PinArgs),
     /// Print the shell hook that applies .cuda-version automatically
     Init(InitArgs),
+    /// Print a shell completion script
+    Completions(CompletionsArgs),
     /// View logs and debugging information
     #[command(hide = true)]
     Logs(LogsArgs),
@@ -380,6 +382,20 @@ impl PinArgs {
 }
 
 #[derive(clap::Args)]
+pub struct CompletionsArgs {
+    /// Shell to generate a completion script for
+    #[arg(value_enum)]
+    pub shell: clap_complete::Shell,
+}
+
+impl CompletionsArgs {
+    pub fn validate(&self) -> CudaMgrResult<()> {
+        // clap already rejected anything that is not a known shell.
+        Ok(())
+    }
+}
+
+#[derive(clap::Args)]
 pub struct InitArgs {
     /// Shell to generate a hook for [default: detected]
     shell: Option<String>,
@@ -424,6 +440,7 @@ impl CommandRouter {
             Command::Current => CurrentHandler.execute().await,
             Command::Pin(args) => PinHandler::new(args).execute().await,
             Command::Init(args) => InitHandler::new(args).execute().await,
+            Command::Completions(args) => CompletionsHandler::new(args).execute().await,
             Command::Logs(args) => LogsHandler::new(args).execute().await,
         }
     }
@@ -450,6 +467,7 @@ impl Command {
             Command::Current => "current",
             Command::Pin(_) => "pin",
             Command::Init(_) => "init",
+            Command::Completions(_) => "completions",
             Command::Logs(_) => "logs",
         }
     }
@@ -467,6 +485,7 @@ impl Command {
             Command::Current => Ok(()),
             Command::Pin(args) => args.validate(),
             Command::Init(args) => args.validate(),
+            Command::Completions(args) => args.validate(),
             Command::Logs(args) => args.validate(),
         }
     }
@@ -1444,6 +1463,53 @@ impl CommandHandler for PinHandler {
                         .to_string(),
                 )),
             }
+        }
+    }
+}
+
+pub struct CompletionsHandler {
+    args: CompletionsArgs,
+}
+
+impl CompletionsHandler {
+    pub fn new(args: CompletionsArgs) -> Self {
+        Self { args }
+    }
+
+    /// Render a completion script for `shell` into `out`.
+    ///
+    /// Split from `execute` so a test can assert on the text instead of capturing
+    /// the process's stdout, which cannot be done safely while other tests run.
+    pub fn render(shell: clap_complete::Shell, out: &mut impl std::io::Write) {
+        use clap::CommandFactory;
+        let mut command = crate::cli::Cli::command();
+        let name = command.get_name().to_string();
+        clap_complete::generate(shell, &mut command, name, out);
+    }
+}
+
+#[async_trait]
+impl CommandHandler for CompletionsHandler {
+    /// Note this one deliberately ignores `--json`.
+    ///
+    /// Every other command has a structured form worth serialising; a completion
+    /// script *is* the output, and wrapping it in a JSON string would help nobody —
+    /// `cudamgr completions bash > f` is the only way anyone uses it.
+    async fn execute(&self) -> CudaMgrResult<()> {
+        // Render into memory first. `clap_complete::generate` writes through a
+        // closure it cannot fail, so handing it a real pipe turns EPIPE into a
+        // panic — `cudamgr completions bash | head` crashed with a broken-pipe
+        // backtrace before this buffer existed.
+        let mut script = Vec::new();
+        Self::render(self.args.shell, &mut script);
+
+        let mut stdout = std::io::stdout().lock();
+        match stdout.write_all(&script).and_then(|()| stdout.flush()) {
+            Ok(()) => Ok(()),
+            // The reader closed early. That is their choice, not our failure:
+            // exit 0 quietly, which is what every pipeline-friendly tool does.
+            Err(e) if e.kind() == std::io::ErrorKind::BrokenPipe => Ok(()),
+            Err(e) => Err(e.into()),
         }
     }
 }
