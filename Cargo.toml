@@ -2,7 +2,7 @@
 name = "cudamgr"
 version = "0.1.0"
 edition = "2021"
-rust-version = "1.85"
+rust-version = "1.89"
 license = "Apache-2.0"
 description = "Install and switch between CUDA toolkit versions without root or system-wide changes"
 repository = "https://github.com/cudamgr/cudamgr"
@@ -36,7 +36,7 @@ once_cell = "1.21.3"
 sha2 = "0.10"
 # CUDA redistributables are deflate zips and tar.xz; the other codecs would add
 # C dependencies (bzip2, zstd) for formats we never see.
-zip = { version = "2.4", default-features = false, features = ["deflate"] }
+zip = { version = "9.0.5", default-features = false, features = ["deflate"] }
 tar = "0.4"
 xz2 = "0.1"
 

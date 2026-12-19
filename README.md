@@ -136,7 +136,7 @@ Found a problem? See [SECURITY.md](SECURITY.md).
 | Linux aarch64 | 🚧 | Refused with a clear message: NVIDIA's redistributables are resolved for x86_64 |
 | macOS | ❌ | CUDA dropped macOS support after 10.2; NVIDIA publishes no modern toolkit |
 
-Requires Rust 1.85+ to build from source, or no toolchain at all when installing a release binary.
+Requires Rust 1.89+ to build from source, or no toolchain at all when installing a release binary.
 
 ## Where things live
 
