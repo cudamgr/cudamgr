@@ -45,38 +45,67 @@ jobs:
           test -f "$CUDA_HOME/include/cuda_runtime.h"
           test -d "$CUDA_HOME/lib64"
 
-      - name: nvcc compiles device code through the action
-        run: |
-          set -euo pipefail
-          cat > /tmp/kernel.cu <<'SRC'
-          __global__ void add(int* a, int* b, int* c) { c[0] = a[0] + b[0]; }
-          SRC
-          # `-ptx` stops after the device front end, which is deliberate. Host
-          # compilation is the caller's environment problem, and on this image it
-          # is a hard wall: ubuntu-latest ships a glibc whose headers CUDA 12.6
-          # cannot parse (`bits/mathcalls.h: exception specification is
-          # incompatible`), and a GCC it refuses outright. Neither is something a
-          # no-root toolkit installer can fix, and pretending otherwise would make
-          # this check about Ubuntu rather than about CudaMgr.
-          #
-          # What it does prove is that the compiler the action put on PATH runs,
-          # finds its own device headers, and produces code.
-          nvcc -ptx /tmp/kernel.cu -o /tmp/kernel.ptx
-          test -s /tmp/kernel.ptx
-          grep -q '.visible .entry add' /tmp/kernel.ptx
-
       - name: doctor already told us about the compiler before we downloaded
         run: |
           set -euo pipefail
           # The point of `doctor` is to answer this *before* a 700 MB download.
-          # On this image the answer is "your gcc is too new for CUDA 12.6", and
-          # that is recorded in the JSON rather than discovered at compile time.
+          # On this image the answer is "your default gcc is too new for CUDA
+          # 12.6", and that is recorded in the JSON rather than discovered at
+          # compile time. This is the prediction the next step then relies on.
           cudamgr doctor --json 2>/dev/null | jq -c '{
             compiler: .data.system_info.compiler.name,
             version: .data.system_info.compiler.version,
             compatible: .data.system_info.compiler.is_compatible
           }'
           cudamgr doctor --json 2>/dev/null | jq -e '.data.system_info.compiler.version != null'
+
+      - name: A supported host compiler, the way a user on a new distro gets one
+        run: |
+          set -euo pipefail
+          # ubuntu-latest's default gcc is newer than CUDA 12.6 accepts: nvcc
+          # refuses it outright in crt/host_config.h. That is a property of the
+          # image, not of CudaMgr, and the user-facing fix is the same one a real
+          # user applies - point nvcc at a compiler it supports.
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq g++-13
+          g++-13 -dumpversion
+
+      - name: nvcc builds a complete program through the action
+        run: |
+          set -euo pipefail
+          cat > /tmp/kernel.cu <<'SRC'
+          #include <cstdio>
+          #include <cuda_runtime.h>
+
+          __global__ void add(int* a, int* b, int* c) { c[0] = a[0] + b[0]; }
+
+          int main() {
+              int n = 0;
+              cudaError_t e = cudaGetDeviceCount(&n);
+              std::printf("cudaGetDeviceCount -> %s (%d devices)\n",
+                          cudaGetErrorString(e), n);
+              (void)&add;
+              return 0;
+          }
+          SRC
+
+          # Compile *and* link, not just `-ptx`: this is the full path a user's
+          # build takes, so it proves the compiler, the headers, the libraries
+          # and the runtime all arrived. -ccbin is the only concession to the
+          # image (see the step above); everything else is stock nvcc.
+          nvcc -ccbin g++-13 /tmp/kernel.cu -o /tmp/kernel
+
+          test -x /tmp/kernel
+
+          # There is no GPU on a hosted runner, so the program cannot touch a
+          # device - and it must not need to. What it proves is that the binary
+          # links, the CUDA runtime loads, and the API reports the missing driver
+          # instead of the process dying. A user with a GPU gets a device count.
+          out=$(/tmp/kernel)
+          echo "$out"
+          echo "$out" | grep -F 'cudaGetDeviceCount ->'
+
+          test -s /tmp/kernel
 
       - name: The JSON contract holds through the action
         run: |
