@@ -138,6 +138,10 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: artifacts/*
-          draft: true
+          # Published, not drafted: install.sh resolves /releases/latest, so a
+          # draft silently leaves everyone on the previous build - which is how
+          # v0.1.1 sat unpublished with its install fix. The verify job above
+          # is the gate; a human draft step after it is one place to forget.
+          draft: false
           generate_release_notes: true
           fail_on_unmatched_files: true

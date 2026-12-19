@@ -1,0 +1,696 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CudaMgr — nvm for CUDA: switch toolkit versions in one command</title>
+<meta name="description" content="CudaMgr installs CUDA 11.8 and 12.6 side by side and switches between them per shell or per project. SHA256-verified, no root, Windows + Linux.">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0b1220">
+<meta name="author" content="CudaMgr contributors">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b1220'/%3E%3Cpath d='M14 22l11 10-11 10' fill='none' stroke='%2376b900' stroke-width='7' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M32 44h18' fill='none' stroke='%23e6edf3' stroke-width='7' stroke-linecap='round'/%3E%3C/svg%3E">
+
+<!-- Open Graph. Replace og:url and og:image with absolute URLs once the site has a domain;
+     social crawlers ignore relative paths. -->
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="CudaMgr">
+<meta property="og:title" content="CudaMgr — nvm for CUDA">
+<meta property="og:description" content="Install CUDA 11.8 and 12.6 side by side, switch per shell or per project. NVIDIA's redistributables, SHA256-verified, no root. Windows + Linux.">
+<meta property="og:url" content="https://github.com/cudamgr/cudamgr">
+<meta property="og:image" content="../assets/gallery/02-switch.png">
+<meta property="og:image:width" content="1270">
+<meta property="og:image:height" content="760">
+<meta property="og:image:alt" content="A terminal running cudamgr use 11.8, then nvcc reporting CUDA 11.8.">
+<meta property="og:locale" content="en_US">
+
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="CudaMgr — nvm for CUDA">
+<meta name="twitter:description" content="Install CUDA 11.8 and 12.6 side by side, switch per shell or per project. SHA256-verified, no root. Windows + Linux.">
+<meta name="twitter:image" content="../assets/gallery/02-switch.png">
+<meta name="twitter:image:alt" content="A terminal running cudamgr use 11.8, then nvcc reporting CUDA 11.8.">
+
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"SoftwareApplication","name":"CudaMgr","applicationCategory":"DeveloperApplication","operatingSystem":"Windows x86_64, Linux x86_64","description":"Install and switch CUDA toolkit versions without root or system-wide changes.","license":"https://www.apache.org/licenses/LICENSE-2.0","codeRepository":"https://github.com/cudamgr/cudamgr"}
+</script>
+
+<style>
+  :root{
+    --bg:#0b1220;
+    --panel:#0f1620;
+    --panel-2:#161b22;
+    --line:#21262d;
+    --line-soft:#1a2230;
+    --fg:#e6edf3;
+    --muted:#8b949e;
+    --green:#76b900;
+    --green-ink:#08120a;
+    --amber:#e3b341;
+    --mint:#7ee787;
+    --sans:ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+    --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,"Liberation Mono",monospace;
+    --radius:14px;
+    --wrap:1080px;
+  }
+
+  *,*::before,*::after{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{
+    margin:0;
+    border-top:3px solid var(--green);
+    background:var(--bg);
+    color:var(--fg);
+    font-family:var(--sans);
+    font-size:16px;
+    line-height:1.65;
+    -webkit-font-smoothing:antialiased;
+    text-rendering:optimizeLegibility;
+  }
+  img{display:block;max-width:100%;height:auto}
+  h1,h2,h3{line-height:1.16;letter-spacing:-.022em;margin:0;font-weight:650;text-wrap:balance}
+  p{margin:0}
+  a{color:var(--green);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px;text-decoration-color:rgba(118,185,0,.45)}
+  a:hover{text-decoration-color:currentColor}
+  code,kbd,samp{font-family:var(--mono);font-size:.9em}
+  p code,li code,td code{background:#182130;border:0;border-radius:5px;padding:.07em .34em;color:var(--fg);white-space:nowrap}
+  ::selection{background:rgba(118,185,0,.32);color:#fff}
+  :focus-visible{outline:2px solid var(--green);outline-offset:3px;border-radius:5px}
+
+  .wrap{width:100%;max-width:var(--wrap);margin-inline:auto;padding-inline:clamp(20px,5vw,40px)}
+  .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap;border:0}
+
+  .skip{
+    position:absolute;left:16px;top:-60px;z-index:100;
+    background:var(--green);color:var(--green-ink);font-weight:700;font-size:.9rem;
+    padding:10px 14px;border-radius:8px;text-decoration:none;
+  }
+  .skip:focus{top:12px}
+
+  /* header */
+  .site-header{
+    position:sticky;top:0;z-index:50;
+    background:rgba(11,18,32,.88);
+    -webkit-backdrop-filter:saturate(140%) blur(12px);
+    backdrop-filter:saturate(140%) blur(12px);
+    border-bottom:1px solid var(--line-soft);
+  }
+  .header-inner{display:flex;align-items:center;gap:18px;min-height:62px}
+  .brand{font-weight:800;font-size:1.0625rem;letter-spacing:-.02em;color:var(--fg);text-decoration:none;line-height:1}
+  .brand span{color:var(--green)}
+  .nav{display:flex;gap:2px;margin-left:auto}
+  .nav a{color:var(--muted);font-size:.875rem;padding:9px 11px;border-radius:8px;text-decoration:none}
+  .nav a:hover{color:var(--fg);background:#131c2a}
+  .gh{
+    display:inline-flex;align-items:center;gap:8px;
+    margin-left:6px;padding:8px 12px;min-height:36px;
+    border:1px solid #30363d;border-radius:9px;
+    color:var(--fg);font-size:.875rem;font-weight:500;text-decoration:none;
+    background:#111a27;
+  }
+  .gh:hover{border-color:var(--green);background:#141f2e}
+  .gh svg{width:16px;height:16px;fill:currentColor;flex:none}
+
+  /* hero */
+  .hero{position:relative;overflow:hidden;padding-block:clamp(52px,8vw,96px) clamp(44px,6vw,68px)}
+  .hero::before{
+    content:"";position:absolute;inset:-30% -10% auto;height:720px;pointer-events:none;
+    background:
+      radial-gradient(52% 58% at 38% 8%,rgba(118,185,0,.16),transparent 70%),
+      radial-gradient(40% 46% at 82% 0%,rgba(88,166,255,.09),transparent 72%);
+  }
+  .hero::after{
+    content:"";position:absolute;inset:0;pointer-events:none;opacity:.5;
+    background-image:
+      linear-gradient(var(--line-soft) 1px,transparent 1px),
+      linear-gradient(90deg,var(--line-soft) 1px,transparent 1px);
+    background-size:72px 72px;
+    -webkit-mask-image:radial-gradient(72% 56% at 50% 0%,#000 0%,transparent 100%);
+    mask-image:radial-gradient(72% 56% at 50% 0%,#000 0%,transparent 100%);
+  }
+  .hero > .wrap{position:relative;z-index:1}
+  .eyebrow{
+    display:flex;align-items:center;gap:10px;margin:0 0 22px;
+    color:var(--muted);font-family:var(--mono);font-size:11.5px;font-weight:500;
+    letter-spacing:.14em;text-transform:uppercase;
+  }
+  .eyebrow .dot{width:6px;height:6px;border-radius:50%;background:var(--green);box-shadow:0 0 0 4px rgba(118,185,0,.16);flex:none}
+  h1.wordmark{font-size:clamp(3.25rem,10vw,6rem);line-height:.92;letter-spacing:-.055em;font-weight:800;margin:0}
+  h1.wordmark span{color:var(--green)}
+  .tagline{margin:22px 0 0;max-width:32ch;font-size:clamp(1.25rem,2.9vw,1.8rem);line-height:1.3;font-weight:600;letter-spacing:-.02em}
+  .tagline em{font-style:normal;color:var(--green)}
+  .lede{margin:18px 0 0;max-width:64ch;color:var(--muted);font-size:clamp(.9875rem,1.6vw,1.0625rem)}
+
+  /* install block */
+  .install{
+    margin-top:clamp(28px,4vw,38px);max-width:820px;
+    background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);
+    overflow:hidden;
+    box-shadow:0 34px 90px -56px rgba(0,0,0,.95);
+  }
+  .cmdrow{padding:14px 16px}
+  .cmdrow + .cmdrow{border-top:1px solid var(--line)}
+  .cmdhead{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:7px}
+  .os{font-family:var(--mono);font-size:11px;font-weight:600;letter-spacing:.13em;text-transform:uppercase;color:var(--muted)}
+  .os .arch{color:var(--muted);letter-spacing:.06em;text-transform:none;font-weight:400;margin-left:6px}
+  .cmdline{display:flex;align-items:flex-start;gap:10px}
+  .prompt{color:var(--green);font-family:var(--mono);font-size:13px;line-height:1.7;flex:none;-webkit-user-select:none;user-select:none}
+  pre.cmd{
+    flex:1;min-width:0;margin:0;padding-bottom:2px;overflow-x:auto;
+    font-family:var(--mono);font-size:13px;line-height:1.7;color:var(--fg);
+    white-space:pre;scrollbar-width:thin;scrollbar-color:#30363d transparent;
+  }
+  pre.cmd code{font:inherit}
+  pre.cmd::-webkit-scrollbar{height:6px}
+  pre.cmd::-webkit-scrollbar-thumb{background:#30363d;border-radius:3px}
+  .copy{
+    flex:none;appearance:none;cursor:pointer;
+    font-family:var(--mono);font-size:11px;font-weight:600;letter-spacing:.07em;text-transform:uppercase;
+    color:var(--muted);background:var(--panel-2);border:1px solid #30363d;border-radius:7px;
+    padding:8px 11px;min-height:32px;
+    transition:color .15s ease,border-color .15s ease,background-color .15s ease;
+  }
+  .copy:hover{color:var(--fg);border-color:var(--green);background:#1b2432}
+  .copy.is-copied{color:var(--green);border-color:var(--green);background:rgba(118,185,0,.1)}
+  .install-note{
+    margin:0;padding:12px 16px 14px;border-top:1px solid var(--line);
+    background:#0c131d;color:var(--muted);font-size:.8125rem;line-height:1.6;
+  }
+  .install-note code{font-size:.875em}
+
+  .facts{display:flex;flex-wrap:wrap;gap:10px 22px;margin:24px 0 0;padding:0;list-style:none;font-size:.875rem;color:var(--muted)}
+  .facts li{display:flex;align-items:center;gap:9px}
+  .facts li::before{content:"";width:5px;height:5px;border-radius:50%;background:var(--green);opacity:.8;flex:none}
+
+  /* sections */
+  .section{padding-block:clamp(52px,7vw,88px);border-top:1px solid var(--line-soft)}
+  section[id]{scroll-margin-top:78px}
+  .section-head{max-width:66ch}
+  .section-head h2 code{font-size:.92em;background:none;border:0;padding:0;color:var(--fg);word-spacing:-.14em}
+  .kicker{
+    margin:0 0 12px;font-family:var(--mono);font-size:11px;font-weight:600;
+    letter-spacing:.16em;text-transform:uppercase;color:var(--green);
+  }
+  .section-head h2{font-size:clamp(1.7rem,3.6vw,2.35rem)}
+  .section-head .sub{margin:14px 0 0;color:var(--muted);font-size:clamp(.9875rem,1.5vw,1.0625rem);max-width:62ch}
+
+  /* problem */
+  .problems{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:clamp(26px,3.4vw,34px)}
+  .pcard{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:clamp(18px,2.4vw,24px)}
+  .pcard .num{margin:0;font-family:var(--mono);font-size:11px;font-weight:600;letter-spacing:.14em;color:var(--green)}
+  .pcard h3{margin:11px 0 8px;font-size:1rem}
+  .pcard p{margin:0;color:var(--muted);font-size:.9375rem;line-height:1.6}
+  .callout{
+    margin-top:16px;padding:18px 20px;
+    border:1px solid var(--line);border-left:3px solid var(--green);border-radius:0 10px 10px 0;
+    background:linear-gradient(90deg,rgba(118,185,0,.07),rgba(118,185,0,0) 55%),var(--panel);
+  }
+  .callout p{margin:0;color:var(--muted);font-size:.9375rem}
+  .callout strong{color:var(--fg)}
+
+  /* features */
+  .feature-group{padding-block:clamp(30px,4.5vw,48px);border-top:1px solid var(--line-soft)}
+  .feature-group:first-of-type{border-top:0;padding-top:0}
+  .feature{display:grid;grid-template-columns:minmax(0,1.04fr) minmax(0,.96fr);gap:clamp(22px,3.5vw,42px);align-items:start}
+  .feature h3{font-size:clamp(1.28rem,2.4vw,1.55rem);margin:0 0 10px}
+  .feature .copy-body{color:var(--muted);font-size:.9875rem}
+  .feature .copy-body code{white-space:nowrap}
+  .snippet{
+    margin:0;padding:16px 18px;overflow-x:auto;
+    background:#0c131d;border:1px solid var(--line);border-radius:11px;
+    font-family:var(--mono);font-size:12.75px;line-height:1.8;color:var(--fg);
+    white-space:pre;scrollbar-width:thin;scrollbar-color:#30363d transparent;
+  }
+  .snippet code{font:inherit}
+  .snippet::-webkit-scrollbar{height:6px}
+  .snippet::-webkit-scrollbar-thumb{background:#30363d;border-radius:3px}
+  .snippet .p{color:var(--green)}
+  .snippet .c{color:var(--muted)}
+  .snippet .y{color:var(--amber)}
+  .snippet .ok{color:var(--mint)}
+
+  .checkpanel{background:#0c131d;border:1px solid var(--line);border-radius:11px;padding:16px 18px}
+  .checkpanel-cmd{margin:0 0 12px;font-family:var(--mono);font-size:12.75px;line-height:1.7;color:var(--fg)}
+  .checkpanel-cmd .p{color:var(--green)}
+  .checks{list-style:none;margin:0;padding:0;display:grid;gap:9px;font-size:.9rem;color:var(--muted)}
+  .checks li{display:flex;gap:10px;align-items:flex-start;line-height:1.5}
+  .checks .tick{color:var(--green);flex:none;font-family:var(--mono);font-size:.9em;line-height:1.6}
+
+  .shot{
+    margin:clamp(22px,3vw,30px) 0 0;
+    border:1px solid var(--line);border-radius:12px;overflow:hidden;
+    background:var(--panel);box-shadow:0 44px 90px -64px rgba(0,0,0,1);
+  }
+  .shot img{width:100%;background:var(--panel)}
+  .shot figcaption{
+    display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:6px 16px;
+    padding:10px 14px;border-top:1px solid var(--line);background:#0c131d;
+    color:var(--muted);font-size:.8125rem;line-height:1.5;
+  }
+  .shot figcaption a{color:var(--muted);text-decoration:none}
+  .shot figcaption a:hover{color:var(--green);text-decoration:underline}
+
+  /* how install works */
+  .steps{list-style:none;margin:clamp(26px,3.4vw,34px) 0 0;padding:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px}
+  .step{position:relative;padding-top:18px;border-top:1px solid var(--line)}
+  .step::before{content:"";position:absolute;top:-1px;left:0;width:34px;height:2px;background:var(--green)}
+  .stepnum{font-family:var(--mono);font-size:11px;font-weight:600;letter-spacing:.14em;color:var(--green)}
+  .step h3{font-size:.9375rem;margin:10px 0 6px}
+  .step p{margin:0;color:var(--muted);font-size:.9rem;line-height:1.6}
+  .step code{font-size:.85em;white-space:nowrap}
+
+  .subhead{font-size:1.05rem;margin:clamp(34px,4vw,46px) 0 4px}
+  .subnote{margin:0;color:var(--muted);font-size:.9rem;max-width:64ch}
+
+  .tablewrap{
+    margin-top:16px;border:1px solid var(--line);border-radius:12px;overflow-x:auto;
+    background:var(--panel);scrollbar-width:thin;scrollbar-color:#30363d transparent;
+  }
+  .tablewrap::-webkit-scrollbar{height:6px}
+  .tablewrap::-webkit-scrollbar-thumb{background:#30363d;border-radius:3px}
+  table{width:100%;min-width:540px;border-collapse:collapse;font-size:.9rem}
+  caption{text-align:left;padding:12px 16px 0;color:var(--muted);font-size:.8125rem}
+  th,td{padding:12px 16px;text-align:left;vertical-align:top;border-bottom:1px solid var(--line-soft)}
+  th{
+    font-family:var(--mono);font-size:10.5px;font-weight:600;letter-spacing:.11em;text-transform:uppercase;
+    color:var(--muted);background:#0c131d;
+  }
+  tbody tr:last-child td{border-bottom:0}
+  td:first-child{white-space:nowrap;color:var(--fg)}
+  td code{white-space:nowrap}
+  td.muted{color:var(--muted)}
+
+  /* limits */
+  .limits{
+    display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;
+    background:var(--line);border:1px solid var(--line);border-radius:14px;overflow:hidden;
+    margin-top:clamp(26px,3.4vw,34px);
+  }
+  .limit{background:var(--panel);padding:clamp(18px,2.6vw,26px)}
+  .limit h3{display:flex;align-items:center;gap:9px;font-size:1rem;margin:0 0 8px}
+  .limit h3::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--amber);flex:none}
+  .limit p{margin:0;color:var(--muted);font-size:.9375rem;line-height:1.6}
+  .limits-foot{margin:16px 0 0;color:var(--muted);font-size:.9rem}
+
+  /* footer */
+  .site-footer{border-top:1px solid var(--line);padding-block:clamp(36px,5vw,54px);background:var(--bg)}
+  .foot-top{display:flex;flex-wrap:wrap;gap:28px;align-items:flex-start;justify-content:space-between}
+  .foot-brand .brand{font-size:1.3rem}
+  .foot-brand p{margin:10px 0 0;color:var(--muted);font-size:.9rem;max-width:46ch}
+  .foot-links{display:flex;flex-wrap:wrap;gap:10px 24px;margin:0;padding:0;list-style:none;font-size:.9rem}
+  .foot-links a{color:var(--muted)}
+  .foot-links a:hover{color:var(--green)}
+  .foot-legal{
+    display:flex;flex-wrap:wrap;gap:8px 24px;justify-content:space-between;
+    margin-top:clamp(26px,4vw,38px);padding-top:18px;border-top:1px solid var(--line-soft);
+    color:var(--muted);font-size:.8125rem;line-height:1.6;
+  }
+  .foot-legal p{margin:0;max-width:74ch}
+
+  @media (max-width:860px){
+    .feature{grid-template-columns:1fr}
+    .steps{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .limits{grid-template-columns:1fr}
+  }
+  @media (max-width:760px){
+    .nav{display:none}
+    .gh{margin-left:auto}
+  }
+  @media (max-width:640px){
+    .problems{grid-template-columns:1fr}
+  }
+  @media (max-width:700px){
+    pre.cmd,.snippet{
+      -webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 26px),transparent);
+      mask-image:linear-gradient(90deg,#000 calc(100% - 26px),transparent);
+    }
+  }
+  @media (max-width:520px){
+    .steps{grid-template-columns:1fr}
+    .cmdrow{padding:13px 14px}
+    .install-note{padding-inline:14px}
+    .facts{gap:8px 18px}
+  }
+
+  @media (prefers-reduced-motion: no-preference){
+    html{scroll-behavior:smooth}
+  }
+  @media (prefers-reduced-motion: reduce){
+    *,*::before,*::after{transition-duration:.001ms !important;animation-duration:.001ms !important;animation-iteration-count:1 !important}
+  }
+</style>
+</head>
+<body id="top">
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="site-header">
+  <div class="wrap header-inner">
+    <a class="brand" href="#top" aria-label="CudaMgr — back to top">cuda<span>mgr</span></a>
+    <nav class="nav" aria-label="Primary">
+      <a href="#problem">Problem</a>
+      <a href="#features">Features</a>
+      <a href="#install">How install works</a>
+      <a href="#limits">Limits</a>
+    </nav>
+    <a class="gh" href="https://github.com/cudamgr/cudamgr">
+      <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 .5C5.73.5.5 5.73.5 12c0 5.1 3.29 9.42 7.86 10.95.58.11.79-.25.79-.56v-2c-3.2.7-3.87-1.54-3.87-1.54-.53-1.34-1.29-1.7-1.29-1.7-1.05-.72.08-.71.08-.71 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.23-1.28-5.23-5.7 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11 11 0 0 1 5.8 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.84 1.19 3.1 0 4.43-2.69 5.41-5.25 5.69.41.36.78 1.06.78 2.14v3.17c0 .31.2.68.8.56A11.5 11.5 0 0 0 23.5 12C23.5 5.73 18.27.5 12 .5z"/></svg>
+      GitHub
+    </a>
+  </div>
+</header>
+
+<main id="main">
+
+  <section class="hero" aria-labelledby="hero-title">
+    <div class="wrap">
+      <p class="eyebrow"><span class="dot" aria-hidden="true"></span>Open source · Apache-2.0 · Rust</p>
+      <h1 class="wordmark" id="hero-title" aria-label="CudaMgr">cuda<span>mgr</span></h1>
+      <p class="tagline"><em>nvm for CUDA</em> — switch toolkit versions in one command</p>
+      <p class="lede">Install CUDA 11.8 and 12.6 side by side, then switch per shell or per project. CudaMgr pulls NVIDIA's own redistributables, verifies every SHA256, and unpacks them under <code>~/.cudamgr</code> — no sudo, nothing system-wide.</p>
+
+      <div class="install" role="group" aria-label="Install CudaMgr">
+        <div class="cmdrow">
+          <div class="cmdhead">
+            <span class="os">Linux<span class="arch">x86_64</span></span>
+            <button class="copy" type="button" data-copy="cmd-linux" aria-describedby="cmd-linux-label">Copy</button>
+            <span class="sr-only" id="cmd-linux-label">the Linux x86_64 install command</span>
+          </div>
+          <div class="cmdline">
+            <span class="prompt" aria-hidden="true">$</span>
+            <pre class="cmd" id="cmd-linux" tabindex="0" role="region" aria-label="Linux install command"><code>curl -fsSL https://raw.githubusercontent.com/cudamgr/cudamgr/main/install.sh | sh</code></pre>
+          </div>
+        </div>
+        <div class="cmdrow">
+          <div class="cmdhead">
+            <span class="os">Windows<span class="arch">PowerShell</span></span>
+            <button class="copy" type="button" data-copy="cmd-windows" aria-describedby="cmd-windows-label">Copy</button>
+            <span class="sr-only" id="cmd-windows-label">the Windows PowerShell install command</span>
+          </div>
+          <div class="cmdline">
+            <span class="prompt" aria-hidden="true">&gt;</span>
+            <pre class="cmd" id="cmd-windows" tabindex="0" role="region" aria-label="Windows PowerShell install command"><code>irm https://raw.githubusercontent.com/cudamgr/cudamgr/main/install.ps1 | iex</code></pre>
+          </div>
+        </div>
+        <p class="install-note">Both scripts download a prebuilt release, verify its published SHA256, and install to <code>~/.local/bin</code> on Linux or <code>%LOCALAPPDATA%\cudamgr\bin</code> on Windows. No Rust toolchain needed.</p>
+        <span class="sr-only" role="status" aria-live="polite" id="copy-status"></span>
+      </div>
+
+      <ul class="facts">
+        <li>Windows + Linux</li>
+        <li>~4 MB single binary</li>
+        <li>No root</li>
+        <li>Apache-2.0</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="section" id="problem" aria-labelledby="problem-title">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="kicker">The problem</p>
+        <h2 id="problem-title">Your machine has one <code>nvcc</code></h2>
+        <p class="sub">Your projects want different ones. Every workaround either installs a single system-wide toolkit or quietly replaces the one you already have.</p>
+      </div>
+
+      <div class="problems">
+        <article class="pcard">
+          <p class="num">01</p>
+          <h3>Every project wants a different toolkit</h3>
+          <p>A model repo built for 11.8 and a new project on 12.6 need different compilers, headers and runtimes. One global install cannot serve both.</p>
+        </article>
+        <article class="pcard">
+          <p class="num">02</p>
+          <h3><code>apt</code> installs one toolkit, system-wide</h3>
+          <p>The distro package installs a single CUDA for the whole machine and needs root. Switching versions means another system-wide install.</p>
+        </article>
+        <article class="pcard">
+          <p class="num">03</p>
+          <h3>The Windows .exe replaces the last one</h3>
+          <p>NVIDIA's Windows installer is a ~3 GB download that replaces the previous toolkit instead of keeping it alongside.</p>
+        </article>
+        <article class="pcard">
+          <p class="num">04</p>
+          <h3>The driver caps the CUDA you can run</h3>
+          <p>A newer toolkit will not run on an older driver — and you usually find out only after the download finishes.</p>
+        </article>
+      </div>
+
+      <div class="callout">
+        <p><strong>Who this is for.</strong> If you have root and Docker, <code>apt install cuda-toolkit-12-6</code>, conda or an <code>nvidia/cuda</code> image may serve you fine. CudaMgr is for the machines where they do not: Windows, locked-down laptops without root, and anyone who has downloaded 4 GB only to discover their driver caps an older CUDA.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="features" aria-labelledby="features-title">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="kicker">What it does</p>
+        <h2 id="features-title">Three commands do the work</h2>
+        <p class="sub">CudaMgr never edits your system CUDA install or your driver. It prints shell code and lets your shell apply it.</p>
+      </div>
+
+      <div class="feature-group">
+        <div class="feature">
+          <div>
+            <p class="kicker">01 · Switch</p>
+            <h3>Switch toolkits in one command</h3>
+            <p class="copy-body"><code>cudamgr use 11.8</code> makes a version the default. <code>eval "$(cudamgr env)"</code> applies it to the current shell: it exports <code>CUDA_HOME</code>, <code>CUDA_PATH</code>, <code>PATH</code> and <code>LD_LIBRARY_PATH</code>, and removes any previously activated version so two toolkits cannot stack.</p>
+          </div>
+          <pre class="snippet" tabindex="0" role="region" aria-label="Terminal example: list, switch to 11.8, then check nvcc"><code><span class="p">$</span> cudamgr list
+  <span class="y">12.6.3</span>  <span class="c">~/.cudamgr/versions/12.6.3</span>  <span class="ok">(active)</span>
+  <span class="y">11.8.0</span>  <span class="c">~/.cudamgr/versions/11.8.0</span>
+
+<span class="p">$</span> cudamgr use 11.8
+<span class="ok">✓ Active CUDA version is now 11.8.0</span>
+
+<span class="p">$</span> eval "$(cudamgr env)"
+<span class="p">$</span> nvcc --version
+<span class="c">Cuda compilation tools, release 11.8, V11.8.89</span></code></pre>
+        </div>
+        <figure class="shot">
+          <img src="../assets/gallery/02-switch.png" width="1270" height="760" loading="lazy" decoding="async"
+               alt="A terminal showing cudamgr list with 12.6.3 active and 11.8.0 installed, then cudamgr use 11.8 reporting that the active version is now 11.8.0, then nvcc --version reporting release 11.8.">
+          <figcaption>
+            <span>One command, and <code>nvcc</code> follows.</span>
+            <a href="../assets/gallery/02-switch.png" aria-label="Open the switch screenshot at full size">Full size</a>
+          </figcaption>
+        </figure>
+      </div>
+
+      <div class="feature-group">
+        <div class="feature">
+          <div>
+            <p class="kicker">02 · Pin</p>
+            <h3>A toolkit per project, like <code>.nvmrc</code></h3>
+            <p class="copy-body"><code>cudamgr pin 12.6</code> writes a one-line <code>.cuda-version</code> you commit next to <code>CMakeLists.txt</code>. Add the hook from <code>cudamgr init</code> to your shell profile once, and the nearest <code>.cuda-version</code> — walking up from the current directory — decides which toolkit a shell sees.</p>
+          </div>
+          <pre class="snippet" tabindex="0" role="region" aria-label="Terminal example: add the shell hook once, pin a version, and check which version is active"><code><span class="c"># once, in your shell profile</span>
+<span class="p">$</span> eval "$(cudamgr init)"
+
+<span class="p">$</span> cudamgr pin 12.6
+<span class="p">$</span> cudamgr current
+  <span class="c">Version   </span><span class="y">12.6.3</span>
+  <span class="c">Selected  pinned by llm-finetune/.cuda-version</span></code></pre>
+        </div>
+        <figure class="shot">
+          <img src="../assets/gallery/03-project.png" width="1270" height="760" loading="lazy" decoding="async"
+               alt="A terminal in ~/src: legacy-vision/.cuda-version contains 11.8.0 and cudamgr current reports it was pinned by that file; after cd ../llm-finetune, cudamgr current reports 12.6.3 pinned there, and nvcc reports a different version in the same shell.">
+          <figcaption>
+            <span>Two repositories, two pins, one shell.</span>
+            <a href="../assets/gallery/03-project.png" aria-label="Open the per-project pinning screenshot at full size">Full size</a>
+          </figcaption>
+        </figure>
+      </div>
+
+      <div class="feature-group">
+        <div class="feature">
+          <div>
+            <p class="kicker">03 · Doctor</p>
+            <h3>Know before you download</h3>
+            <p class="copy-body"><code>cudamgr doctor</code> reads your GPU and driver, then reports the newest CUDA your driver actually supports — before you spend 4 GB finding out it will not run. Missing prerequisites come with a suggested fix instead of a bare error.</p>
+          </div>
+          <div class="checkpanel">
+            <p class="checkpanel-cmd"><span class="p">$</span> cudamgr doctor</p>
+            <ul class="checks">
+              <li><span class="tick" aria-hidden="true">✓</span>GPU model and compute capability</li>
+              <li><span class="tick" aria-hidden="true">✓</span>Driver version, and the newest CUDA it supports</li>
+              <li><span class="tick" aria-hidden="true">✓</span>Compiler and free space on the target filesystem</li>
+              <li><span class="tick" aria-hidden="true">✓</span>A suggested fix when a prerequisite is missing</li>
+            </ul>
+          </div>
+        </div>
+        <figure class="shot">
+          <img src="../assets/gallery/01-doctor.png" width="1270" height="760" loading="lazy" decoding="async"
+               alt="A terminal running cudamgr doctor on Arch Linux: GeForce GTX 1650 Mobile on compute 7.5, driver 620.85.02, compiler not detected, 46 GB free, status Compatible (Prerequisites Missing), followed by cudamgr list --available listing CUDA 13.1 down to 9.0.">
+          <figcaption>
+            <span>doctor on Arch Linux: GPU, driver, compiler, storage.</span>
+            <a href="../assets/gallery/01-doctor.png" aria-label="Open the doctor screenshot at full size">Full size</a>
+          </figcaption>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="install" aria-labelledby="install-title">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="kicker">Under the hood</p>
+        <h2 id="install-title">How <code>cudamgr install</code> works</h2>
+        <p class="sub">NVIDIA's own redistributables, verified against NVIDIA's own manifest, unpacked into your home directory.</p>
+      </div>
+
+      <ol class="steps">
+        <li class="step">
+          <span class="stepnum">01</span>
+          <h3>Resolve</h3>
+          <p>Reads NVIDIA's redistributable manifest for the requested version and picks the x86_64 components for your profile.</p>
+        </li>
+        <li class="step">
+          <span class="stepnum">02</span>
+          <h3>Verify</h3>
+          <p>Downloads over HTTPS and checks every archive against the SHA256 published in NVIDIA's redist manifest. A mismatch aborts the install and deletes the partial file.</p>
+        </li>
+        <li class="step">
+          <span class="stepnum">03</span>
+          <h3>Extract</h3>
+          <p>Unpacks under <code>~/.cudamgr/versions/&lt;version&gt;</code>, rejecting absolute paths, <code>..</code> components and symlinks, with a hard ceiling on extracted bytes.</p>
+        </li>
+        <li class="step">
+          <span class="stepnum">04</span>
+          <h3>No root</h3>
+          <p>Nothing is installed system-wide. Driver libraries are never touched — they belong to your system driver.</p>
+        </li>
+      </ol>
+
+      <h3 class="subhead">Install profiles</h3>
+      <p class="subnote">Profiles decide how much gets downloaded. Driver libraries, Nsight, docs and demos are never installed into your prefix.</p>
+      <div class="tablewrap" tabindex="0" role="region" aria-label="Install profiles">
+        <table>
+          <caption>Approximate download sizes; the real run below pulled 82.5 MB for <code>--minimal</code>.</caption>
+          <thead>
+            <tr><th scope="col">Profile</th><th scope="col">Download</th><th scope="col">Contents</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>--minimal</code></td><td>~85 MB</td><td class="muted"><code>nvcc</code>, <code>cudart</code>, CCCL headers, <code>nvrtc</code>, <code>nvtx</code></td></tr>
+            <tr><td>default</td><td>~1.1 GB</td><td class="muted">minimal + cuBLAS, cuFFT, cuSOLVER, cuSPARSE, cuRAND, NPP</td></tr>
+            <tr><td><code>--full</code></td><td>~3.3 GB</td><td class="muted">everything except driver libraries, Nsight, docs and demos</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <figure class="shot">
+        <img src="../assets/gallery/04-install.png" width="1270" height="760" loading="lazy" decoding="async"
+             alt="A terminal running the install.sh one-liner: it downloads cudamgr v0.1.0 for x86_64-unknown-linux-gnu, verifies the checksum and installs to ~/.local/bin, then cudamgr install 12.6 --minimal -y downloads 82.5 MB across 6 components and reports CUDA 12.6.3 installed.">
+        <figcaption>
+          <span>The one-line installer, then <code>install 12.6 --minimal</code>.</span>
+          <a href="../assets/gallery/04-install.png" aria-label="Open the install screenshot at full size">Full size</a>
+        </figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section class="section" id="limits" aria-labelledby="limits-title">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="kicker">Honest limits</p>
+        <h2 id="limits-title">What 0.1.x does not do yet</h2>
+        <p class="sub">These are the edges of the current release, not a roadmap dressed up as a feature list.</p>
+      </div>
+
+      <div class="limits">
+        <div class="limit">
+          <h3>x86_64 only</h3>
+          <p>NVIDIA resolves its redistributables for x86_64. Linux aarch64 is refused with a clear message instead of downloading binaries that cannot run.</p>
+        </div>
+        <div class="limit">
+          <h3>No cuDNN or TensorRT</h3>
+          <p>CudaMgr installs CUDA toolkit components only. Deep-learning libraries are not managed yet.</p>
+        </div>
+        <div class="limit">
+          <h3>macOS is out of scope</h3>
+          <p>NVIDIA stopped shipping a modern CUDA toolkit for macOS after 10.2, and CudaMgr does not pretend otherwise.</p>
+        </div>
+        <div class="limit">
+          <h3>0.1.x</h3>
+          <p>Early software: an interrupted <code>cudamgr download</code> starts over from zero, and the Windows install path has had less real-world testing than Linux.</p>
+        </div>
+      </div>
+
+      <p class="limits-foot">Found a bug or a missing feature? <a href="https://github.com/cudamgr/cudamgr/issues">Open an issue on GitHub</a>.</p>
+    </div>
+  </section>
+
+</main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <div class="foot-top">
+      <div class="foot-brand">
+        <a class="brand" href="#top">cuda<span>mgr</span></a>
+        <p>Install and switch CUDA toolkit versions without root or system-wide changes.</p>
+      </div>
+      <nav aria-label="Footer">
+        <ul class="foot-links">
+          <li><a href="https://github.com/cudamgr/cudamgr">GitHub</a></li>
+          <li><a href="https://github.com/cudamgr/cudamgr/blob/main/DEVELOPER.md">Documentation</a></li>
+          <li><a href="https://github.com/cudamgr/cudamgr/blob/main/LICENSE">Apache-2.0 license</a></li>
+          <li><a href="https://github.com/cudamgr/cudamgr/issues">Issues</a></li>
+        </ul>
+      </nav>
+    </div>
+    <div class="foot-legal">
+      <p>© 2026 CudaMgr contributors · Apache-2.0 · Not affiliated with NVIDIA.</p>
+      <p>CudaMgr ships no NVIDIA binaries. Toolkits are downloaded from NVIDIA at install time and remain subject to the <a href="https://docs.nvidia.com/cuda/eula/">CUDA Toolkit EULA</a>.</p>
+    </div>
+  </div>
+</footer>
+
+<noscript><style>.copy{display:none}</style></noscript>
+<script>
+  (function () {
+    var status = document.getElementById('copy-status');
+
+    function fallbackCopy(text) {
+      var area = document.createElement('textarea');
+      area.value = text;
+      area.setAttribute('readonly', '');
+      area.style.position = 'fixed';
+      area.style.top = '-1000px';
+      document.body.appendChild(area);
+      area.select();
+      var ok = false;
+      try { ok = document.execCommand('copy'); } catch (err) { ok = false; }
+      document.body.removeChild(area);
+      return ok;
+    }
+
+    function report(ok) {
+      if (!status) return;
+      status.textContent = ok
+        ? 'Command copied to clipboard.'
+        : 'Copy failed. Select the command and copy it manually.';
+    }
+
+    Array.prototype.forEach.call(document.querySelectorAll('button[data-copy]'), function (button) {
+      button.addEventListener('click', function () {
+        var source = document.getElementById(button.getAttribute('data-copy'));
+        if (!source) return;
+        var text = source.textContent.replace(/\s+/g, ' ').trim();
+        var done = function (ok) {
+          button.textContent = ok ? 'Copied' : 'Copy failed';
+          button.classList.toggle('is-copied', ok);
+          report(ok);
+          window.setTimeout(function () {
+            button.textContent = 'Copy';
+            button.classList.remove('is-copied');
+          }, 2000);
+        };
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(function () { done(true); }, function () { done(fallbackCopy(text)); });
+        } else {
+          done(fallbackCopy(text));
+        }
+      });
+    });
+  }());
+</script>
+</body>
+</html>

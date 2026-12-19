@@ -10,6 +10,10 @@ Your machine has one `nvcc`. Your projects want different ones. CudaMgr download
 CUDA redistributables, unpacks them under `~/.cudamgr/versions`, and lets you switch between them
 per shell or per project — in one second, without root, with SHA256 verification on every download.
 
+<p align="center">
+  <img src="assets/demo/switch.gif" alt="Two repositories pinned to different CUDA versions; nvcc reports 11.8 and then 12.6 as you cd between them" width="880">
+</p>
+
 ```console
 $ cudamgr doctor
   GPU: RTX 4090 (Compute 8.9)

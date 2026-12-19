@@ -1,0 +1,131 @@
+# X / Twitter thread — CudaMgr
+
+Ten posts. Every claim verified against the repo. Text is plain: X does not
+render markdown, so nothing here needs backticks stripped before pasting.
+
+No hashtag is used; if you want one, see the notes. Post 1 stands alone, because
+most people will only ever see post 1.
+
+Character counts are listed per post and were checked against the literal text
+below. All are under 280.
+
+---
+
+**1/ — 241 chars**
+
+Your machine has one nvcc. Your repos want different ones.
+
+CudaMgr installs and switches CUDA toolkits without sudo, without a 5 GB system installer, and without touching anything outside your home directory.
+
+One binary. Linux and Windows.
+
+---
+
+**2/ — 243 chars**
+
+The failure mode is quiet.
+
+Two toolkits installed, one nvcc on PATH, and nothing tells you which one won until a build fails 40 seconds in. LD_LIBRARY_PATH decides silently, and whatever your .bashrc exported six months ago is still in there.
+
+---
+
+**3/ — 247 chars**
+
+nvidia-smi says "CUDA Version: 12.4".
+
+That is not your toolkit. It is the newest CUDA your driver supports.
+
+Two different numbers that get confused constantly. cudamgr doctor prints the second one, before you commit to a multi-gigabyte download.
+
+---
+
+**4/ — 204 chars**
+
+No sudo, nothing system-wide.
+
+Toolkits unpack under ~/.cudamgr/versions. Locked-down work laptop, no Docker, no root? That is the machine this was built for, and it is where every other option is closed.
+
+---
+
+**5/ — 264 chars**
+
+A tool that downloads archives and unpacks them into your home directory should show its work.
+
+Every artifact is checked against the SHA256 NVIDIA publishes in its redist manifest. A mismatch aborts the install. Extraction rejects .., absolute paths and symlinks.
+
+---
+
+**6/ — 170 chars**
+
+.nvmrc, but for CUDA.
+
+cudamgr pin 12.6 writes .cuda-version. A shell hook from cudamgr init applies it on cd.
+
+Two repos, two toolkits, one shell, no export, no restart.
+
+---
+
+**7/ — 189 chars**
+
+Every other CUDA switcher is a bash script.
+
+On Windows you get a 3 GB .exe per version and PATH archaeology in the registry. CudaMgr is the same binary and the same commands in PowerShell.
+
+---
+
+**8/ — 239 chars**
+
+Install profiles, because 3.3 GB is a lot to find out you did not want.
+
+--minimal is ~85 MB (compiler, runtime, headers). The default toolkit profile is ~1.1 GB. --full is ~3.3 GB.
+
+install --dry-run prints the plan and downloads nothing.
+
+---
+
+**9/ — 230 chars**
+
+What it does not do, so you do not find out the hard way:
+
+- no cuDNN or TensorRT yet
+- no resumed downloads (a dropped 3 GB transfer restarts)
+- x86_64 only; aarch64 is refused
+- macOS is out, CUDA left it after 10.2
+
+Apache-2.0.
+
+---
+
+**10/ — 269 chars (X counts each URL as 23, so this posts far shorter)**
+
+Install:
+
+curl -fsSL https://raw.githubusercontent.com/cudamgr/cudamgr/main/install.sh | sh
+
+Windows: irm https://raw.githubusercontent.com/cudamgr/cudamgr/main/install.ps1 | iex
+
+What do you actually use to juggle CUDA versions - update-alternatives, conda, or Docker?
+
+---
+
+## Notes for the person posting
+
+- **Hashtag:** none included. If you want one, put #CUDA on post 10 only —
+  never on post 1, where it reads as reach-bait.
+- **Post 1 must survive being screenshotted alone.** Do not merge it with post 2.
+- **Post 3 is the one that gets quote-tweeted.** The nvcc-versus-nvidia-smi
+  confusion is a real and widely felt annoyance. Be ready to answer follow-ups
+  by pointing at the CUDA release notes:
+  https://docs.nvidia.com/cuda/cuda-toolkit-release-notes/
+- **Post 8 says `~85 MB`.** The exact figure from the recorded session is
+  `82.5 MB across 6 components` (see LAUNCH.md). If you re-run the install
+  before posting and the component count differs, use the number you saw. The
+  `~1.1 GB` and `~3.3 GB` figures are the documented profile sizes in README.md.
+- **Post 9 is non-negotiable.** Stating the limits up front is what makes the
+  rest of the thread credible, and it pre-empts the four gotcha replies.
+- **Post 10's question is the point of the thread.** Reply to everyone who
+  answers it; that is where the installs come from.
+- **Timing:** post the morning after the Product Hunt launch (24 December PT),
+  not on launch day. Give the listing its own day.
+- **Never** reply to your own thread with "upvote on PH". It is the fastest way
+  to get the thread ratioed, and it violates Product Hunt's terms.
