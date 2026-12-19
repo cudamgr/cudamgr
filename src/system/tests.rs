@@ -65,8 +65,9 @@ fn test_driver_max_cuda_version_mapping() {
         DriverInfo::get_max_cuda_version("390.48"),
         Some("9.1".to_string())
     );
-    // Very old driver that predates the mapping table
-    assert_eq!(DriverInfo::get_max_cuda_version("350.12"), None);
+    // A driver older than the oldest entry in the table (346) has no answer.
+    // 350.12 is *not* such a driver: it maps to 7.0 through the 346 entry.
+    assert_eq!(DriverInfo::get_max_cuda_version("340.10"), None);
 }
 
 #[test]

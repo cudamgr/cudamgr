@@ -12,13 +12,19 @@ pub struct GpuArchitecture {
     pub min_driver_version: Option<String>,
 }
 
+/// The shipped compatibility table, embedded at build time.
+///
+/// One source of truth: regenerating `data/compatibility.json` and rebuilding is
+/// the whole update procedure, and a test fails if the file stops parsing.
+const BUILTIN_JSON: &str = include_str!("../../data/compatibility.json");
+
 /// JSON-serializable compatibility registry
 ///
 /// This is the schema for `compatibility.json`. It can be loaded from:
 /// 1. Local cache (`~/.cudamgr/compatibility.json`)
 /// 2. Remote URL (GitHub-hosted)
 /// 3. Built-in defaults (compiled into the binary)
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CompatibilityRegistry {
     /// Schema version for forward compatibility
     #[serde(default = "default_schema_version")]
@@ -333,189 +339,33 @@ impl CompatibilityRegistry {
     // ── Built-in defaults ────────────────────────────────────────────
 
     fn default_builtin() -> Self {
-        // This is the compile-time fallback. It's the same data as
-        // data/compatibility.json but embedded in the binary.
+        // `data/compatibility.json` is embedded at build time, so the table the
+        // binary ships cannot disagree with the table in the repository.
         //
-        // To keep this in sync, regenerate from the JSON file when updating.
+        // This used to be a hand-copied duplicate of that file, which is exactly
+        // how `doctor` kept printing "compatibility data from 2026-02-21" after
+        // the JSON was refreshed: nothing ever read the JSON.
+        static PARSED: Lazy<Option<CompatibilityRegistry>> =
+            Lazy::new(|| serde_json::from_str(BUILTIN_JSON).ok());
 
-        let mut gpu_architectures = HashMap::new();
-
-        // Helper macro to reduce boilerplate
-        macro_rules! add_gpus {
-            ($models:expr, $arch:expr, $cc:expr, $min_driver:expr) => {
-                for model in $models {
-                    gpu_architectures.insert(
-                        model.to_string(),
-                        GpuArchitecture {
-                            name: model.to_string(),
-                            architecture: $arch.to_string(),
-                            compute_capability: $cc,
-                            min_driver_version: $min_driver.map(|v: &str| v.to_string()),
-                        },
-                    );
+        let parsed = PARSED.clone();
+        match parsed {
+            Some(registry) => registry,
+            None => {
+                // A malformed embedded file would be a build defect; the test
+                // below is what stops it reaching a release. If it somehow does,
+                // report nothing rather than a wrong answer.
+                tracing::error!(
+                    "data/compatibility.json failed to parse; falling back to an empty table"
+                );
+                Self {
+                    schema_version: 1,
+                    last_updated: None,
+                    source: Some("built-in (unavailable)".to_string()),
+                    gpu_architectures: HashMap::new(),
+                    driver_cuda_map: Vec::new(),
                 }
-            };
-        }
-
-        // Consumer GPUs
-        add_gpus!(
-            [
-                "rtx 5090",
-                "rtx 5080",
-                "rtx 5070 ti",
-                "rtx 5070",
-                "rtx 5060 ti",
-                "rtx 5060"
-            ],
-            "Blackwell",
-            (12, 0),
-            Some("570.00")
-        );
-        add_gpus!(
-            [
-                "rtx 4090",
-                "rtx 4080 super",
-                "rtx 4080",
-                "rtx 4070 ti super",
-                "rtx 4070 ti",
-                "rtx 4070 super",
-                "rtx 4070",
-                "rtx 4060 ti",
-                "rtx 4060"
-            ],
-            "Ada Lovelace",
-            (8, 9),
-            Some("520.00")
-        );
-        add_gpus!(
-            [
-                "rtx 3090 ti",
-                "rtx 3090",
-                "rtx 3080 ti",
-                "rtx 3080",
-                "rtx 3070 ti",
-                "rtx 3070",
-                "rtx 3060 ti",
-                "rtx 3060",
-                "rtx 3050"
-            ],
-            "Ampere",
-            (8, 6),
-            Some("450.00")
-        );
-        add_gpus!(
-            [
-                "rtx 2080 ti",
-                "rtx 2080 super",
-                "rtx 2080",
-                "rtx 2070 super",
-                "rtx 2070",
-                "rtx 2060 super",
-                "rtx 2060",
-                "quadro rtx 8000",
-                "quadro rtx 6000",
-                "quadro rtx 5000",
-                "quadro rtx 4000"
-            ],
-            "Turing",
-            (7, 5),
-            Some("410.00")
-        );
-        add_gpus!(
-            [
-                "gtx 1660 ti",
-                "gtx 1660 super",
-                "gtx 1660",
-                "gtx 1650 super",
-                "gtx 1650",
-                "gtx 1630"
-            ],
-            "Turing",
-            (7, 5),
-            Some("418.00")
-        );
-        add_gpus!(
-            [
-                "titan xp",
-                "titan x",
-                "gtx 1080 ti",
-                "gtx 1080",
-                "gtx 1070 ti",
-                "gtx 1070",
-                "gtx 1060",
-                "gtx 1050 ti",
-                "gtx 1050"
-            ],
-            "Pascal",
-            (6, 1),
-            Some("367.00")
-        );
-        add_gpus!(
-            ["gtx 980 ti", "gtx 980", "gtx 970", "gtx 960", "gtx 950"],
-            "Maxwell",
-            (5, 2),
-            Some("340.00")
-        );
-
-        // Datacenter / Professional GPUs
-        add_gpus!(["b200", "b100"], "Blackwell", (12, 0), None::<&str>);
-        add_gpus!(["h100", "h200"], "Hopper", (9, 0), None::<&str>);
-        add_gpus!(
-            ["l40s", "l40", "l4", "rtx 6000 ada"],
-            "Ada Lovelace",
-            (8, 9),
-            None::<&str>
-        );
-        add_gpus!(["a100", "a30"], "Ampere", (8, 0), None::<&str>);
-        add_gpus!(
-            ["a10", "a16", "a2", "rtx a6000", "rtx a5000", "rtx a4000"],
-            "Ampere",
-            (8, 6),
-            None::<&str>
-        );
-        add_gpus!(["t4", "quadro rtx"], "Turing", (7, 5), None::<&str>);
-        add_gpus!(["tesla v100", "titan v"], "Volta", (7, 0), None::<&str>);
-        add_gpus!(["tesla p100"], "Pascal", (6, 0), None::<&str>);
-        add_gpus!(["tesla p40", "tesla p4"], "Pascal", (6, 1), None::<&str>);
-        add_gpus!(["tesla k80"], "Kepler", (3, 7), None::<&str>);
-        add_gpus!(["tesla k40"], "Kepler", (3, 5), None::<&str>);
-
-        // Driver -> CUDA mapping (newest first)
-        let driver_cuda_map = vec![
-            ("590".to_string(), "13.1".to_string()),
-            ("580".to_string(), "13.0".to_string()),
-            ("575".to_string(), "12.9".to_string()),
-            ("570".to_string(), "12.8".to_string()),
-            ("560".to_string(), "12.6".to_string()),
-            ("555".to_string(), "12.5".to_string()),
-            ("550".to_string(), "12.4".to_string()),
-            ("545".to_string(), "12.3".to_string()),
-            ("535".to_string(), "12.2".to_string()),
-            ("530".to_string(), "12.1".to_string()),
-            ("525".to_string(), "12.0".to_string()),
-            ("520".to_string(), "11.8".to_string()),
-            ("515".to_string(), "11.7".to_string()),
-            ("510".to_string(), "11.6".to_string()),
-            ("495".to_string(), "11.5".to_string()),
-            ("470".to_string(), "11.4".to_string()),
-            ("465".to_string(), "11.3".to_string()),
-            ("460".to_string(), "11.2".to_string()),
-            ("455".to_string(), "11.1".to_string()),
-            ("450".to_string(), "11.0".to_string()),
-            ("440".to_string(), "10.2".to_string()),
-            ("418".to_string(), "10.1".to_string()),
-            ("410".to_string(), "10.0".to_string()),
-            ("396".to_string(), "9.2".to_string()),
-            ("390".to_string(), "9.1".to_string()),
-            ("384".to_string(), "9.0".to_string()),
-        ];
-
-        Self {
-            schema_version: 1,
-            last_updated: Some("2026-02-21".to_string()),
-            source: Some("built-in".to_string()),
-            gpu_architectures,
-            driver_cuda_map,
+            }
         }
     }
 }
@@ -546,3 +396,56 @@ pub enum RegistryError {
 /// Global registry instance, initialized once at first access.
 /// Uses cache → built-in fallback cascade (no network at startup).
 pub static REGISTRY: Lazy<CompatibilityRegistry> = Lazy::new(CompatibilityRegistry::new);
+
+#[cfg(test)]
+mod builtin_tests {
+    use super::*;
+
+    #[test]
+    fn the_embedded_table_parses_and_is_not_empty() {
+        // The table is `include_str!`d from data/compatibility.json, so a
+        // malformed or truncated file would surface at runtime. This test keeps a
+        // bad edit out of a release.
+        let parsed: CompatibilityRegistry =
+            serde_json::from_str(BUILTIN_JSON).expect("data/compatibility.json must parse");
+        assert!(!parsed.driver_cuda_map.is_empty());
+        assert!(!parsed.gpu_architectures.is_empty());
+    }
+
+    #[test]
+    fn the_binary_reports_the_same_table_as_the_file() {
+        let from_file: CompatibilityRegistry = serde_json::from_str(BUILTIN_JSON).unwrap();
+        let builtin = CompatibilityRegistry::default_builtin();
+        assert_eq!(builtin.last_updated, from_file.last_updated);
+        assert_eq!(builtin.driver_cuda_map, from_file.driver_cuda_map);
+    }
+
+    #[test]
+    fn current_driver_branches_map_to_the_right_cuda_ceiling() {
+        let builtin = CompatibilityRegistry::default_builtin();
+        for (driver, cuda) in [
+            ("620", "13.5"),
+            ("615", "13.4"),
+            ("610", "13.3"),
+            ("590", "13.1"),
+            ("580", "13.0"),
+            ("575", "12.9"),
+        ] {
+            let found = builtin
+                .driver_cuda_map
+                .iter()
+                .find(|(d, _)| d == driver)
+                .map(|(_, c)| c.as_str());
+            assert_eq!(found, Some(cuda), "driver branch {driver}");
+        }
+    }
+
+    #[test]
+    fn a_driver_newer_than_the_table_still_gets_an_answer() {
+        let builtin = CompatibilityRegistry::default_builtin();
+        assert!(
+            builtin.get_max_cuda_version("999.1").is_some(),
+            "an unknown-but-newer driver must not produce no answer"
+        );
+    }
+}
