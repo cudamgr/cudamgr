@@ -141,12 +141,9 @@ The last frame must contain a working install command. Not a logo.
 
 ## Timing (from Product Hunt's own data)
 
-The CudaMgr listing already exists on Product Hunt (launch id 1371497, tagline
-"nvm for CUDA — switch toolkit versions in one command") and is **unscheduled**.
-It has **no categories set**, so Product Hunt is rating days against the whole
-site instead of developer tools. Setting categories is the first fix.
-
-`suggest_launch_days` currently returns:
+The listing (launch id 1371497) is **scheduled for Wednesday 23 December 2026,
+00:01 PT**, under the category *Command Line Tools*, priced as free. Before
+booking, `suggest_launch_days` returned:
 
 | Day | Fit | Why |
 |---|---|---|
@@ -190,49 +187,59 @@ A niche CLI in this category landing between **100 and 250 points** is a normal,
 respectable result, and it is enough to be featured. Being featured is the goal;
 the top-five badge is a bonus, not the plan.
 
-## Where $3,000 actually goes
+## Where $300 actually goes
 
-Paid acquisition cannot make this launch. A free, open-source CLI converts on a
-working demo, an honest README and a founder in the comments. At this budget,
-ads buy a rounding error of stars. The money is best spent removing the things
-that would waste the traffic you are about to get.
+$300 is a demo-and-domain budget, not an advertising budget. At this size the
+only defensible spend is removing a risk that would waste the traffic you are
+about to get, plus one small distribution push. Everything else is earned.
 
-| # | Item | Cost | Why it beats an ad |
+**Already done (free):**
+- Published `v0.1.0` with verified binaries.
+- Product Hunt listing is **scheduled for 2026-12-23, 00:01 PT**, category
+  *Command Line Tools*, pricing recorded as free, topics set to Open Source /
+  Developer Tools / Artificial Intelligence.
+
+| # | Item | Cost | Why |
 |---|---|---|---|
-| 1 | **Windows verification on real hardware** (cloud Windows VM or a cheap box) | ~$150 | The PATH registry code has never run on Windows, and Windows is the platform where you have no competition. A launch-day "doesn't work on Windows" thread is unrecoverable |
-| 2 | **Professional 60s demo video + 5 gallery images + GIF** | ~$300–600 | The single highest-converting asset on Product Hunt. Your transcript is excellent; it needs to look like a product, not a terminal dump |
-| 3 | **Resumable downloads** — or 2–3 days of a Rust contractor to land it | ~$0–1,200 | A 1–3 GB download on hotel wifi fails, and re-downloading from zero is the #1 complaint a version manager receives |
-| 4 | **Domain + one-page landing site** (`cudamgr.dev`) with the install one-liner | ~$50 | Product Hunt requires a URL. A README works; a page with one command and a GIF converts better |
-| 5 | **2–3 developer newsletter placements** (Rust Weekly, Pointer, Console.dev, Hacker Newsletter) | ~$400–900 | The only paid channel where the audience is exactly "people who compile things". Check each one's current rate and lead time first |
-| 6 | **cuDNN / TensorRT install** (contractor, if budget remains) | ~$400 | The most common "can it do X" question from anyone doing ML rather than graphics |
-| 7 | **Reserve** | ~$200 | Something will need money on the day |
+| 1 | **Windows verification** — a few hours on a cloud Windows VM | ~$20 | The PATH registry code has never run on Windows, and Windows is where you have no competitor. Fixing a broken Windows install costs days; finding it costs $20 |
+| 2 | **Domain** (`cudamgr.dev`) pointed at a GitHub Pages one-pager | ~$15 | Product Hunt needs a URL. A single page with the install command and one GIF converts better than the README |
+| 3 | **One distribution slot** — a small developer newsletter, or 5–7 days of narrowly targeted Reddit ads on r/cuda and r/LocalLLaMA | ~$120–180 | One channel that reaches people who compile things. Confirm current rates before paying; do not spread $150 across three things |
+| 4 | **Reserve** | ~$40 | Something will need money on the day |
 
-**Do not buy:** Product Hunt upvote services (against the terms, and the comments
-will notice), "hunters for hire", generic PR agencies, or Google Ads on "cuda" —
-expensive, and the intent is people looking for documentation, not a manager.
+**Do not spend it on:** Product Hunt upvote services (terms violation, and the
+comments will notice), "hunters for hire", a generic PR agency, or Google Ads on
+"cuda" — the intent there is documentation, and the CPC eats the budget in a day.
 
-### Ten days, concretely
+**The $0 items that matter more than the $300:**
+
+1. **A first comment.** The listing currently has none, so anyone visiting hears
+   nothing from you. This is the highest-value thing you can add, and Product
+   Hunt flags it as a gap. Draft is above — edit it into your own words.
+2. **Three or more gallery images.** There is one. Product Hunt recommends 3+.
+   Screenshots of `doctor`, `install` progress, and the two-project switch are
+   enough — no design work needed.
+3. **A 60-second screen recording.** OBS and DaVinci Resolve are free. You do
+   not need an editor at this budget; you need captions and a clean terminal.
+4. **Resumable downloads.** With four days left, do not start this. Ship 0.1.0
+   and make it the first post-launch release.
+
+### Four days, concretely
 
 | Day | Work |
 |---|---|
-| 1 (today) | Release is out. Verify the Windows path on a real box (**1**) |
-| 2 | Order the demo video (**2**); record raw footage yourself, the editor only cuts it |
-| 3 | Landing page + domain (**4**); set the Product Hunt categories and gallery |
-| 4–6 | Resumable downloads (**3**) or cuDNN (**6**), whichever you can land cleanly |
-| 7 | Book newsletter slots (**5**). Send the repo to 10 developers who will actually install it |
-| 8 | Freeze features. Full release-candidate check on clean Ubuntu + clean Windows |
-| 9 | Buffer. Do not ship a code change the day before |
-| 10 | Launch, with the first comment staged before 00:01 PT |
+| 1 (today) | Record the demo footage. Take 5 screenshots. Write the first comment in your own words |
+| 2 | Windows VM: install, `doctor`, `install --minimal`, `use`, `env` in PowerShell. Fix whatever breaks |
+| 3 | Domain + one-page site. Upload gallery images and the first comment to the listing |
+| 4 (23 Dec) | Launch at 00:01 PT. Be in the comments for six hours. Cross-post to Hacker News **the 24th** |
 
 ### The honest summary
 
-$3,000 buys you: a demo that looks like a real product, a landing page, a
-verified Windows build, one newsletter bump, and room to fix the download path.
-That is a good launch. It is not what makes this "goated" — the thing that does
-is that **CudaMgr is the only cross-platform binary in a category full of bash
-scripts**, and that on Windows and on locked-down machines it has no real
-competitor at all. Spend the money on not fumbling that, and spend the ten days
-on the two features people will ask for: resumable downloads and cuDNN.
+$300 buys a verified Windows build, a domain, and one small push. That is not
+what makes this launch succeed. What does is that **CudaMgr is the only
+cross-platform binary in a category full of bash scripts**, it needs no root,
+and it verifies every download — and that on launch day you are present in the
+comments answering real questions about CUDA, which almost nobody launching a
+dev tool actually does well.
 
 ## After launch
 
