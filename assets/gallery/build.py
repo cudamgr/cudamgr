@@ -129,3 +129,19 @@ CURSOR = '\n<span class="g">$</span> <span class="cursor"></span>'
 card("02-switch", "switch in one command", "mohak@arch &mdash; cudamgr", SWITCH + CURSOR)
 card("03-project", "pin it per project", "mohak@arch &mdash; ~/src", PROJECT + CURSOR)
 card("04-install", "no admin, no 3 GB", "mohak@arch &mdash; cudamgr", INSTALL + CURSOR)
+
+DOCTOR = """<span class="g">$</span> <span class="w">cudamgr doctor</span>
+<span class="d">Status: </span><span class="y">Compatible (with warnings)</span>
+  <span class="d">GPU       </span><span class="w">NVIDIA TU117M [GeForce GTX 1650 Mobile / Max-Q] (Compute 7.5)</span>
+  <span class="d">Driver    </span><span class="ok">NVIDIA 620.85.02</span><span class="d"> &#8212; supports CUDA 13.1 or newer</span>
+  <span class="d">Compiler  </span><span class="y">GCC 16.2.1</span><span class="d"> (newer than CUDA 12.x supports)</span>
+  <span class="d">Storage   </span><span class="w">41 GB available</span>
+  <span class="d">Existing  </span><span class="w">CUDA 13.5 at /opt/cuda</span>
+
+<span class="g">$</span> <span class="w">cudamgr list --available</span>
+<span class="d">Available CUDA versions (installable)</span>
+  <span class="y">13.5</span>  <span class="y">13.4</span>  <span class="y">13.3</span>  <span class="y">13.2</span>  <span class="y">13.1</span>  <span class="y">13.0</span>
+  <span class="y">12.9</span>  <span class="y">12.8</span>  <span class="y">12.6</span>  <span class="y">12.5</span>  <span class="y">12.4</span>  <span class="y">12.3</span>
+  <span class="y">12.2</span>  <span class="y">12.1</span>  <span class="y">12.0</span>  <span class="y">11.8</span>  <span class="y">11.7</span>  <span class="y">11.6</span>"""
+
+card("01-doctor", "know before you download", "mohak@arch &mdash; cudamgr doctor", DOCTOR)

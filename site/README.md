@@ -1,23 +1,24 @@
 # CudaMgr marketing site
 
-The one-page site for CudaMgr, built as a single static file:
+The one-page site for CudaMgr: light paper page, black sticky header, condensed display
+type, one blueprint-grid section and an install ledger. Still a static build with no
+dependencies — one HTML file, inline CSS, and a little vanilla JS for the copy buttons,
+the mobile menu and pausing the demo.
 
 | File | What it is |
 |---|---|
-| `index.html` | The whole site: inline CSS, inline SVG favicon, ~50 lines of vanilla JS for the copy buttons. No build step, no fonts, no CDN, no frameworks. |
+| `index.html` | The whole page. Anton is embedded as base64, so there is no font request and no CDN. |
+| `fonts/Anton-latin.woff2` | Source of the embedded latin subset (18.6 KB), kept for reference. |
+| `fonts/LICENSE` | Anton's SIL Open Font License 1.1 text. Keep it with the font. |
+| `demo-poster.png` | Static frame of the demo, used when the GIF is paused or `prefers-reduced-motion` is set. |
 | `README.md` | This file. |
 
-The four screenshots are **not copied into this directory**. `index.html` references
-`../assets/gallery/01-doctor.png` … `04-install.png`, so the page must be served from a
-directory whose sibling is `assets/gallery/`.
+The screenshots and the demo are **not copied here**. The page references:
 
-## Where this is deployed
+- `../assets/demo/switch.gif` (1280×720, 20.6 s loop) — the hero product shot, not lazy-loaded
+- `../assets/gallery/01-doctor.png` … `04-install.png` (1270×760) — the four gallery frames
 
-<https://cudamgr.github.io> is the live site. GitHub only serves an organization
-Pages site from a repository named `cudamgr.github.io`, so this file is rendered
-into that repository (`index.html` at its root, `assets/gallery/` beside it, with
-the `../assets/` references rewritten to `assets/`). The copy in this repository
-is the source of truth; edit here, then re-render.
+so the page must be served from a directory whose sibling is `assets/`.
 
 ## Preview locally
 
@@ -29,46 +30,44 @@ python3 -m http.server 8000
 # open http://localhost:8000/site/
 ```
 
-Serving `site/` on its own (`cd site && python3 -m http.server`) makes every screenshot
-404, because `../assets/` points outside the server root. No npm, no network, no install.
+Serving `site/` on its own (`cd site && python3 -m http.server`) makes the GIF and every
+screenshot 404, because `../assets/` points outside the server root.
 
 ## Deploy
 
-### Option 1 — GitHub Pages, branch deploy (zero config, keeps `../assets` working)
+### Option 1 — GitHub Pages, branch deploy
 
 1. Push the repository with `site/` and `assets/` in the same tree.
 2. Repository **Settings → Pages → Build and deployment**:
    - **Source:** Deploy from a branch
    - **Branch:** `main`, **Folder:** `/ (root)`
-3. The site is then at `https://<owner>.github.io/cudamgr/site/`.
+3. The site is at `https://<owner>.github.io/cudamgr/site/`.
 
-Pages serves the repository tree, so `site/index.html` sits one level below `assets/gallery/`
-and the relative image paths resolve exactly as they do locally.
+Pages serves the repository tree, so `site/index.html` sits one level below `assets/` and
+the relative paths resolve exactly as they do locally. Nothing in `site/` is secret, but
+this does publish the whole repository.
 
-Notes:
-
-- This publishes the whole repository, which is already public. Nothing in `site/` is secret.
-- **Do not** publish `site/` alone as the Pages artifact and expect images to work: at
-  `/<repo>/index.html` the browser resolves `../assets/gallery/` to `/assets/gallery/`, which
-  does not exist. To put the page at the Pages root you must also stage the gallery at
-  `/assets/gallery/` (see the Cloudflare staging step below).
-- No `.nojekyll` is needed today; there are no underscore-prefixed paths.
+**Do not** publish `site/` alone as the Pages artifact and expect the media to work: at
+`/<repo>/index.html` the browser resolves `../assets/…` to `/assets/…`, which does not
+exist. To put the page at the Pages root, stage `assets/demo` and `assets/gallery` under
+`/assets/` as in Option 2.
 
 ### Option 2 — Cloudflare Pages (site at the domain root)
 
 Cloudflare serves the build output directory at `/`. Stage the page at the root and the
-gallery under `/assets/` so the relative paths still resolve:
+media under `/assets/` so the relative paths still resolve:
 
 ```bash
+mkdir -p dist
+cp site/index.html site/demo-poster.png dist/
 mkdir -p dist/assets
-cp site/index.html dist/
-cp -r assets/gallery dist/assets/
+cp -r assets/gallery assets/demo dist/assets/
 ```
 
 Dashboard: **Workers & Pages → Create → Pages → Connect to Git**, then:
 
 - **Framework preset:** None
-- **Build command:** `mkdir -p dist/assets && cp site/index.html dist/ && cp -r assets/gallery dist/assets/`
+- **Build command:** `mkdir -p dist/assets && cp site/index.html site/demo-poster.png dist/ && cp -r assets/gallery assets/demo dist/assets/`
 - **Build output directory:** `dist`
 
 Or from the CLI (installs `wrangler` on first use and requires a Cloudflare login):
@@ -77,44 +76,52 @@ Or from the CLI (installs `wrangler` on first use and requires a Cloudflare logi
 npx wrangler pages deploy dist --project-name cudamgr
 ```
 
-Result: `https://cudamgr.pages.dev/`, with screenshots at `/assets/gallery/…`.
+The font is embedded, so `site/fonts/` does not need to be copied to `dist/`.
 
 ## Before you deploy
 
-- **Absolute social URLs.** `og:image`, `twitter:image` and `og:url` are placeholders that
-  currently use a relative image path and the GitHub repo URL. Social crawlers ignore
-  relative paths, so replace them with the production URL and an absolute image URL, and add
-  `<link rel="canonical" href="https://…/">`. A 1200×630 crop of a gallery frame works better
-  than the 1270×760 originals, which most cards crop.
-- **Check the install commands still match** `install.sh` / `install.ps1` in the repo root.
-- **Sizing.** `wc -c site/index.html` — the page is ~36 KB, well under the 60 KB budget.
+- **Absolute social URLs.** `og:url`, `og:image` and `twitter:image` are placeholders
+  (the GitHub repo URL and a relative image path). Social crawlers ignore relative paths,
+  so replace them with the production URL and an absolute image URL, and add
+  `<link rel="canonical" href="https://…/">`. A 1200×630 crop works better than the
+  1270×760 frames, which most cards crop.
+- **Check the install commands** still match `install.sh` / `install.ps1` in the repo root.
+- **Weight.** `wc -c site/index.html` — about 68 KB including the embedded font. The
+  referenced media adds ~104 KB for the GIF and ~318 KB for the four PNGs; those are
+  lazy-loaded except the hero GIF.
 
-## Editing notes
+## Design notes
 
-- Palette and fonts are CSS custom properties at the top of `index.html` (`--bg #0b1220`,
-  `--panel #0f1620`, `--green #76b900`, `--fg #e6edf3`, `--muted #8b949e`). The frames use the
-  same palette, so keep them in sync if you change it.
-- Every screenshot keeps `width="1270" height="760"` to reserve space and avoid layout shift.
-  Keep both attributes if you swap an image for one of the same aspect ratio; update them if
-  the aspect ratio changes.
-- Colour is never the only signal: links are underlined, the active copy state also changes
-  the button label, and focus uses a visible green outline.
-- Motion is limited to hover/focus transitions and smooth scrolling, both disabled under
-  `prefers-reduced-motion: reduce`.
-- Content is sourced from `README.md`, `LAUNCH.md`, `assets/gallery/README.md` and
-  `./target/release/cudamgr --help`. If a command or number changes in the repo, change it
-  here too — there are no invented benchmarks, user counts or testimonials on the page.
+- Tokens: `--ink #0a0a0a`, `--paper #ffffff`, `--stone #f4f4f5`, `--line #e4e4e7`,
+  `--line-strong #d4d4d8`, `--muted #52525b`, `--accent #76b900`. Dark panels keep
+  `#0b1220` / `#0f1620` so the terminal captures and the GIF sit naturally.
+- Sharp corners for boxes, pills for buttons, hairlines instead of shadows. The only
+  gradient is the 32 px blueprint grid behind the feature cards.
+- Display type is Anton (SIL OFL 1.1), latin subset embedded as a `data:` URI. Body copy
+  and labels are a system monospace stack (`ui-monospace, SFMono-Regular, Menlo, …`), so
+  nothing is fetched at runtime.
+- The demo has a **Pause demo** control. Pausing swaps the GIF for `demo-poster.png`; the
+  same still is shown on load when the visitor prefers reduced motion.
 
 ## Quick QA
 
 ```bash
 # from the repo root
 python3 -m http.server 8000
-# then check 360 px, 768 px and 1440 px widths
+# check 360 px, 768 px and 1440 px widths
 ```
 
-- Keyboard: the first Tab reaches **Skip to content**; copy buttons have a visible focus ring
-  and announce success through an `aria-live` region.
-- JavaScript disabled: the commands stay selectable and the copy buttons are hidden.
-- Links: the only external destinations are `github.com/cudamgr/cudamgr` (repo, issues,
-  `DEVELOPER.md`, `LICENSE`) and the CUDA Toolkit EULA.
+- Keyboard: first Tab reaches **Skip to content**. The mobile menu is a real button with
+  `aria-expanded`, closes on Escape and after choosing a link. Copy buttons announce
+  through an `aria-live` region.
+- Screen reader: one `h1`, `h2` per section, `h3` for cards/ledger/profile/limits; the
+  ledger is a real table with a caption and `scope="col"` headers.
+- Reduced motion: the demo shows the poster instead of the GIF and transitions are off.
+- JavaScript disabled: the copy, pause and menu buttons are hidden; content and links
+  still work.
+
+## Content sources
+
+`README.md`, `LAUNCH.md`, `assets/gallery/README.md`, `assets/demo/README.md` and
+`./target/release/cudamgr --help`. No invented benchmarks, logos, testimonials or user
+counts. If a version, size or command changes in the repo, change it here too.

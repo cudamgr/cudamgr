@@ -3,31 +3,31 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>CudaMgr — nvm for CUDA: switch toolkit versions in one command</title>
+<title>CudaMgr — nvm for CUDA: switch versions in one command</title>
 <meta name="description" content="CudaMgr installs CUDA 11.8 and 12.6 side by side and switches between them per shell or per project. SHA256-verified, no root, Windows + Linux.">
-<meta name="color-scheme" content="dark">
-<meta name="theme-color" content="#0b1220">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#0a0a0a">
 <meta name="author" content="CudaMgr contributors">
-<link rel="canonical" href="https://cudamgr.github.io/cudamgr/site/">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b1220'/%3E%3Cpath d='M14 22l11 10-11 10' fill='none' stroke='%2376b900' stroke-width='7' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M32 44h18' fill='none' stroke='%23e6edf3' stroke-width='7' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' fill='%230a0a0a'/%3E%3Cpath d='M14 22l11 10-11 10' fill='none' stroke='%2376b900' stroke-width='7' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M32 44h18' fill='none' stroke='%23ffffff' stroke-width='7' stroke-linecap='round'/%3E%3C/svg%3E">
 
-<!-- Open Graph. These are absolute so crawlers resolve them; swap the origin
-     for https://cudamgr.dev when the domain is live. -->
+<!-- Anton is embedded as base64 (latin subset). Source: Google Fonts, SIL Open Font License 1.1.
+     License text: site/fonts/LICENSE. -->
+<!-- Open Graph: og:url and og:image are placeholders until the site has a domain; social
+     crawlers ignore relative image paths. Replace both with absolute production URLs. -->
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="CudaMgr">
 <meta property="og:title" content="CudaMgr — nvm for CUDA">
 <meta property="og:description" content="Install CUDA 11.8 and 12.6 side by side, switch per shell or per project. NVIDIA's redistributables, SHA256-verified, no root. Windows + Linux.">
-<meta property="og:url" content="https://cudamgr.github.io/cudamgr/site/">
-<meta property="og:image" content="https://cudamgr.github.io/cudamgr/assets/gallery/02-switch.png">
+<meta property="og:url" content="https://github.com/cudamgr/cudamgr">
+<meta property="og:image" content="../assets/gallery/02-switch.png">
 <meta property="og:image:width" content="1270">
 <meta property="og:image:height" content="760">
 <meta property="og:image:alt" content="A terminal running cudamgr use 11.8, then nvcc reporting CUDA 11.8.">
 <meta property="og:locale" content="en_US">
-
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="CudaMgr — nvm for CUDA">
 <meta name="twitter:description" content="Install CUDA 11.8 and 12.6 side by side, switch per shell or per project. SHA256-verified, no root. Windows + Linux.">
-<meta name="twitter:image" content="https://cudamgr.github.io/cudamgr/assets/gallery/02-switch.png">
+<meta name="twitter:image" content="../assets/gallery/02-switch.png">
 <meta name="twitter:image:alt" content="A terminal running cudamgr use 11.8, then nvcc reporting CUDA 11.8.">
 
 <script type="application/ld+json">
@@ -35,301 +35,380 @@
 </script>
 
 <style>
+  @font-face{
+    font-family:"Anton";
+    font-style:normal;
+    font-weight:400;
+    font-display:swap;
+    src:url(data:font/woff2;base64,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) format("woff2");
+  }
+
   :root{
-    --bg:#0b1220;
-    --panel:#0f1620;
-    --panel-2:#161b22;
-    --line:#21262d;
-    --line-soft:#1a2230;
-    --fg:#e6edf3;
-    --muted:#8b949e;
-    --green:#76b900;
-    --green-ink:#08120a;
-    --amber:#e3b341;
-    --mint:#7ee787;
-    --sans:ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+    --ink:#0a0a0a;
+    --paper:#ffffff;
+    --stone:#f4f4f5;
+    --line:#e4e4e7;
+    --line-strong:#d4d4d8;
+    --muted:#52525b;
+    --meta:#71717a;
+    --accent:#76b900;
+    --dark:#0b1220;
+    --dark-panel:#0f1620;
     --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,"Liberation Mono",monospace;
-    --radius:14px;
-    --wrap:1080px;
+    --display:"Anton","Arial Narrow",Impact,"Helvetica Neue",sans-serif;
+    --w:1120px;
   }
 
   *,*::before,*::after{box-sizing:border-box}
   html{-webkit-text-size-adjust:100%}
   body{
     margin:0;
-    border-top:3px solid var(--green);
-    background:var(--bg);
-    color:var(--fg);
-    font-family:var(--sans);
-    font-size:16px;
-    line-height:1.65;
+    background:var(--paper);
+    color:var(--ink);
+    font:400 13.5px/1.75 var(--mono);
     -webkit-font-smoothing:antialiased;
     text-rendering:optimizeLegibility;
   }
   img{display:block;max-width:100%;height:auto}
-  h1,h2,h3{line-height:1.16;letter-spacing:-.022em;margin:0;font-weight:650;text-wrap:balance}
   p{margin:0}
-  a{color:var(--green);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px;text-decoration-color:rgba(118,185,0,.45)}
+  h1,h2,h3{font-weight:400;margin:0}
+  code{
+    font-family:var(--mono);font-size:.95em;background:var(--stone);
+    border:1px solid var(--line);padding:.04em .28em;white-space:nowrap;
+  }
+  pre code{background:none;border:0;padding:0;font:inherit;white-space:inherit}
+  a{color:inherit;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px;text-decoration-color:#a1a1aa}
   a:hover{text-decoration-color:currentColor}
-  code,kbd,samp{font-family:var(--mono);font-size:.9em}
-  p code,li code,td code{background:#182130;border:0;border-radius:5px;padding:.07em .34em;color:var(--fg);white-space:nowrap}
-  ::selection{background:rgba(118,185,0,.32);color:#fff}
-  :focus-visible{outline:2px solid var(--green);outline-offset:3px;border-radius:5px}
+  ::selection{background:rgba(118,185,0,.3);color:var(--ink)}
+  :focus-visible{outline:2px solid var(--ink);outline-offset:3px}
+  .site-header :focus-visible,.site-footer :focus-visible,.menu-panel :focus-visible{outline-color:#fff}
+  [hidden]{display:none !important}
 
-  .wrap{width:100%;max-width:var(--wrap);margin-inline:auto;padding-inline:clamp(20px,5vw,40px)}
+  .wrap{width:100%;max-width:var(--w);margin:0 auto;padding:0 24px}
   .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap;border:0}
 
   .skip{
-    position:absolute;left:16px;top:-60px;z-index:100;
-    background:var(--green);color:var(--green-ink);font-weight:700;font-size:.9rem;
-    padding:10px 14px;border-radius:8px;text-decoration:none;
+    position:absolute;left:16px;top:-64px;z-index:100;
+    background:var(--paper);color:var(--ink);border:1px solid var(--ink);
+    padding:10px 14px;font-size:10px;letter-spacing:.12em;text-transform:uppercase;text-decoration:none;
   }
   .skip:focus{top:12px}
 
-  /* header */
+  /* ---------- header ---------- */
   .site-header{
-    position:sticky;top:0;z-index:50;
-    background:rgba(11,18,32,.88);
-    -webkit-backdrop-filter:saturate(140%) blur(12px);
-    backdrop-filter:saturate(140%) blur(12px);
-    border-bottom:1px solid var(--line-soft);
+    position:sticky;top:0;z-index:60;
+    background:var(--ink);color:#fff;
+    border-bottom:1px solid #27272a;
   }
-  .header-inner{display:flex;align-items:center;gap:18px;min-height:62px}
-  .brand{font-weight:800;font-size:1.0625rem;letter-spacing:-.02em;color:var(--fg);text-decoration:none;line-height:1}
-  .brand span{color:var(--green)}
-  .nav{display:flex;gap:2px;margin-left:auto}
-  .nav a{color:var(--muted);font-size:.875rem;padding:9px 11px;border-radius:8px;text-decoration:none}
-  .nav a:hover{color:var(--fg);background:#131c2a}
-  .gh{
-    display:inline-flex;align-items:center;gap:8px;
-    margin-left:6px;padding:8px 12px;min-height:36px;
-    border:1px solid #30363d;border-radius:9px;
-    color:var(--fg);font-size:.875rem;font-weight:500;text-decoration:none;
-    background:#111a27;
+  .header-inner{display:flex;align-items:center;gap:24px;height:60px}
+  .wordmark{
+    font-family:var(--display);font-size:23px;line-height:1;letter-spacing:.01em;
+    text-transform:lowercase;color:#fff;text-decoration:none;white-space:nowrap;
   }
-  .gh:hover{border-color:var(--green);background:#141f2e}
-  .gh svg{width:16px;height:16px;fill:currentColor;flex:none}
+  .wordmark span{color:var(--accent)}
+  .nav{display:flex;align-items:center;gap:24px;margin-left:auto}
+  .nav a{
+    color:var(--line);text-decoration:none;
+    font-size:9.5px;font-weight:500;letter-spacing:.16em;text-transform:uppercase;
+    padding:6px 0;
+  }
+  .nav a:hover{color:#fff;text-decoration:underline;text-underline-offset:5px}
+  .header-cta{
+    display:inline-flex;align-items:center;gap:8px;height:34px;padding:0 15px;
+    border-radius:999px;background:#fff;color:var(--ink);
+    font-size:9.5px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;text-decoration:none;
+    white-space:nowrap;
+  }
+  .header-cta:hover{background:var(--line)}
+  .header-cta svg{width:11px;height:11px}
+  .menu-btn{
+    display:none;margin-left:auto;
+    appearance:none;background:transparent;color:#fff;border:1px solid #3f3f46;border-radius:999px;
+    height:34px;padding:0 14px;font:600 9.5px/1 var(--mono);letter-spacing:.14em;text-transform:uppercase;
+    cursor:pointer;
+  }
+  .menu-btn:hover{border-color:#fff}
+  .menu-panel{
+    position:absolute;left:0;right:0;top:100%;
+    background:var(--ink);border-bottom:1px solid #27272a;
+    padding:6px 0 18px;
+  }
+  .menu-panel a{
+    display:block;padding:13px 24px;color:var(--line);text-decoration:none;
+    font-size:10px;letter-spacing:.16em;text-transform:uppercase;
+    border-top:1px solid #1f1f22;
+  }
+  .menu-panel a:hover{color:#fff}
+  .menu-panel .menu-cta{
+    display:inline-flex;align-items:center;gap:8px;margin:14px 24px 0;padding:0 16px;height:36px;
+    background:#fff;color:var(--ink);border-radius:999px;border:0;
+    font-weight:600;letter-spacing:.12em;
+  }
 
-  /* hero */
-  .hero{position:relative;overflow:hidden;padding-block:clamp(52px,8vw,96px) clamp(44px,6vw,68px)}
-  .hero::before{
-    content:"";position:absolute;inset:-30% -10% auto;height:720px;pointer-events:none;
-    background:
-      radial-gradient(52% 58% at 38% 8%,rgba(118,185,0,.16),transparent 70%),
-      radial-gradient(40% 46% at 82% 0%,rgba(88,166,255,.09),transparent 72%);
-  }
-  .hero::after{
-    content:"";position:absolute;inset:0;pointer-events:none;opacity:.5;
-    background-image:
-      linear-gradient(var(--line-soft) 1px,transparent 1px),
-      linear-gradient(90deg,var(--line-soft) 1px,transparent 1px);
-    background-size:72px 72px;
-    -webkit-mask-image:radial-gradient(72% 56% at 50% 0%,#000 0%,transparent 100%);
-    mask-image:radial-gradient(72% 56% at 50% 0%,#000 0%,transparent 100%);
-  }
-  .hero > .wrap{position:relative;z-index:1}
+  /* ---------- hero ---------- */
+  .hero{padding:56px 0 56px;border-bottom:1px solid var(--line)}
   .eyebrow{
-    display:flex;align-items:center;gap:10px;margin:0 0 22px;
-    color:var(--muted);font-family:var(--mono);font-size:11.5px;font-weight:500;
-    letter-spacing:.14em;text-transform:uppercase;
+    display:flex;align-items:center;gap:10px;margin:0 0 20px;
+    font-size:10px;letter-spacing:.18em;text-transform:uppercase;color:var(--muted);
   }
-  .eyebrow .dot{width:6px;height:6px;border-radius:50%;background:var(--green);box-shadow:0 0 0 4px rgba(118,185,0,.16);flex:none}
-  h1.wordmark{font-size:clamp(3.25rem,10vw,6rem);line-height:.92;letter-spacing:-.055em;font-weight:800;margin:0}
-  h1.wordmark span{color:var(--green)}
-  .tagline{margin:22px 0 0;max-width:32ch;font-size:clamp(1.25rem,2.9vw,1.8rem);line-height:1.3;font-weight:600;letter-spacing:-.02em}
-  .tagline em{font-style:normal;color:var(--green)}
-  .lede{margin:18px 0 0;max-width:64ch;color:var(--muted);font-size:clamp(.9875rem,1.6vw,1.0625rem)}
+  .eyebrow .dot{width:7px;height:7px;border-radius:50%;background:var(--accent);flex:none}
+  h1{
+    font-family:var(--display);text-transform:uppercase;
+    font-size:clamp(2.6rem,8.2vw,7.15rem);line-height:.88;letter-spacing:.005em;
+  }
+  h1 span{display:block}
+  .hero-lead{margin-top:26px;max-width:46ch;font-size:13.5px;line-height:1.75;color:#27272a}
+  .cta-row{display:flex;flex-wrap:wrap;gap:10px;margin-top:26px}
+  .btn{
+    display:inline-flex;align-items:center;justify-content:center;gap:9px;
+    min-height:44px;padding:0 20px;border-radius:999px;border:1px solid var(--ink);
+    font-size:10.5px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;text-decoration:none;
+    transition:background-color .12s ease,color .12s ease,border-color .12s ease;
+  }
+  .btn svg{width:12px;height:12px;flex:none}
+  .btn--fill{background:var(--ink);color:#fff}
+  .btn--fill:hover{background:#27272a;border-color:#27272a}
+  .btn--ghost{background:transparent;color:var(--ink)}
+  .btn--ghost:hover{background:var(--ink);color:#fff}
+  .meta{
+    display:flex;flex-wrap:wrap;align-items:center;gap:0 9px;margin-top:14px;
+    font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);
+  }
+  .meta span+span::before{content:"·";margin-right:9px;color:#a1a1aa}
 
-  /* install block */
-  .install{
-    margin-top:clamp(28px,4vw,38px);max-width:820px;
-    background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);
-    overflow:hidden;
-    box-shadow:0 34px 90px -56px rgba(0,0,0,.95);
+  .cmdbox{margin-top:28px;max-width:820px;border:1px solid var(--line-strong);background:var(--paper)}
+  .cmdrow{
+    display:grid;grid-template-columns:54px minmax(0,1fr) auto;align-items:center;gap:10px;
+    padding:9px 12px;
   }
-  .cmdrow{padding:14px 16px}
-  .cmdrow + .cmdrow{border-top:1px solid var(--line)}
-  .cmdhead{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:7px}
-  .os{font-family:var(--mono);font-size:11px;font-weight:600;letter-spacing:.13em;text-transform:uppercase;color:var(--muted)}
-  .os .arch{color:var(--muted);letter-spacing:.06em;text-transform:none;font-weight:400;margin-left:6px}
-  .cmdline{display:flex;align-items:flex-start;gap:10px}
-  .prompt{color:var(--green);font-family:var(--mono);font-size:13px;line-height:1.7;flex:none;-webkit-user-select:none;user-select:none}
-  pre.cmd{
-    flex:1;min-width:0;margin:0;padding-bottom:2px;overflow-x:auto;
-    font-family:var(--mono);font-size:13px;line-height:1.7;color:var(--fg);
-    white-space:pre;scrollbar-width:thin;scrollbar-color:#30363d transparent;
+  .cmdrow+.cmdrow{border-top:1px solid var(--line)}
+  .cmd-os{font-size:9px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+  .cmd{
+    min-width:0;margin:0;white-space:pre-wrap;overflow-wrap:anywhere;
+    font:400 12.5px/1.7 var(--mono);color:var(--ink);
   }
-  pre.cmd code{font:inherit}
-  pre.cmd::-webkit-scrollbar{height:6px}
-  pre.cmd::-webkit-scrollbar-thumb{background:#30363d;border-radius:3px}
+  .cmd .p{color:var(--meta)}
   .copy{
-    flex:none;appearance:none;cursor:pointer;
-    font-family:var(--mono);font-size:11px;font-weight:600;letter-spacing:.07em;text-transform:uppercase;
-    color:var(--muted);background:var(--panel-2);border:1px solid #30363d;border-radius:7px;
-    padding:8px 11px;min-height:32px;
-    transition:color .15s ease,border-color .15s ease,background-color .15s ease;
+    appearance:none;cursor:pointer;
+    border:1px solid var(--line-strong);background:var(--paper);color:var(--ink);
+    padding:6px 9px;font:600 9px/1 var(--mono);letter-spacing:.12em;text-transform:uppercase;
+    transition:background-color .12s ease,color .12s ease,border-color .12s ease;
   }
-  .copy:hover{color:var(--fg);border-color:var(--green);background:#1b2432}
-  .copy.is-copied{color:var(--green);border-color:var(--green);background:rgba(118,185,0,.1)}
-  .install-note{
-    margin:0;padding:12px 16px 14px;border-top:1px solid var(--line);
-    background:#0c131d;color:var(--muted);font-size:.8125rem;line-height:1.6;
-  }
-  .install-note code{font-size:.875em}
+  .copy:hover{background:var(--ink);color:#fff;border-color:var(--ink)}
+  .copy.is-copied{background:var(--accent);border-color:var(--accent);color:var(--ink)}
 
-  .facts{display:flex;flex-wrap:wrap;gap:10px 22px;margin:24px 0 0;padding:0;list-style:none;font-size:.875rem;color:var(--muted)}
-  .facts li{display:flex;align-items:center;gap:9px}
-  .facts li::before{content:"";width:5px;height:5px;border-radius:50%;background:var(--green);opacity:.8;flex:none}
-
-  /* sections */
-  .section{padding-block:clamp(52px,7vw,88px);border-top:1px solid var(--line-soft)}
-  section[id]{scroll-margin-top:78px}
-  .section-head{max-width:66ch}
-  .section-head h2 code{font-size:.92em;background:none;border:0;padding:0;color:var(--fg);word-spacing:-.14em}
-  .kicker{
-    margin:0 0 12px;font-family:var(--mono);font-size:11px;font-weight:600;
-    letter-spacing:.16em;text-transform:uppercase;color:var(--green);
+  .demo{margin:32px 0 0}
+  .demo-bar{
+    display:flex;align-items:center;justify-content:space-between;gap:12px;
+    padding:7px 12px;border:1px solid var(--line-strong);border-bottom:0;background:var(--stone);
+    font-size:9.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);
   }
-  .section-head h2{font-size:clamp(1.7rem,3.6vw,2.35rem)}
-  .section-head .sub{margin:14px 0 0;color:var(--muted);font-size:clamp(.9875rem,1.5vw,1.0625rem);max-width:62ch}
+  .demo-bar .label{display:flex;align-items:center;gap:8px}
+  .demo-bar .dot{width:6px;height:6px;border-radius:50%;background:var(--accent);flex:none}
+  .demo-toggle{
+    appearance:none;cursor:pointer;white-space:nowrap;border:1px solid var(--line-strong);background:var(--paper);color:var(--ink);
+    padding:5px 8px;font:600 9px/1 var(--mono);letter-spacing:.12em;text-transform:uppercase;
+  }
+  .demo-toggle:hover{background:var(--ink);color:#fff;border-color:var(--ink)}
+  .demo-stage{position:relative;aspect-ratio:16/9;border:1px solid var(--line-strong);background:var(--dark);overflow:hidden}
+  .demo-stage img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+
+  .spec{
+    display:flex;flex-wrap:wrap;align-items:center;margin:28px 0 0;padding:9px 14px;
+    list-style:none;border:1px solid var(--line-strong);
+    font-size:9.5px;letter-spacing:.14em;text-transform:uppercase;color:#3f3f46;
+  }
+  .spec li{display:flex;align-items:center;white-space:nowrap}
+  .spec li+li::before{content:"·";margin:0 12px;color:#a1a1aa}
+
+  /* ---------- sections ---------- */
+  .section{padding:64px 0;border-top:1px solid var(--line)}
+  .kicker{display:flex;align-items:center;gap:9px;margin:0 0 14px;font-size:10px;letter-spacing:.18em;text-transform:uppercase;color:var(--muted)}
+  .kicker .dot{width:6px;height:6px;border-radius:50%;background:var(--accent);flex:none}
+  h2{
+    font-family:var(--display);text-transform:uppercase;
+    font-size:clamp(2rem,4.6vw,3.5rem);line-height:.92;letter-spacing:.005em;
+  }
+  h2 .line{display:block}
+  .section-sub{margin-top:14px;max-width:62ch;font-size:12.5px;line-height:1.75;color:var(--muted)}
 
   /* problem */
-  .problems{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:clamp(26px,3.4vw,34px)}
-  .pcard{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:clamp(18px,2.4vw,24px)}
-  .pcard .num{margin:0;font-family:var(--mono);font-size:11px;font-weight:600;letter-spacing:.14em;color:var(--green)}
-  .pcard h3{margin:11px 0 8px;font-size:1rem}
-  .pcard p{margin:0;color:var(--muted);font-size:.9375rem;line-height:1.6}
+  .problems{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:24px;margin-top:38px}
+  .problem{border-top:1px solid var(--ink);padding-top:13px}
+  .problem .num{display:block;font-size:9px;letter-spacing:.16em;color:var(--meta)}
+  .problem h3{margin:8px 0 6px;font-size:11.5px;line-height:1.5;letter-spacing:.06em;text-transform:uppercase;font-weight:700}
+  .problem p{margin:0;font-size:12px;line-height:1.75;color:var(--muted)}
   .callout{
-    margin-top:16px;padding:18px 20px;
-    border:1px solid var(--line);border-left:3px solid var(--green);border-radius:0 10px 10px 0;
-    background:linear-gradient(90deg,rgba(118,185,0,.07),rgba(118,185,0,0) 55%),var(--panel);
+    margin-top:30px;max-width:820px;padding:14px 16px;
+    border:1px solid var(--line-strong);border-left:3px solid var(--accent);
+    font-size:12px;line-height:1.8;color:var(--muted);
   }
-  .callout p{margin:0;color:var(--muted);font-size:.9375rem}
-  .callout strong{color:var(--fg)}
+  .callout strong{color:var(--ink)}
 
-  /* features */
-  .feature-group{padding-block:clamp(30px,4.5vw,48px);border-top:1px solid var(--line-soft)}
-  .feature-group:first-of-type{border-top:0;padding-top:0}
-  .feature{display:grid;grid-template-columns:minmax(0,1.04fr) minmax(0,.96fr);gap:clamp(22px,3.5vw,42px);align-items:start}
-  .feature h3{font-size:clamp(1.28rem,2.4vw,1.55rem);margin:0 0 10px}
-  .feature .copy-body{color:var(--muted);font-size:.9875rem}
-  .feature .copy-body code{white-space:nowrap}
+  /* features on blueprint grid */
+  .blueprint{
+    background-color:var(--stone);
+    background-image:
+      repeating-linear-gradient(0deg,rgba(10,10,10,.045) 0 1px,transparent 1px 32px),
+      repeating-linear-gradient(90deg,rgba(10,10,10,.045) 0 1px,transparent 1px 32px);
+    border-top:1px solid var(--line);
+    border-bottom:1px solid var(--line);
+  }
+  .fcards{display:flex;flex-direction:column;gap:24px;margin-top:38px}
+  .fcard{background:var(--paper);border:1px solid var(--line-strong)}
+  .fcard-head{
+    display:flex;align-items:center;justify-content:space-between;gap:12px;
+    padding:9px 15px;border-bottom:1px solid var(--line);
+    font-size:9.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);
+  }
+  .fcard-head .idx{color:var(--ink);font-weight:700}
+  .fcard-body{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px;padding:20px 15px 22px}
+  .fcard h3{margin:0 0 10px;font-size:12px;letter-spacing:.06em;text-transform:uppercase;font-weight:700}
+  .fcard p{margin:0;font-size:12px;line-height:1.8;color:var(--muted);max-width:54ch}
   .snippet{
-    margin:0;padding:16px 18px;overflow-x:auto;
-    background:#0c131d;border:1px solid var(--line);border-radius:11px;
-    font-family:var(--mono);font-size:12.75px;line-height:1.8;color:var(--fg);
-    white-space:pre;scrollbar-width:thin;scrollbar-color:#30363d transparent;
+    margin:0;background:var(--dark);border:1px solid var(--ink);color:#e6edf3;
+    padding:14px 16px;white-space:pre-wrap;overflow-wrap:anywhere;
+    font:400 11.5px/1.85 var(--mono);
   }
-  .snippet code{font:inherit}
-  .snippet::-webkit-scrollbar{height:6px}
-  .snippet::-webkit-scrollbar-thumb{background:#30363d;border-radius:3px}
-  .snippet .p{color:var(--green)}
-  .snippet .c{color:var(--muted)}
-  .snippet .y{color:var(--amber)}
-  .snippet .ok{color:var(--mint)}
-
-  .checkpanel{background:#0c131d;border:1px solid var(--line);border-radius:11px;padding:16px 18px}
-  .checkpanel-cmd{margin:0 0 12px;font-family:var(--mono);font-size:12.75px;line-height:1.7;color:var(--fg)}
-  .checkpanel-cmd .p{color:var(--green)}
-  .checks{list-style:none;margin:0;padding:0;display:grid;gap:9px;font-size:.9rem;color:var(--muted)}
-  .checks li{display:flex;gap:10px;align-items:flex-start;line-height:1.5}
-  .checks .tick{color:var(--green);flex:none;font-family:var(--mono);font-size:.9em;line-height:1.6}
-
-  .shot{
-    margin:clamp(22px,3vw,30px) 0 0;
-    border:1px solid var(--line);border-radius:12px;overflow:hidden;
-    background:var(--panel);box-shadow:0 44px 90px -64px rgba(0,0,0,1);
+  .snippet .p{color:var(--accent)}
+  .snippet .c{color:#8b949e}
+  .snippet .y{color:#e3b341}
+  .snippet .ok{color:#7ee787}
+  .checks{background:var(--dark);border:1px solid var(--ink);color:#e6edf3;padding:14px 16px;font:400 11.5px/1.8 var(--mono)}
+  .checks .check-cmd{margin:0;color:#e6edf3}
+  .checks .check-cmd .p{color:var(--accent)}
+  .checks ul{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:7px;font-size:11.5px;line-height:1.6;color:#c9d1d9}
+  .checks li{display:flex;gap:8px}
+  .checks .tick{color:var(--accent);flex:none}
+  .fcard figure{margin:0;border-top:1px solid var(--line)}
+  .fcard figure img{width:100%;background:var(--dark);border-bottom:1px solid var(--line)}
+  .fcard figcaption,.shot figcaption{
+    display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 14px;
+    padding:8px 15px;font-size:9.5px;letter-spacing:.04em;color:var(--muted);
   }
-  .shot img{width:100%;background:var(--panel)}
-  .shot figcaption{
-    display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:6px 16px;
-    padding:10px 14px;border-top:1px solid var(--line);background:#0c131d;
-    color:var(--muted);font-size:.8125rem;line-height:1.5;
-  }
-  .shot figcaption a{color:var(--muted);text-decoration:none}
-  .shot figcaption a:hover{color:var(--green);text-decoration:underline}
+  .fcard figcaption a,.shot figcaption a{color:var(--muted);text-decoration:none}
+  .fcard figcaption a:hover,.shot figcaption a:hover{color:var(--ink);text-decoration:underline}
 
-  /* how install works */
-  .steps{list-style:none;margin:clamp(26px,3.4vw,34px) 0 0;padding:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px}
-  .step{position:relative;padding-top:18px;border-top:1px solid var(--line)}
-  .step::before{content:"";position:absolute;top:-1px;left:0;width:34px;height:2px;background:var(--green)}
-  .stepnum{font-family:var(--mono);font-size:11px;font-weight:600;letter-spacing:.14em;color:var(--green)}
-  .step h3{font-size:.9375rem;margin:10px 0 6px}
-  .step p{margin:0;color:var(--muted);font-size:.9rem;line-height:1.6}
-  .step code{font-size:.85em;white-space:nowrap}
-
-  .subhead{font-size:1.05rem;margin:clamp(34px,4vw,46px) 0 4px}
-  .subnote{margin:0;color:var(--muted);font-size:.9rem;max-width:64ch}
-
-  .tablewrap{
-    margin-top:16px;border:1px solid var(--line);border-radius:12px;overflow-x:auto;
-    background:var(--panel);scrollbar-width:thin;scrollbar-color:#30363d transparent;
+  /* install ledger */
+  .ledger{margin-top:38px;border:1px solid var(--ink);background:var(--paper)}
+  .ledger table{width:100%;border-collapse:collapse;table-layout:fixed}
+  .ledger .c-stage{width:150px}
+  .ledger .c-check{width:220px}
+  .ledger caption{
+    caption-side:top;text-align:left;
+    background:var(--ink);color:#fff;padding:10px 14px;
+    font:700 9.5px/1.4 var(--mono);letter-spacing:.14em;text-transform:uppercase;
   }
-  .tablewrap::-webkit-scrollbar{height:6px}
-  .tablewrap::-webkit-scrollbar-thumb{background:#30363d;border-radius:3px}
-  table{width:100%;min-width:540px;border-collapse:collapse;font-size:.9rem}
-  caption{text-align:left;padding:12px 16px 0;color:var(--muted);font-size:.8125rem}
-  th,td{padding:12px 16px;text-align:left;vertical-align:top;border-bottom:1px solid var(--line-soft)}
-  th{
-    font-family:var(--mono);font-size:10.5px;font-weight:600;letter-spacing:.11em;text-transform:uppercase;
-    color:var(--muted);background:#0c131d;
+  .ledger caption .dot{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--accent);margin-right:8px;vertical-align:1px}
+  .ledger caption em{font-style:normal;color:#a1a1aa;font-weight:400;float:right;letter-spacing:.1em}
+  .ledger thead th{
+    background:var(--ink);color:#a1a1aa;text-align:left;
+    padding:0 14px 10px;border-top:1px solid #27272a;
+    font:500 9px/1.4 var(--mono);letter-spacing:.14em;text-transform:uppercase;
   }
-  tbody tr:last-child td{border-bottom:0}
-  td:first-child{white-space:nowrap;color:var(--fg)}
-  td code{white-space:nowrap}
-  td.muted{color:var(--muted)}
+  .ledger tbody td{padding:14px;border-top:1px solid var(--line);vertical-align:top;font-size:12px;line-height:1.7}
+  .ledger tbody tr:first-child td{border-top:1px solid #27272a}
+  .ledger .stage{white-space:nowrap}
+  .ledger .stage .n{font-size:9px;letter-spacing:.16em;color:var(--meta)}
+  .ledger .stage b{display:block;margin-top:4px;font-size:11px;letter-spacing:.06em;text-transform:uppercase}
+  .ledger .what{color:#27272a}
+  .ledger .check{font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+
+  .profiles-title{
+    margin:34px 0 0;font:700 10px/1.4 var(--mono);letter-spacing:.14em;
+    text-transform:uppercase;color:var(--muted);
+  }
+  .profiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:12px}
+  .profile{border:1px solid var(--line-strong);background:var(--stone);padding:14px 15px}
+  .profile .flag{font-size:10px;letter-spacing:.04em;color:var(--muted)}
+  .profile .size{font-family:var(--display);color:var(--ink);font-size:31px;line-height:1;margin:9px 0 7px;text-transform:uppercase}
+  .profile p{margin:0;font-size:10.5px;line-height:1.7;color:var(--muted)}
+
+  .shot{margin:28px 0 0;border:1px solid var(--line-strong);background:var(--paper)}
+  .shot img{width:100%;background:var(--dark);border-bottom:1px solid var(--line)}
 
   /* limits */
-  .limits{
-    display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;
-    background:var(--line);border:1px solid var(--line);border-radius:14px;overflow:hidden;
-    margin-top:clamp(26px,3.4vw,34px);
-  }
-  .limit{background:var(--panel);padding:clamp(18px,2.6vw,26px)}
-  .limit h3{display:flex;align-items:center;gap:9px;font-size:1rem;margin:0 0 8px}
-  .limit h3::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--amber);flex:none}
-  .limit p{margin:0;color:var(--muted);font-size:.9375rem;line-height:1.6}
-  .limits-foot{margin:16px 0 0;color:var(--muted);font-size:.9rem}
+  .limits{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px 28px;margin-top:38px}
+  .limit{border-top:1px solid var(--ink);padding-top:13px}
+  .limit .num{display:block;font-size:9px;letter-spacing:.16em;color:var(--meta)}
+  .limit h3{margin:8px 0 6px;font-size:11.5px;letter-spacing:.06em;text-transform:uppercase;font-weight:700}
+  .limit p{margin:0;font-size:12px;line-height:1.8;color:var(--muted)}
+  .limits-foot{margin-top:22px;font-size:11px;color:var(--muted)}
 
   /* footer */
-  .site-footer{border-top:1px solid var(--line);padding-block:clamp(36px,5vw,54px);background:var(--bg)}
-  .foot-top{display:flex;flex-wrap:wrap;gap:28px;align-items:flex-start;justify-content:space-between}
-  .foot-brand .brand{font-size:1.3rem}
-  .foot-brand p{margin:10px 0 0;color:var(--muted);font-size:.9rem;max-width:46ch}
-  .foot-links{display:flex;flex-wrap:wrap;gap:10px 24px;margin:0;padding:0;list-style:none;font-size:.9rem}
-  .foot-links a{color:var(--muted)}
-  .foot-links a:hover{color:var(--green)}
-  .foot-legal{
-    display:flex;flex-wrap:wrap;gap:8px 24px;justify-content:space-between;
-    margin-top:clamp(26px,4vw,38px);padding-top:18px;border-top:1px solid var(--line-soft);
-    color:var(--muted);font-size:.8125rem;line-height:1.6;
+  .site-footer{background:var(--ink);color:var(--line);padding:36px 0 26px}
+  .footer-top{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:24px}
+  .footer-brand .wordmark{font-size:22px}
+  .footer-brand p{margin:10px 0 0;max-width:44ch;font-size:10.5px;line-height:1.7;color:#a1a1aa}
+  .footer-links{display:flex;flex-wrap:wrap;gap:10px 22px;margin:0;padding:0;list-style:none;font-size:9.5px;letter-spacing:.14em;text-transform:uppercase}
+  .footer-links a{color:var(--line);text-decoration:none}
+  .footer-links a:hover{color:var(--accent);text-decoration:underline;text-underline-offset:3px}
+  .footer-legal{
+    display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px 24px;
+    margin-top:28px;padding-top:16px;border-top:1px solid #27272a;
+    font-size:9.5px;line-height:1.7;color:#a1a1aa;
   }
-  .foot-legal p{margin:0;max-width:74ch}
+  .footer-legal p{max-width:78ch}
+  .footer-legal a{color:var(--line)}
 
-  @media (max-width:860px){
-    .feature{grid-template-columns:1fr}
-    .steps{grid-template-columns:repeat(2,minmax(0,1fr))}
-    .limits{grid-template-columns:1fr}
+  /* ---------- responsive ---------- */
+  @media (max-width:900px){
+    .fcard-body{grid-template-columns:1fr;gap:20px}
   }
   @media (max-width:760px){
     .nav{display:none}
-    .gh{margin-left:auto}
+    .menu-btn{display:inline-flex;align-items:center}
+    .header-cta{margin-left:auto}
+    .menu-btn{margin-left:0}
+  }
+  @media (max-width:900px){
+    .problems{grid-template-columns:repeat(2,minmax(0,1fr))}
+  }
+  @media (max-width:720px){
+    .hero{padding-top:40px}
+    .section{padding:48px 0}
+    .ledger thead{display:none}
+    .ledger table,.ledger tbody,.ledger tr,.ledger td{display:block;width:100%}
+    .ledger table{border-collapse:collapse}
+    .ledger tbody tr{border-top:1px solid var(--line);padding:14px}
+    .ledger tbody tr:first-child{border-top:1px solid #27272a}
+    .ledger tbody td{border:0;padding:0}
+    .ledger tbody td+td{margin-top:10px}
+    .ledger tbody td::before{
+      content:attr(data-label);display:block;margin-bottom:3px;
+      font-size:9px;letter-spacing:.14em;text-transform:uppercase;color:var(--meta);
+    }
+    .ledger .stage::before{display:none}
+    .profiles{grid-template-columns:1fr}
   }
   @media (max-width:640px){
-    .problems{grid-template-columns:1fr}
+    .limits{grid-template-columns:1fr}
   }
-  @media (max-width:700px){
-    pre.cmd,.snippet{
-      -webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 26px),transparent);
-      mask-image:linear-gradient(90deg,#000 calc(100% - 26px),transparent);
-    }
+  @media (max-width:560px){
+    .header-inner{gap:10px}
+    .wordmark{font-size:20px}
+    .header-cta{height:30px;padding:0 11px;gap:6px;font-size:8px;letter-spacing:.1em}
+    .menu-btn{height:30px;padding:0 11px;font-size:8.5px}
   }
-  @media (max-width:520px){
-    .steps{grid-template-columns:1fr}
-    .cmdrow{padding:13px 14px}
-    .install-note{padding-inline:14px}
-    .facts{gap:8px 18px}
+  @media (max-width:560px){
+    .problems{grid-template-columns:1fr;gap:20px}
+    .cmdrow{grid-template-columns:minmax(0,1fr) auto;gap:6px 8px}
+    .cmd-os{grid-column:1 / -1}
+    .cmd{font-size:11.5px}
+    .cmdrow{align-items:start}
+    .cmdrow .copy{margin-top:2px}
+    .spec{gap:4px 14px;padding:9px 12px}
+    .spec li+li::before{content:none}
   }
+  @media (max-width:480px){
+    .demo-sub{display:none}
+  }
+  @media (max-width:440px){
+    h1{font-size:2.35rem}
+    .btn{width:100%}
+  }
+
+  main section[id],#main{scroll-margin-top:72px}
 
   @media (prefers-reduced-motion: no-preference){
     html{scroll-behavior:smooth}
@@ -344,17 +423,27 @@
 
 <header class="site-header">
   <div class="wrap header-inner">
-    <a class="brand" href="#top" aria-label="CudaMgr — back to top">cuda<span>mgr</span></a>
+    <a class="wordmark" href="#top" aria-label="CudaMgr — back to top">cuda<span>mgr</span></a>
     <nav class="nav" aria-label="Primary">
       <a href="#problem">Problem</a>
       <a href="#features">Features</a>
-      <a href="#install">How install works</a>
+      <a href="#install">Install</a>
       <a href="#limits">Limits</a>
     </nav>
-    <a class="gh" href="https://github.com/cudamgr/cudamgr">
-      <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 .5C5.73.5.5 5.73.5 12c0 5.1 3.29 9.42 7.86 10.95.58.11.79-.25.79-.56v-2c-3.2.7-3.87-1.54-3.87-1.54-.53-1.34-1.29-1.7-1.29-1.7-1.05-.72.08-.71.08-.71 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.23-1.28-5.23-5.7 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11 11 0 0 1 5.8 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.84 1.19 3.1 0 4.43-2.69 5.41-5.25 5.69.41.36.78 1.06.78 2.14v3.17c0 .31.2.68.8.56A11.5 11.5 0 0 0 23.5 12C23.5 5.73 18.27.5 12 .5z"/></svg>
-      GitHub
+    <a class="header-cta" href="https://github.com/cudamgr/cudamgr/releases/latest">
+      Download
+      <svg viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M6 1v8.5M2.6 6.2 6 9.6l3.4-3.4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square"/></svg>
     </a>
+    <button class="menu-btn" id="menu-button" type="button" aria-expanded="false" aria-controls="menu-panel">Menu</button>
+  </div>
+  <div class="menu-panel" id="menu-panel" hidden>
+    <nav aria-label="Mobile">
+      <a href="#problem">Problem</a>
+      <a href="#features">Features</a>
+      <a href="#install">Install</a>
+      <a href="#limits">Limits</a>
+    </nav>
+    <a class="menu-cta" href="https://github.com/cudamgr/cudamgr/releases/latest">Download</a>
   </div>
 </header>
 
@@ -362,100 +451,112 @@
 
   <section class="hero" aria-labelledby="hero-title">
     <div class="wrap">
-      <p class="eyebrow"><span class="dot" aria-hidden="true"></span>Open source · Apache-2.0 · Rust</p>
-      <h1 class="wordmark" id="hero-title" aria-label="CudaMgr">cuda<span>mgr</span></h1>
-      <p class="tagline"><em>nvm for CUDA</em> — switch toolkit versions in one command</p>
-      <p class="lede">Install CUDA 11.8 and 12.6 side by side, then switch per shell or per project. CudaMgr pulls NVIDIA's own redistributables, verifies every SHA256, and unpacks them under <code>~/.cudamgr</code> — no sudo, nothing system-wide.</p>
+      <p class="eyebrow"><span class="dot" aria-hidden="true"></span>Open source · Rust · Apache-2.0</p>
+      <h1 id="hero-title">
+        <span>NVM for CUDA.</span>
+        <span>Switch versions</span>
+        <span>in one command.</span>
+      </h1>
+      <p class="hero-lead">Install CUDA 11.8 and 12.6 side by side, then switch per shell or per project. NVIDIA's own redistributables, SHA256-verified, unpacked under <code>~/.cudamgr</code> — no root, nothing system-wide.</p>
 
-      <div class="install" role="group" aria-label="Install CudaMgr">
+      <div class="cta-row">
+        <a class="btn btn--fill" href="https://github.com/cudamgr/cudamgr/releases/latest">
+          Download CudaMgr
+          <svg viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M6 1v8.5M2.6 6.2 6 9.6l3.4-3.4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square"/></svg>
+        </a>
+        <a class="btn btn--ghost" href="https://github.com/cudamgr/cudamgr">View on GitHub</a>
+      </div>
+      <p class="meta"><span>0.1.x</span><span>Windows + Linux</span><span>No root</span></p>
+
+      <div class="cmdbox" role="group" aria-label="Install CudaMgr">
         <div class="cmdrow">
-          <div class="cmdhead">
-            <span class="os">Linux<span class="arch">x86_64</span></span>
-            <button class="copy" type="button" data-copy="cmd-linux" aria-describedby="cmd-linux-label">Copy</button>
-            <span class="sr-only" id="cmd-linux-label">the Linux x86_64 install command</span>
-          </div>
-          <div class="cmdline">
-            <span class="prompt" aria-hidden="true">$</span>
-            <pre class="cmd" id="cmd-linux" tabindex="0" role="region" aria-label="Linux install command"><code>curl -fsSL https://raw.githubusercontent.com/cudamgr/cudamgr/main/install.sh | sh</code></pre>
-          </div>
+          <span class="cmd-os">Linux</span>
+          <pre class="cmd" id="cmd-linux" tabindex="0" role="region" aria-label="Linux install command"><code><span class="p">$</span> curl -fsSL https://raw.githubusercontent.com/cudamgr/cudamgr/main/install.sh | sh</code></pre>
+          <button class="copy" type="button" data-copy="cmd-linux" aria-describedby="cmd-linux-label">Copy</button>
+          <span class="sr-only" id="cmd-linux-label">the Linux install command</span>
         </div>
         <div class="cmdrow">
-          <div class="cmdhead">
-            <span class="os">Windows<span class="arch">PowerShell</span></span>
-            <button class="copy" type="button" data-copy="cmd-windows" aria-describedby="cmd-windows-label">Copy</button>
-            <span class="sr-only" id="cmd-windows-label">the Windows PowerShell install command</span>
-          </div>
-          <div class="cmdline">
-            <span class="prompt" aria-hidden="true">&gt;</span>
-            <pre class="cmd" id="cmd-windows" tabindex="0" role="region" aria-label="Windows PowerShell install command"><code>irm https://raw.githubusercontent.com/cudamgr/cudamgr/main/install.ps1 | iex</code></pre>
-          </div>
+          <span class="cmd-os">Windows</span>
+          <pre class="cmd" id="cmd-windows" tabindex="0" role="region" aria-label="Windows PowerShell install command"><code><span class="p">&gt;</span> irm https://raw.githubusercontent.com/cudamgr/cudamgr/main/install.ps1 | iex</code></pre>
+          <button class="copy" type="button" data-copy="cmd-windows" aria-describedby="cmd-windows-label">Copy</button>
+          <span class="sr-only" id="cmd-windows-label">the Windows PowerShell install command</span>
         </div>
-        <p class="install-note">Both scripts download a prebuilt release, verify its published SHA256, and install to <code>~/.local/bin</code> on Linux or <code>%LOCALAPPDATA%\cudamgr\bin</code> on Windows. No Rust toolchain needed.</p>
         <span class="sr-only" role="status" aria-live="polite" id="copy-status"></span>
       </div>
 
-      <ul class="facts">
-        <li>Windows + Linux</li>
-        <li>~4 MB single binary</li>
+      <figure class="demo">
+        <figcaption class="demo-bar">
+          <span class="label"><span class="dot" aria-hidden="true"></span>Live demo<span class="demo-sub"> · cudamgr use 11.8</span></span>
+          <button class="demo-toggle" id="demo-toggle" type="button" aria-label="Pause the animated demo">Pause demo</button>
+        </figcaption>
+        <div class="demo-stage">
+          <img id="demo-gif" src="../assets/demo/switch.gif" width="1180" height="470" fetchpriority="high" decoding="async"
+               alt="Animated terminal demo: cudamgr list shows 11.8.0 active and 12.6.3 installed next to a system CUDA 13.5; after cudamgr init, entering legacy-vision makes nvcc report 11.8, and entering llm-finetune makes nvcc report 12.6 in the same shell.">
+          <img id="demo-still" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" data-src="demo-poster.png" width="1180" height="470" alt="Static frame of the demo: cudamgr current reports 12.6.3, pinned by llm-finetune/.cuda-version." hidden>
+        </div>
+      </figure>
+
+      <ul class="spec" aria-label="At a glance">
+        <li>SHA256 verified</li>
         <li>No root</li>
-        <li>Apache-2.0</li>
+        <li>~4 MB binary</li>
+        <li>Windows + Linux</li>
+        <li>Driver untouched</li>
       </ul>
     </div>
   </section>
 
   <section class="section" id="problem" aria-labelledby="problem-title">
     <div class="wrap">
-      <div class="section-head">
-        <p class="kicker">The problem</p>
-        <h2 id="problem-title">Your machine has one <code>nvcc</code></h2>
-        <p class="sub">Your projects want different ones. Every workaround either installs a single system-wide toolkit or quietly replaces the one you already have.</p>
-      </div>
+      <p class="kicker"><span class="dot" aria-hidden="true"></span>The problem</p>
+      <h2 id="problem-title"><span class="line">Your machine has</span> <span class="line">one nvcc</span></h2>
+      <p class="section-sub">Your projects want different ones. Every workaround either installs a single system-wide toolkit or quietly replaces the one you already have.</p>
 
       <div class="problems">
-        <article class="pcard">
-          <p class="num">01</p>
+        <article class="problem">
+          <span class="num">01</span>
           <h3>Every project wants a different toolkit</h3>
           <p>A model repo built for 11.8 and a new project on 12.6 need different compilers, headers and runtimes. One global install cannot serve both.</p>
         </article>
-        <article class="pcard">
-          <p class="num">02</p>
-          <h3><code>apt</code> installs one toolkit, system-wide</h3>
+        <article class="problem">
+          <span class="num">02</span>
+          <h3>apt installs one toolkit, system-wide</h3>
           <p>The distro package installs a single CUDA for the whole machine and needs root. Switching versions means another system-wide install.</p>
         </article>
-        <article class="pcard">
-          <p class="num">03</p>
+        <article class="problem">
+          <span class="num">03</span>
           <h3>The Windows .exe replaces the last one</h3>
           <p>NVIDIA's Windows installer is a ~3 GB download that replaces the previous toolkit instead of keeping it alongside.</p>
         </article>
-        <article class="pcard">
-          <p class="num">04</p>
+        <article class="problem">
+          <span class="num">04</span>
           <h3>The driver caps the CUDA you can run</h3>
           <p>A newer toolkit will not run on an older driver — and you usually find out only after the download finishes.</p>
         </article>
       </div>
 
       <div class="callout">
-        <p><strong>Who this is for.</strong> If you have root and Docker, <code>apt install cuda-toolkit-12-6</code>, conda or an <code>nvidia/cuda</code> image may serve you fine. CudaMgr is for the machines where they do not: Windows, locked-down laptops without root, and anyone who has downloaded 4 GB only to discover their driver caps an older CUDA.</p>
+        <p><strong>Who this is for.</strong> If you have root and Docker, <code>apt install cuda-toolkit-12-6</code>, conda or an <code>nvidia/cuda</code> image may serve you fine. CudaMgr is for the machines where they do not: Windows, locked-down laptops without root, and anyone who has downloaded a full toolkit only to discover their driver caps an older CUDA.</p>
       </div>
     </div>
   </section>
 
-  <section class="section" id="features" aria-labelledby="features-title">
+  <section class="section blueprint" id="features" aria-labelledby="features-title">
     <div class="wrap">
-      <div class="section-head">
-        <p class="kicker">What it does</p>
-        <h2 id="features-title">Three commands do the work</h2>
-        <p class="sub">CudaMgr never edits your system CUDA install or your driver. It prints shell code and lets your shell apply it.</p>
-      </div>
+      <p class="kicker"><span class="dot" aria-hidden="true"></span>What it does</p>
+      <h2 id="features-title"><span class="line">Three commands</span> <span class="line">do the work</span></h2>
+      <p class="section-sub">CudaMgr never edits your system CUDA install or your driver. It prints shell code and lets your shell apply it.</p>
 
-      <div class="feature-group">
-        <div class="feature">
-          <div>
-            <p class="kicker">01 · Switch</p>
-            <h3>Switch toolkits in one command</h3>
-            <p class="copy-body"><code>cudamgr use 11.8</code> makes a version the default. <code>eval "$(cudamgr env)"</code> applies it to the current shell: it exports <code>CUDA_HOME</code>, <code>CUDA_PATH</code>, <code>PATH</code> and <code>LD_LIBRARY_PATH</code>, and removes any previously activated version so two toolkits cannot stack.</p>
-          </div>
-          <pre class="snippet" tabindex="0" role="region" aria-label="Terminal example: list, switch to 11.8, then check nvcc"><code><span class="p">$</span> cudamgr list
+      <div class="fcards">
+
+        <article class="fcard">
+          <div class="fcard-head"><span><span class="idx">01</span> / Switch</span><span>cudamgr use</span></div>
+          <div class="fcard-body">
+            <div>
+              <h3>Switch toolkits in one command</h3>
+              <p><code>cudamgr use 11.8</code> makes a version the default. <code>eval "$(cudamgr env)"</code> applies it to the current shell: it exports <code>CUDA_HOME</code>, <code>CUDA_PATH</code>, <code>PATH</code> and <code>LD_LIBRARY_PATH</code>, and removes any previously activated version so two toolkits cannot stack.</p>
+            </div>
+            <pre class="snippet" tabindex="0" role="region" aria-label="Terminal example: list, switch to 11.8, then check nvcc"><code><span class="p">$</span> cudamgr list
   <span class="y">12.6.3</span>  <span class="c">~/.cudamgr/versions/12.6.3</span>  <span class="ok">(active)</span>
   <span class="y">11.8.0</span>  <span class="c">~/.cudamgr/versions/11.8.0</span>
 
@@ -465,123 +566,135 @@
 <span class="p">$</span> eval "$(cudamgr env)"
 <span class="p">$</span> nvcc --version
 <span class="c">Cuda compilation tools, release 11.8, V11.8.89</span></code></pre>
-        </div>
-        <figure class="shot">
-          <img src="../assets/gallery/02-switch.png" width="1270" height="760" loading="lazy" decoding="async"
-               alt="A terminal showing cudamgr list with 12.6.3 active and 11.8.0 installed, then cudamgr use 11.8 reporting that the active version is now 11.8.0, then nvcc --version reporting release 11.8.">
-          <figcaption>
-            <span>One command, and <code>nvcc</code> follows.</span>
-            <a href="../assets/gallery/02-switch.png" aria-label="Open the switch screenshot at full size">Full size</a>
-          </figcaption>
-        </figure>
-      </div>
-
-      <div class="feature-group">
-        <div class="feature">
-          <div>
-            <p class="kicker">02 · Pin</p>
-            <h3>A toolkit per project, like <code>.nvmrc</code></h3>
-            <p class="copy-body"><code>cudamgr pin 12.6</code> writes a one-line <code>.cuda-version</code> you commit next to <code>CMakeLists.txt</code>. Add the hook from <code>cudamgr init</code> to your shell profile once, and the nearest <code>.cuda-version</code> — walking up from the current directory — decides which toolkit a shell sees.</p>
           </div>
-          <pre class="snippet" tabindex="0" role="region" aria-label="Terminal example: add the shell hook once, pin a version, and check which version is active"><code><span class="c"># once, in your shell profile</span>
+          <figure>
+            <img src="../assets/gallery/02-switch.png" width="1270" height="760" loading="lazy" decoding="async"
+                 alt="A terminal showing cudamgr list with 12.6.3 active and 11.8.0 installed, then cudamgr use 11.8 reporting that the active version is now 11.8.0, then nvcc --version reporting release 11.8.">
+            <figcaption>
+              <span>cudamgr list · use 11.8 · nvcc --version</span>
+              <a href="../assets/gallery/02-switch.png" aria-label="Open the switch screenshot at full size">Full size</a>
+            </figcaption>
+          </figure>
+        </article>
+
+        <article class="fcard">
+          <div class="fcard-head"><span><span class="idx">02</span> / Pin</span><span>.cuda-version</span></div>
+          <div class="fcard-body">
+            <div>
+              <h3>A toolkit per project, like .nvmrc</h3>
+              <p><code>cudamgr pin 12.6</code> writes a one-line <code>.cuda-version</code> you commit next to <code>CMakeLists.txt</code>. Add the hook from <code>cudamgr init</code> to your shell profile once, and the nearest <code>.cuda-version</code> — walking up from the current directory — decides which toolkit a shell sees.</p>
+            </div>
+            <pre class="snippet" tabindex="0" role="region" aria-label="Terminal example: add the shell hook once, pin a version, and check which version is active"><code><span class="c"># once, in your shell profile</span>
 <span class="p">$</span> eval "$(cudamgr init)"
 
 <span class="p">$</span> cudamgr pin 12.6
 <span class="p">$</span> cudamgr current
   <span class="c">Version   </span><span class="y">12.6.3</span>
   <span class="c">Selected  pinned by llm-finetune/.cuda-version</span></code></pre>
-        </div>
-        <figure class="shot">
-          <img src="../assets/gallery/03-project.png" width="1270" height="760" loading="lazy" decoding="async"
-               alt="A terminal in ~/src: legacy-vision/.cuda-version contains 11.8.0 and cudamgr current reports it was pinned by that file; after cd ../llm-finetune, cudamgr current reports 12.6.3 pinned there, and nvcc reports a different version in the same shell.">
-          <figcaption>
-            <span>Two repositories, two pins, one shell.</span>
-            <a href="../assets/gallery/03-project.png" aria-label="Open the per-project pinning screenshot at full size">Full size</a>
-          </figcaption>
-        </figure>
-      </div>
+          </div>
+          <figure>
+            <img src="../assets/gallery/03-project.png" width="1270" height="760" loading="lazy" decoding="async"
+                 alt="A terminal in ~/src: legacy-vision/.cuda-version contains 11.8.0 and cudamgr current reports it was pinned by that file; after cd ../llm-finetune, cudamgr current reports 12.6.3 pinned there, and nvcc reports a different version in the same shell.">
+            <figcaption>
+              <span>Two repositories · two pins · one shell</span>
+              <a href="../assets/gallery/03-project.png" aria-label="Open the per-project pinning screenshot at full size">Full size</a>
+            </figcaption>
+          </figure>
+        </article>
 
-      <div class="feature-group">
-        <div class="feature">
-          <div>
-            <p class="kicker">03 · Doctor</p>
-            <h3>Know before you download</h3>
-            <p class="copy-body"><code>cudamgr doctor</code> reads your GPU and driver, then reports the newest CUDA your driver actually supports — before you spend 4 GB finding out it will not run. Missing prerequisites come with a suggested fix instead of a bare error.</p>
+        <article class="fcard">
+          <div class="fcard-head"><span><span class="idx">03</span> / Doctor</span><span>cudamgr doctor</span></div>
+          <div class="fcard-body">
+            <div>
+              <h3>Know before you download</h3>
+              <p><code>cudamgr doctor</code> reads your GPU and driver, then reports the newest CUDA your driver actually supports — before you spend 3.3 GB finding out it will not run. The bundled driver table stops at CUDA 13.1, so newer drivers are reported as “13.1 or newer”. Missing prerequisites come with a suggested fix instead of a bare error.</p>
+            </div>
+            <div class="checks">
+              <p class="check-cmd"><span class="p">$</span> cudamgr doctor</p>
+              <ul>
+                <li><span class="tick" aria-hidden="true">✓</span>GPU model and compute capability</li>
+                <li><span class="tick" aria-hidden="true">✓</span>Driver version, and the newest CUDA it supports</li>
+                <li><span class="tick" aria-hidden="true">✓</span>Compiler and free space on the target filesystem</li>
+                <li><span class="tick" aria-hidden="true">✓</span>A suggested fix when a prerequisite is missing</li>
+              </ul>
+            </div>
           </div>
-          <div class="checkpanel">
-            <p class="checkpanel-cmd"><span class="p">$</span> cudamgr doctor</p>
-            <ul class="checks">
-              <li><span class="tick" aria-hidden="true">✓</span>GPU model and compute capability</li>
-              <li><span class="tick" aria-hidden="true">✓</span>Driver version, and the newest CUDA it supports</li>
-              <li><span class="tick" aria-hidden="true">✓</span>Compiler and free space on the target filesystem</li>
-              <li><span class="tick" aria-hidden="true">✓</span>A suggested fix when a prerequisite is missing</li>
-            </ul>
-          </div>
-        </div>
-        <figure class="shot">
-          <img src="../assets/gallery/01-doctor.png" width="1270" height="760" loading="lazy" decoding="async"
-               alt="A terminal running cudamgr doctor on Arch Linux: GeForce GTX 1650 Mobile on compute 7.5, driver 620.85.02, compiler not detected, 46 GB free, status Compatible (Prerequisites Missing), followed by cudamgr list --available listing CUDA 13.1 down to 9.0.">
-          <figcaption>
-            <span>doctor on Arch Linux: GPU, driver, compiler, storage.</span>
-            <a href="../assets/gallery/01-doctor.png" aria-label="Open the doctor screenshot at full size">Full size</a>
-          </figcaption>
-        </figure>
+          <figure>
+            <img src="../assets/gallery/01-doctor.png" width="1270" height="760" loading="lazy" decoding="async"
+                 alt="A terminal running cudamgr doctor on Arch Linux: GeForce GTX 1650 Mobile on compute 7.5, driver 620.85.02, compiler not detected, 46 GB free, status Compatible (Prerequisites Missing), followed by cudamgr list --available listing CUDA 13.1 down to 9.0.">
+            <figcaption>
+              <span>doctor · GPU, driver, compiler, storage</span>
+              <a href="../assets/gallery/01-doctor.png" aria-label="Open the doctor screenshot at full size">Full size</a>
+            </figcaption>
+          </figure>
+        </article>
+
       </div>
     </div>
   </section>
 
   <section class="section" id="install" aria-labelledby="install-title">
     <div class="wrap">
-      <div class="section-head">
-        <p class="kicker">Under the hood</p>
-        <h2 id="install-title">How cudamgr install works</h2>
-        <p class="sub">NVIDIA's own redistributables, verified against NVIDIA's own manifest, unpacked into your home directory.</p>
-      </div>
+      <p class="kicker"><span class="dot" aria-hidden="true"></span>Under the hood</p>
+      <h2 id="install-title">How an install works</h2>
+      <p class="section-sub">NVIDIA's own redistributables, verified against NVIDIA's own manifest, unpacked into your home directory.</p>
 
-      <ol class="steps">
-        <li class="step">
-          <span class="stepnum">01</span>
-          <h3>Resolve</h3>
-          <p>Reads NVIDIA's redistributable manifest for the requested version and picks the x86_64 components for your profile.</p>
-        </li>
-        <li class="step">
-          <span class="stepnum">02</span>
-          <h3>Verify</h3>
-          <p>Downloads over HTTPS and checks every archive against the SHA256 published in NVIDIA's redist manifest. A mismatch aborts the install and deletes the partial file.</p>
-        </li>
-        <li class="step">
-          <span class="stepnum">03</span>
-          <h3>Extract</h3>
-          <p>Unpacks under <code>~/.cudamgr/versions/&lt;version&gt;</code>, rejecting absolute paths, <code>..</code> components and symlinks, with a hard ceiling on extracted bytes.</p>
-        </li>
-        <li class="step">
-          <span class="stepnum">04</span>
-          <h3>No root</h3>
-          <p>Nothing is installed system-wide. Driver libraries are never installed — they belong to your system driver.</p>
-        </li>
-      </ol>
-
-      <h3 class="subhead">Install profiles</h3>
-      <p class="subnote">Profiles decide how much gets downloaded. Driver libraries, Nsight, docs and demos are never installed into your prefix.</p>
-      <div class="tablewrap" tabindex="0" role="region" aria-label="Install profiles">
+      <div class="ledger">
         <table>
-          <caption>Approximate download sizes; the real run below pulled 82.5 MB for <code>--minimal</code>.</caption>
+          <colgroup><col class="c-stage"><col><col class="c-check"></colgroup>
+          <caption><span class="dot" aria-hidden="true"></span>Install ledger<em>4 stages · no root</em></caption>
           <thead>
-            <tr><th scope="col">Profile</th><th scope="col">Download</th><th scope="col">Contents</th></tr>
+            <tr><th scope="col">Stage</th><th scope="col">What happens</th><th scope="col">Guarantee</th></tr>
           </thead>
           <tbody>
-            <tr><td><code>--minimal</code></td><td>~85 MB</td><td class="muted"><code>nvcc</code>, <code>cudart</code>, CCCL headers, <code>nvrtc</code>, <code>nvtx</code></td></tr>
-            <tr><td>default</td><td>~1.1 GB</td><td class="muted">minimal + cuBLAS, cuFFT, cuSOLVER, cuSPARSE, cuRAND, NPP</td></tr>
-            <tr><td><code>--full</code></td><td>~3.3 GB</td><td class="muted">everything except driver libraries, Nsight, docs and demos</td></tr>
+            <tr>
+              <td class="stage" data-label="Stage"><span class="n">01</span><b>Resolve</b></td>
+              <td class="what" data-label="What happens">Reads NVIDIA's redistributable manifest for the requested version and picks the x86_64 components for your profile.</td>
+              <td class="check" data-label="Guarantee">NVIDIA redist manifest</td>
+            </tr>
+            <tr>
+              <td class="stage" data-label="Stage"><span class="n">02</span><b>Verify</b></td>
+              <td class="what" data-label="What happens">Downloads over HTTPS and checks every archive against the SHA256 NVIDIA publishes. A mismatch aborts the install and deletes the partial file.</td>
+              <td class="check" data-label="Guarantee">SHA256 match required</td>
+            </tr>
+            <tr>
+              <td class="stage" data-label="Stage"><span class="n">03</span><b>Extract</b></td>
+              <td class="what" data-label="What happens">Unpacks under <code>~/.cudamgr/versions/&lt;version&gt;</code>. Absolute paths, <code>..</code> components and symlinks are rejected, with a ceiling on extracted bytes.</td>
+              <td class="check" data-label="Guarantee">~/.cudamgr only</td>
+            </tr>
+            <tr>
+              <td class="stage" data-label="Stage"><span class="n">04</span><b>No root</b></td>
+              <td class="what" data-label="What happens">Nothing is installed system-wide. Driver libraries are never installed — they belong to your system driver.</td>
+              <td class="check" data-label="Guarantee">No sudo</td>
+            </tr>
           </tbody>
         </table>
+      </div>
+
+      <h3 class="profiles-title">Download size by profile</h3>
+      <div class="profiles">
+        <div class="profile">
+          <span class="flag">--minimal</span>
+          <p class="size">~85 MB</p>
+          <p>nvcc, cudart, CCCL headers, nvrtc, nvtx</p>
+        </div>
+        <div class="profile">
+          <span class="flag">default</span>
+          <p class="size">~1.1 GB</p>
+          <p>minimal + cuBLAS, cuFFT, cuSOLVER, cuSPARSE, cuRAND, NPP</p>
+        </div>
+        <div class="profile">
+          <span class="flag">--full</span>
+          <p class="size">~3.3 GB</p>
+          <p>everything except driver libraries, Nsight, docs and demos</p>
+        </div>
       </div>
 
       <figure class="shot">
         <img src="../assets/gallery/04-install.png" width="1270" height="760" loading="lazy" decoding="async"
              alt="A terminal running the install.sh one-liner: it downloads cudamgr v0.1.0 for x86_64-unknown-linux-gnu, verifies the checksum and installs to ~/.local/bin, then cudamgr install 12.6 --minimal -y downloads 82.5 MB across 6 components and reports CUDA 12.6.3 installed.">
         <figcaption>
-          <span>The one-line installer, then <code>install 12.6 --minimal</code>.</span>
+          <span>install.sh → cudamgr install 12.6 --minimal</span>
           <a href="../assets/gallery/04-install.png" aria-label="Open the install screenshot at full size">Full size</a>
         </figcaption>
       </figure>
@@ -590,26 +703,28 @@
 
   <section class="section" id="limits" aria-labelledby="limits-title">
     <div class="wrap">
-      <div class="section-head">
-        <p class="kicker">Honest limits</p>
-        <h2 id="limits-title">What 0.1.x does not do yet</h2>
-        <p class="sub">These are the edges of the current release, not a roadmap dressed up as a feature list.</p>
-      </div>
+      <p class="kicker"><span class="dot" aria-hidden="true"></span>Honest limits</p>
+      <h2 id="limits-title"><span class="line">What 0.1.x</span> <span class="line">does not do yet</span></h2>
+      <p class="section-sub">The edges of the current release, stated plainly.</p>
 
       <div class="limits">
         <div class="limit">
+          <span class="num">01</span>
           <h3>x86_64 only</h3>
           <p>NVIDIA resolves its redistributables for x86_64. Linux aarch64 is refused with a clear message instead of downloading binaries that cannot run.</p>
         </div>
         <div class="limit">
+          <span class="num">02</span>
           <h3>No cuDNN or TensorRT</h3>
           <p>CudaMgr installs CUDA toolkit components only. Deep-learning libraries are not managed yet.</p>
         </div>
         <div class="limit">
+          <span class="num">03</span>
           <h3>macOS is out of scope</h3>
           <p>NVIDIA stopped shipping a modern CUDA toolkit for macOS after 10.2, and CudaMgr does not pretend otherwise.</p>
         </div>
         <div class="limit">
+          <span class="num">04</span>
           <h3>0.1.x</h3>
           <p>Early software: an interrupted <code>cudamgr download</code> starts over from zero, and the Windows install path has had less real-world testing than Linux.</p>
         </div>
@@ -623,28 +738,28 @@
 
 <footer class="site-footer">
   <div class="wrap">
-    <div class="foot-top">
-      <div class="foot-brand">
-        <a class="brand" href="#top">cuda<span>mgr</span></a>
+    <div class="footer-top">
+      <div class="footer-brand">
+        <a class="wordmark" href="#top">cuda<span>mgr</span></a>
         <p>Install and switch CUDA toolkit versions without root or system-wide changes.</p>
       </div>
       <nav aria-label="Footer">
-        <ul class="foot-links">
+        <ul class="footer-links">
           <li><a href="https://github.com/cudamgr/cudamgr">GitHub</a></li>
           <li><a href="https://github.com/cudamgr/cudamgr/blob/main/DEVELOPER.md">Documentation</a></li>
-          <li><a href="https://github.com/cudamgr/cudamgr/blob/main/LICENSE">Apache-2.0 license</a></li>
+          <li><a href="https://github.com/cudamgr/cudamgr/blob/main/LICENSE">Apache-2.0</a></li>
           <li><a href="https://github.com/cudamgr/cudamgr/issues">Issues</a></li>
         </ul>
       </nav>
     </div>
-    <div class="foot-legal">
+    <div class="footer-legal">
       <p>© 2026 CudaMgr contributors · Apache-2.0 · Not affiliated with NVIDIA.</p>
       <p>CudaMgr ships no NVIDIA binaries. Toolkits are downloaded from NVIDIA at install time and remain subject to the <a href="https://docs.nvidia.com/cuda/eula/">CUDA Toolkit EULA</a>.</p>
     </div>
   </div>
 </footer>
 
-<noscript><style>.copy{display:none}</style></noscript>
+<noscript><style>.copy,.demo-toggle,.menu-btn{display:none}</style></noscript>
 <script>
   (function () {
     var status = document.getElementById('copy-status');
@@ -665,9 +780,7 @@
 
     function report(ok) {
       if (!status) return;
-      status.textContent = ok
-        ? 'Command copied to clipboard.'
-        : 'Copy failed. Select the command and copy it manually.';
+      status.textContent = ok ? 'Command copied to clipboard.' : 'Copy failed. Select the command and copy it manually.';
     }
 
     Array.prototype.forEach.call(document.querySelectorAll('button[data-copy]'), function (button) {
@@ -691,6 +804,57 @@
         }
       });
     });
+
+    var menuButton = document.getElementById('menu-button');
+    var menuPanel = document.getElementById('menu-panel');
+    if (menuButton && menuPanel) {
+      var setMenu = function (open) {
+        menuButton.setAttribute('aria-expanded', String(open));
+        menuButton.textContent = open ? 'Close' : 'Menu';
+        menuPanel.hidden = !open;
+      };
+      menuButton.addEventListener('click', function () {
+        setMenu(menuPanel.hidden);
+      });
+      menuPanel.addEventListener('click', function (event) {
+        if (event.target.closest('a')) setMenu(false);
+      });
+      document.addEventListener('keydown', function (event) {
+        if (event.key === 'Escape' && !menuPanel.hidden) {
+          setMenu(false);
+          menuButton.focus();
+        }
+      });
+      var wide = window.matchMedia('(min-width: 901px)');
+      if (wide.addEventListener) {
+        wide.addEventListener('change', function (event) {
+          if (event.matches) setMenu(false);
+        });
+      }
+    }
+
+    var gif = document.getElementById('demo-gif');
+    var still = document.getElementById('demo-still');
+    var demoToggle = document.getElementById('demo-toggle');
+    if (gif && still && demoToggle) {
+      var showStill = function () {
+        if (still.getAttribute('src').indexOf('data:') === 0) still.src = still.getAttribute('data-src');
+        still.hidden = false;
+        gif.hidden = true;
+        demoToggle.textContent = 'Play demo';
+        demoToggle.setAttribute('aria-label', 'Play the animated demo');
+      };
+      var showGif = function () {
+        still.hidden = true;
+        gif.hidden = false;
+        demoToggle.textContent = 'Pause demo';
+        demoToggle.setAttribute('aria-label', 'Pause the animated demo');
+      };
+      demoToggle.addEventListener('click', function () {
+        if (gif.hidden) { showGif(); } else { showStill(); }
+      });
+      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) showStill();
+    }
   }());
 </script>
 </body>
