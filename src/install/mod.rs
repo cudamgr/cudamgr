@@ -358,20 +358,30 @@ fn extract_zip(zip_path: &Path, dest: &Path) -> CudaMgrResult<()> {
             CudaMgrError::Install(InstallError::Installation(format!("Zip entry: {}", e)))
         })?;
 
+        // A name we cannot even read cannot be validated, so fail closed
+        // rather than guessing where the entry would land.
+        let entry_name = entry.name().map_err(|e| {
+            CudaMgrError::Install(InstallError::Validation(format!(
+                "Refusing to extract {}: unreadable entry name ({})",
+                zip_path.display(),
+                e
+            )))
+        })?;
+
         // Symlinks in an archive let a "file" point anywhere on disk once
         // extracted, so they are never written.
         if entry.is_symlink() {
-            tracing::warn!("Skipping symlink entry in archive: {}", entry.name());
+            tracing::warn!("Skipping symlink entry in archive: {}", entry_name);
             continue;
         }
 
         // Path-traversal guard: never trust the archive for where a file lands.
-        let out_path = match safe_relative_path(dest, entry.name()) {
+        let out_path = match safe_relative_path(dest, &entry_name) {
             Some(path) => path,
             None => {
                 return Err(InstallError::Validation(format!(
                     "Refusing to extract unsafe path '{}' from {}",
-                    entry.name(),
+                    entry_name,
                     zip_path.display()
                 ))
                 .into())
@@ -530,4 +540,133 @@ fn merge_dir_into(src: &Path, target: &Path) -> CudaMgrResult<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod extraction_tests {
+    use super::*;
+
+    fn temp_dir(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("cudamgr_zip_{}_{}", std::process::id(), tag));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn safe_relative_path_accepts_normal_entries() {
+        let dest = Path::new("/tmp/dest");
+        assert_eq!(
+            safe_relative_path(dest, "cuda_nvcc/bin/nvcc"),
+            Some(PathBuf::from("/tmp/dest/cuda_nvcc/bin/nvcc"))
+        );
+        // Current-directory components are harmless and skipped.
+        assert_eq!(
+            safe_relative_path(dest, "./bin/nvcc"),
+            Some(PathBuf::from("/tmp/dest/bin/nvcc"))
+        );
+    }
+
+    #[test]
+    fn safe_relative_path_never_escapes_the_destination() {
+        let dest = Path::new("/tmp/dest");
+
+        // Payloads that escape on every platform, including the Windows
+        // spellings of `..`.
+        for hostile in [
+            "../evil",
+            "../../etc/cron.d/evil",
+            "bin/../../evil",
+            "/etc/passwd",
+            "\\\\server\\share\\evil",
+            r"..\..\AppData\Roaming\Microsoft\Windows\Start Menu\evil.exe",
+        ] {
+            assert_eq!(
+                safe_relative_path(dest, hostile),
+                None,
+                "must reject {hostile:?}"
+            );
+        }
+
+        // A drive-letter path is only a traversal risk on Windows: there,
+        // `C:` is a path prefix and must be rejected. On Unix it is an ordinary
+        // (if odd) directory name, and the important property is that the
+        // result still stays under `dest`.
+        let drive_path = safe_relative_path(dest, "C:\\Windows\\evil.dll");
+        if cfg!(windows) {
+            assert_eq!(drive_path, None, "must reject a drive-relative path");
+        } else {
+            let resolved = drive_path.expect("a plain name should resolve");
+            assert!(
+                resolved.starts_with(dest),
+                "resolved outside dest: {resolved:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn safe_relative_path_rejects_empty_names() {
+        let dest = Path::new("/tmp/dest");
+        assert_eq!(safe_relative_path(dest, ""), None);
+        assert_eq!(safe_relative_path(dest, "."), None);
+        assert_eq!(safe_relative_path(dest, "./"), None);
+    }
+
+    /// A crafted archive must be rejected before anything is written outside
+    /// the extraction directory. This is the regression test for the zip-slip
+    /// hole; it fails if `safe_relative_path` is bypassed.
+    #[test]
+    fn extract_zip_refuses_traversal_entries() {
+        use std::io::Write;
+
+        let dir = temp_dir("traversal");
+        let archive_path = dir.join("evil.zip");
+        let dest = dir.join("out");
+
+        {
+            let file = std::fs::File::create(&archive_path).unwrap();
+            let mut writer = zip::ZipWriter::new(file);
+            let options = zip::write::SimpleFileOptions::default();
+            writer.start_file("../escaped.txt", options).unwrap();
+            writer.write_all(b"pwned").unwrap();
+            writer.finish().unwrap();
+        }
+
+        let result = extract_zip(&archive_path, &dest);
+
+        assert!(
+            result.is_err(),
+            "extracting a traversal entry must fail, got {result:?}"
+        );
+        // Nothing may be written next to the destination directory.
+        assert!(
+            !dir.join("escaped.txt").exists(),
+            "file escaped the extraction directory"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn extract_zip_writes_normal_entries() {
+        use std::io::Write;
+
+        let dir = temp_dir("normal");
+        let archive_path = dir.join("ok.zip");
+        let dest = dir.join("out");
+
+        {
+            let file = std::fs::File::create(&archive_path).unwrap();
+            let mut writer = zip::ZipWriter::new(file);
+            let options = zip::write::SimpleFileOptions::default();
+            writer.start_file("pkg/bin/tool.txt", options).unwrap();
+            writer.write_all(b"content").unwrap();
+            writer.finish().unwrap();
+        }
+
+        extract_zip(&archive_path, &dest).expect("normal archive should extract");
+
+        let extracted = dest.join("pkg/bin/tool.txt");
+        assert_eq!(std::fs::read_to_string(&extracted).unwrap(), "content");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
