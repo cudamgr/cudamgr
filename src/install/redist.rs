@@ -1,7 +1,11 @@
-//! Resolve CUDA version to NVIDIA redist download URLs.
+//! Resolve a CUDA version to NVIDIA redist download URLs.
 //!
-//! Uses https://developer.download.nvidia.com/compute/cuda/redist/ manifest (redistrib_X.Y.Z.json)
-//! to get direct download URLs for the current platform. "Download in one go" fetches these files.
+//! Uses the `https://developer.download.nvidia.com/compute/cuda/redist/`
+//! manifest (`redistrib_X.Y.Z.json`) to get direct download URLs for the
+//! current platform.
+//!
+//! Every entry in that manifest carries a `sha256` and `size`, so downloads can
+//! be authenticated end to end instead of trusting TLS alone.
 
 use crate::error::{CudaMgrError, CudaMgrResult, InstallError};
 
@@ -14,26 +18,88 @@ const PLATFORM_KEY: &str = "windows-x86_64";
 #[cfg(not(target_os = "windows"))]
 const PLATFORM_KEY: &str = "linux-x86_64";
 
-/// Top-level keys in redistrib_X.Y.Z.json are component names; values are objects
-/// that may contain platform keys like "linux-x86_64" or "windows-x86_64".
-fn extract_platform_artifacts(json: &serde_json::Value) -> Vec<String> {
-    let mut paths = Vec::new();
+/// Whether this build can resolve artifacts for the host it is running on.
+///
+/// The manifest platform key is chosen at compile time, so an aarch64 build
+/// would silently fetch x86_64 binaries and produce a toolkit that cannot run.
+pub fn host_is_supported() -> bool {
+    cfg!(target_arch = "x86_64")
+}
+
+/// A single downloadable component of the CUDA toolkit.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Artifact {
+    /// Manifest component key, e.g. `cuda_nvcc` or `libcublas`.
+    pub component: String,
+    /// Path relative to [`REDIST_INDEX_URL`], e.g. `cuda_nvcc/linux-x86_64/x.tar.xz`.
+    pub relative_path: String,
+    /// SHA256 of the artifact as published by NVIDIA, when present.
+    pub sha256: Option<String>,
+    /// Expected size in bytes, when published.
+    pub size: Option<u64>,
+}
+
+impl Artifact {
+    /// File name component of the relative path.
+    pub fn file_name(&self) -> Option<String> {
+        // Split on '/' only: a manifest entry must never carry a separator we
+        // would then concatenate onto a local directory.
+        let name = self.relative_path.rsplit('/').next()?.trim();
+        if name.is_empty() || name.contains('\\') || name == ".." || name == "." {
+            return None;
+        }
+        Some(name.to_string())
+    }
+
+    /// Absolute download URL.
+    pub fn url(&self) -> String {
+        format!("{}{}", REDIST_INDEX_URL, self.relative_path)
+    }
+
+    /// Human-readable size, e.g. `664.2 MB`.
+    pub fn size_label(&self) -> Option<String> {
+        self.size.map(super::downloader::format_bytes)
+    }
+}
+
+/// Build an [`Artifact`] from one manifest platform object.
+fn artifact_from_platform(component: &str, value: &serde_json::Value) -> Option<Artifact> {
+    let platform = value.get(PLATFORM_KEY)?;
+    let relative_path = platform.get("relative_path")?.as_str()?.to_string();
+    let sha256 = platform
+        .get("sha256")
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_ascii_lowercase());
+    // Some manifests publish `size` as a string.
+    let size = platform.get("size").and_then(|v| {
+        v.as_u64()
+            .or_else(|| v.as_str().and_then(|s| s.parse::<u64>().ok()))
+    });
+    Some(Artifact {
+        component: component.to_string(),
+        relative_path,
+        sha256,
+        size,
+    })
+}
+
+/// Top-level keys in `redistrib_X.Y.Z.json` are component names; values are
+/// objects that may contain platform keys like `linux-x86_64`.
+fn extract_platform_artifacts(json: &serde_json::Value) -> Vec<Artifact> {
+    let mut artifacts = Vec::new();
     let obj = match json.as_object() {
         Some(o) => o,
-        None => return paths,
+        None => return artifacts,
     };
     for (key, value) in obj {
         if key == "release_date" || key == "release_label" || key == "release_product" {
             continue;
         }
-        let platform = value.get(PLATFORM_KEY);
-        if let Some(art) = platform.and_then(|p| p.get("relative_path")) {
-            if let Some(s) = art.as_str() {
-                paths.push(s.to_string());
-            }
+        if let Some(artifact) = artifact_from_platform(key, value) {
+            artifacts.push(artifact);
         }
     }
-    paths
+    artifacts
 }
 
 /// Try to find a full version (X.Y.Z) that has a redist manifest. Tries latest patch first.
@@ -53,7 +119,7 @@ fn resolve_version_to_patch(version: &str) -> Vec<String> {
     candidates
 }
 
-/// Fetch manifest JSON for a full version (caller can parse for specific components).
+/// Fetch manifest JSON for a full version.
 pub async fn get_redist_manifest(
     full_version: &str,
     client: &reqwest::Client,
@@ -74,57 +140,256 @@ pub async fn get_redist_manifest(
     })
 }
 
-/// Return relative paths for components whose key contains `component_substring` (e.g. "cuda_nvcc").
+/// Return artifacts for components whose key contains `component_substring` (e.g. "cuda_nvcc").
 pub fn get_component_paths_from_manifest(
     json: &serde_json::Value,
     component_substring: &str,
-) -> Vec<String> {
+) -> Vec<Artifact> {
     let obj = match json.as_object() {
         Some(o) => o,
         None => return vec![],
     };
-    let mut paths = Vec::new();
+    let mut artifacts = Vec::new();
     for (key, value) in obj {
         if !key.contains(component_substring) {
             continue;
         }
-        let platform = value.get(PLATFORM_KEY);
-        if let Some(art) = platform.and_then(|p| p.get("relative_path")) {
-            if let Some(s) = art.as_str() {
-                paths.push(s.to_string());
-            }
+        if let Some(artifact) = artifact_from_platform(key, value) {
+            artifacts.push(artifact);
         }
     }
-    paths
+    artifacts
 }
 
-/// Fetch redistrib_X.Y.Z.json and return relative paths for current platform.
+/// How much of the toolkit to install.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InstallProfile {
+    /// Compiler, runtime and headers: enough for `nvcc` plus a build.
+    Minimal,
+    /// Compiler, runtime and the commonly used maths/DSL libraries.
+    Toolkit,
+    /// Everything NVIDIA publishes, minus anything that would shadow the
+    /// system GPU driver.
+    Full,
+}
+
+/// Components that are never installed into a user prefix, in any profile.
+///
+/// `nvidia_driver` ships the GL/EGL driver libraries themselves — writing those
+/// under `~/.cudamgr` and putting them on `LD_LIBRARY_PATH` would shadow the
+/// system driver and can break the desktop. The rest are GUIs, debuggers, docs
+/// and demo binaries that only cost gigabytes.
+const ALWAYS_SKIPPED: &[&str] = &[
+    "nvidia_driver",
+    "nvidia_fs",
+    "cuda_documentation",
+    "cuda_demo_suite",
+    "fabricmanager",
+    "imex",
+    "nsight_compute",
+    "nsight_systems",
+    "cuda_nsight",
+    "cuda_gdb",
+    "cuda_nvvp",
+    "cuda_nvprof",
+    "libnvsdm",
+    "libnvidia_nscq",
+];
+
+/// The pieces required to compile and link against CUDA.
+const MINIMAL_COMPONENTS: &[&str] = &[
+    "cuda_nvcc",
+    "cuda_cudart",
+    "cuda_cccl",
+    "cuda_nvrtc",
+    "cuda_nvtx",
+    "cuda_profiler_api",
+    "cuda_driver",
+];
+
+/// Maths and code-generation libraries most projects link against.
+const TOOLKIT_COMPONENTS: &[&str] = &[
+    "libcublas",
+    "libcufft",
+    "libcurand",
+    "libcusolver",
+    "libcusparse",
+    "libnvjitlink",
+    "libnpp",
+    "libnvjpeg",
+    "libnvfatbin",
+    "cuda_cupti",
+    "cuda_sanitizer_api",
+];
+
+impl InstallProfile {
+    /// Human-readable name for `install --help` and the plan preview.
+    pub fn label(&self) -> &'static str {
+        match self {
+            InstallProfile::Minimal => "minimal (compiler, runtime, headers)",
+            InstallProfile::Toolkit => "toolkit (compiler, runtime, core libraries)",
+            InstallProfile::Full => "full (all components except driver libraries)",
+        }
+    }
+
+    /// Keep `component` for this profile?
+    pub fn includes(&self, component: &str) -> bool {
+        if ALWAYS_SKIPPED.contains(&component) {
+            return false;
+        }
+        match self {
+            InstallProfile::Full => true,
+            InstallProfile::Toolkit => {
+                component_in(component, MINIMAL_COMPONENTS)
+                    || component_in(component, TOOLKIT_COMPONENTS)
+            }
+            InstallProfile::Minimal => component_in(component, MINIMAL_COMPONENTS),
+        }
+    }
+}
+
+/// Match a manifest key against a component list.
+///
+/// Manifest keys are exact component names, optionally followed by a variant
+/// suffix (`_12_6`), so match on the name or a `_`/`-` continuation — never a
+/// substring, which would make `cuda_cudart` match an unrelated longer key.
+fn component_in(component: &str, allowed: &[&str]) -> bool {
+    allowed.iter().any(|candidate| {
+        component == *candidate
+            || component
+                .strip_prefix(candidate)
+                .is_some_and(|rest| rest.starts_with('_') || rest.starts_with('-'))
+    })
+}
+
+/// Filter a resolved artifact list down to one profile.
+pub fn select_artifacts(artifacts: Vec<Artifact>, profile: InstallProfile) -> Vec<Artifact> {
+    artifacts
+        .into_iter()
+        .filter(|artifact| profile.includes(&artifact.component))
+        .collect()
+}
+
+/// Total compressed download size, when every artifact reports one.
+pub fn total_size(artifacts: &[Artifact]) -> Option<u64> {
+    let mut total = 0u64;
+    for artifact in artifacts {
+        total = total.checked_add(artifact.size?)?;
+    }
+    Some(total)
+}
+
+/// Fetch `redistrib_X.Y.Z.json` and return artifacts for the current platform.
 pub async fn get_redist_download_paths(
     full_version: &str,
     client: &reqwest::Client,
-) -> CudaMgrResult<Vec<String>> {
+) -> CudaMgrResult<Vec<Artifact>> {
     let json = get_redist_manifest(full_version, client).await?;
     Ok(extract_platform_artifacts(&json))
 }
 
-/// Resolve a short version (e.g. "12.6") to a full version (e.g. "12.6.3") that has a redist manifest,
-/// and return the list of relative paths to download for the current platform.
+/// Parse the NVIDIA redist directory index into the CUDA minor versions it offers.
+///
+/// The index is a plain HTML listing of `redistrib_X.Y.Z.json` files. Deriving
+/// the list from it means `cudamgr list --available` shows what can actually be
+/// installed today, instead of whatever was baked into a data file at release
+/// time. Returns newest first, deduplicated to `X.Y`.
+pub fn parse_version_index(html: &str) -> Vec<String> {
+    let mut versions: Vec<String> = Vec::new();
+    let mut rest = html;
+
+    while let Some(start) = rest.find("redistrib_") {
+        rest = &rest[start + "redistrib_".len()..];
+        let Some(end) = rest.find(".json") else {
+            break;
+        };
+        let candidate = &rest[..end];
+        let numeric = candidate.split('.').count() >= 2
+            && candidate.chars().all(|c| c.is_ascii_digit() || c == '.');
+
+        if numeric {
+            // "13.5.1" -> "13.5": the resolvable minor version.
+            let short = match candidate.rsplit_once('.') {
+                Some((head, _patch)) => head.to_string(),
+                None => candidate.to_string(),
+            };
+            if !versions.contains(&short) {
+                versions.push(short);
+            }
+        }
+        rest = &rest[end..];
+    }
+
+    versions.sort_by(|a, b| {
+        let key = |v: &String| -> Vec<u32> {
+            v.split('.')
+                .map(|p| p.parse::<u32>().unwrap_or(0))
+                .collect()
+        };
+        key(b).cmp(&key(a))
+    });
+    versions
+}
+
+/// Fetch the list of installable CUDA minor versions from NVIDIA's index.
+pub async fn fetch_available_versions(client: &reqwest::Client) -> CudaMgrResult<Vec<String>> {
+    let body = client
+        .get(REDIST_INDEX_URL)
+        .send()
+        .await
+        .map_err(|e| InstallError::Download(format!("Fetch version index: {}", e)))?
+        .error_for_status()
+        .map_err(|e| InstallError::Download(format!("Version index HTTP: {}", e)))?
+        .text()
+        .await
+        .map_err(|e| InstallError::Download(format!("Read version index: {}", e)))?;
+
+    let versions = parse_version_index(&body);
+    if versions.is_empty() {
+        return Err(InstallError::Download(
+            "NVIDIA's version index returned no CUDA releases".to_string(),
+        )
+        .into());
+    }
+    Ok(versions)
+}
+
+/// Resolve a short version (e.g. "12.6") to a full version (e.g. "12.6.3") that
+/// has a redist manifest, and return the artifacts to download.
+///
+/// The last network error is preserved so an offline machine gets "connection
+/// timed out" rather than "no such version".
 pub async fn resolve_version_to_redist_paths(
     version: &str,
     client: &reqwest::Client,
-) -> CudaMgrResult<(String, Vec<String>)> {
+) -> CudaMgrResult<(String, Vec<Artifact>)> {
     let candidates = resolve_version_to_patch(version);
+    if candidates.is_empty() {
+        return Err(InstallError::Download(format!(
+            "Invalid CUDA version '{}'. Expected X.Y or X.Y.Z (e.g. 12.6 or 12.6.3)",
+            version
+        ))
+        .into());
+    }
+
+    let mut last_error: Option<String> = None;
     for full in &candidates {
         match get_redist_download_paths(full, client).await {
-            Ok(paths) if !paths.is_empty() => return Ok((full.clone(), paths)),
-            Ok(_) => continue,
-            Err(_) => continue,
+            Ok(artifacts) if !artifacts.is_empty() => return Ok((full.clone(), artifacts)),
+            Ok(_) => {
+                last_error = Some(format!("manifest for {} lists no artifacts", full));
+            }
+            Err(e) => {
+                last_error = Some(e.to_string());
+            }
         }
     }
+
     Err(InstallError::Download(format!(
-        "No redist manifest found for version {} (tried {})",
+        "No redist manifest found for CUDA {} (tried {}).\nLast error: {}",
         version,
-        candidates.join(", ")
+        candidates.join(", "),
+        last_error.unwrap_or_else(|| "unknown".to_string())
     ))
     .into())
 }
@@ -142,17 +407,157 @@ mod tests {
 
     #[test]
     fn test_extract_platform_artifacts() {
-        let json = serde_json::json!({
+        let json = serde_json::json!( {
             "release_label": "12.6.3",
             "cuda_cudart": {
-                "linux-x86_64": { "relative_path": "cuda_cudart/linux-x86_64/foo.tar.xz" },
+                "linux-x86_64": {
+                    "relative_path": "cuda_cudart/linux-x86_64/foo.tar.xz",
+                    "sha256": "ABC123",
+                    "size": 1024
+                },
                 "windows-x86_64": { "relative_path": "cuda_cudart/windows-x86_64/bar.zip" }
             }
         });
-        let paths = extract_platform_artifacts(&json);
-        #[cfg(target_os = "windows")]
-        assert!(paths.iter().any(|p| p.contains("windows-x86_64")));
+        let artifacts = extract_platform_artifacts(&json);
+
         #[cfg(not(target_os = "windows"))]
-        assert!(paths.iter().any(|p| p.contains("linux-x86_64")));
+        {
+            assert_eq!(artifacts.len(), 1);
+            assert_eq!(
+                artifacts[0].relative_path,
+                "cuda_cudart/linux-x86_64/foo.tar.xz"
+            );
+            // Checksums are normalized to lowercase for comparison.
+            assert_eq!(artifacts[0].sha256.as_deref(), Some("abc123"));
+            assert_eq!(artifacts[0].size, Some(1024));
+            assert_eq!(artifacts[0].file_name().as_deref(), Some("foo.tar.xz"));
+        }
+        #[cfg(target_os = "windows")]
+        {
+            assert_eq!(artifacts.len(), 1);
+            assert_eq!(
+                artifacts[0].relative_path,
+                "cuda_cudart/windows-x86_64/bar.zip"
+            );
+            assert_eq!(artifacts[0].sha256, None);
+        }
+    }
+
+    #[test]
+    fn artifact_file_name_rejects_traversal_and_separators() {
+        let artifact = Artifact {
+            component: "libcublas".to_string(),
+            relative_path: "../../etc/passwd".to_string(),
+            sha256: None,
+            size: None,
+        };
+        // rsplit('/') yields "passwd"; the traversal prefix must not be reused.
+        assert_eq!(artifact.file_name().as_deref(), Some("passwd"));
+
+        let backslash = Artifact {
+            component: "cuda_nvcc".to_string(),
+            relative_path: "cuda_nvcc\\..\\evil.zip".to_string(),
+            sha256: None,
+            size: None,
+        };
+        assert_eq!(backslash.file_name(), None);
+    }
+
+    #[test]
+    fn size_label_is_human_readable() {
+        let artifact = Artifact {
+            component: "cuda_nvcc".to_string(),
+            relative_path: "a/b.tar.xz".to_string(),
+            sha256: None,
+            size: Some(664 * 1024 * 1024),
+        };
+        assert_eq!(artifact.size_label().as_deref(), Some("664.0 MB"));
+    }
+
+    #[test]
+    fn profiles_exclude_the_driver_and_heavy_tools() {
+        for profile in [
+            InstallProfile::Minimal,
+            InstallProfile::Toolkit,
+            InstallProfile::Full,
+        ] {
+            assert!(
+                !profile.includes("nvidia_driver"),
+                "{profile:?} must never install driver libraries"
+            );
+            assert!(!profile.includes("nsight_compute"));
+            assert!(!profile.includes("cuda_documentation"));
+        }
+    }
+
+    #[test]
+    fn minimal_profile_stays_small() {
+        assert!(InstallProfile::Minimal.includes("cuda_nvcc"));
+        assert!(InstallProfile::Minimal.includes("cuda_cudart"));
+        assert!(InstallProfile::Minimal.includes("cuda_cccl"));
+        // Maths libraries are a toolkit-level extra, not minimal.
+        assert!(!InstallProfile::Minimal.includes("libcublas"));
+        assert!(InstallProfile::Toolkit.includes("libcublas"));
+        assert!(InstallProfile::Full.includes("cuda_nvprune"));
+    }
+
+    #[test]
+    fn component_matching_is_not_a_substring_match() {
+        // "cuda_gdb" must not be pulled in by "cuda_g"... and "cuda_nvcc" must
+        // not match "cuda_nvccx" style keys.
+        assert!(component_in("cuda_cudart", MINIMAL_COMPONENTS));
+        assert!(!component_in("cuda_cudartx", MINIMAL_COMPONENTS));
+        assert!(!InstallProfile::Toolkit.includes("cuda_gdb"));
+    }
+
+    #[test]
+    fn total_size_sums_and_gives_up_when_unknown() {
+        let known = vec![
+            Artifact {
+                component: "a".into(),
+                relative_path: "a/x".into(),
+                sha256: None,
+                size: Some(100),
+            },
+            Artifact {
+                component: "b".into(),
+                relative_path: "b/y".into(),
+                sha256: None,
+                size: Some(250),
+            },
+        ];
+        assert_eq!(total_size(&known), Some(350));
+
+        let mut unknown = known;
+        unknown[1].size = None;
+        assert_eq!(total_size(&unknown), None);
+    }
+
+    #[test]
+    fn version_index_is_parsed_and_deduplicated() {
+        let html = r#"
+            <a href="redistrib_12.6.0.json">12.6.0</a>
+            <a href="redistrib_12.6.3.json">12.6.3</a>
+            <a href="redistrib_13.5.1.json">13.5.1</a>
+            <a href="redistrib_11.8.0.json">11.8.0</a>
+            <a href="redistrib_12.6.3.json.sha256">ignored</a>
+            <a href="other.txt">not a release</a>
+        "#;
+
+        let versions = parse_version_index(html);
+
+        assert_eq!(versions, vec!["13.5", "12.6", "11.8"]);
+    }
+
+    #[test]
+    fn version_index_handles_empty_and_garbage() {
+        assert!(parse_version_index("").is_empty());
+        assert!(parse_version_index("<html><body>nope</body></html>").is_empty());
+    }
+
+    #[test]
+    fn host_support_is_reported() {
+        // The manifest platform key is compile-time, so only x86_64 is honest.
+        assert_eq!(host_is_supported(), cfg!(target_arch = "x86_64"));
     }
 }

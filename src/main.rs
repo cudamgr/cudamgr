@@ -1,24 +1,57 @@
-#![allow(dead_code)]
-
-mod cli;
-mod config;
-mod error;
-mod install;
-mod system;
-mod version;
-
 use clap::Parser;
+use std::io::IsTerminal;
+use std::process::ExitCode;
 
-use cli::Cli;
-use error::CudaMgrResult;
+use cudamgr::cli::Cli;
+use cudamgr::error::CudaMgrError;
+
+/// Exit code for a runtime failure (anything that is not a usage error).
+const EXIT_FAILURE: u8 = 1;
 
 #[tokio::main]
-async fn main() -> CudaMgrResult<()> {
-    // Initialize logging
+async fn main() -> ExitCode {
+    // Logs go to stderr so they can never corrupt machine-readable output on
+    // stdout. The default filter is `warn`, not `error`, so real problems in
+    // the install pipeline are not silent.
+    let filter = tracing_subscriber::EnvFilter::try_from_default_env()
+        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("warn"));
     tracing_subscriber::fmt()
-        .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
+        .with_env_filter(filter)
+        .with_writer(std::io::stderr)
         .init();
 
     let cli = Cli::parse();
-    cli.execute().await
+
+    match cli.execute().await {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            report(&error);
+            ExitCode::from(EXIT_FAILURE)
+        }
+    }
+}
+
+/// Print a failure the way a CLI should: one line, `Display` not `Debug`, on
+/// stderr, with a hint when we know one.
+fn report(error: &CudaMgrError) {
+    let color = std::io::stderr().is_terminal() && std::env::var_os("NO_COLOR").is_none();
+
+    if color {
+        eprintln!("\x1b[1;31merror\x1b[0m: {}", error);
+    } else {
+        eprintln!("error: {}", error);
+    }
+
+    // Surface the nested cause when it adds information. Several of our error
+    // variants forward the inner message verbatim, so printing the chain
+    // blindly repeats the same sentence twice.
+    let printed = error.to_string();
+    let mut source = std::error::Error::source(error);
+    while let Some(cause) = source {
+        let text = cause.to_string();
+        if text != printed && !printed.contains(&text) {
+            eprintln!("  caused by: {}", text);
+        }
+        source = cause.source();
+    }
 }

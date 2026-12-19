@@ -1,0 +1,118 @@
+#!/bin/sh
+# CudaMgr installer.
+#
+#   curl -fsSL https://raw.githubusercontent.com/cudamgr/cudamgr/main/install.sh | sh
+#
+# Downloads a prebuilt binary from GitHub Releases, verifies the published
+# SHA256, and installs it. No Rust toolchain required.
+#
+# Environment variables:
+#   CUDAMGR_VERSION   version to install (default: latest release)
+#   CUDAMGR_INSTALL_DIR   destination directory (default: ~/.local/bin)
+
+set -eu
+
+REPO="cudamgr/cudamgr"
+BIN_NAME="cudamgr"
+INSTALL_DIR="${CUDAMGR_INSTALL_DIR:-$HOME/.local/bin}"
+
+info() { printf '%s\n' "$*" >&2; }
+fail() { printf 'error: %s\n' "$*" >&2; exit 1; }
+
+need() {
+    command -v "$1" >/dev/null 2>&1 || fail "required command not found: $1"
+}
+
+need uname
+need mkdir
+need chmod
+need mv
+
+case "$(uname -s)" in
+    Linux) os="unknown-linux-gnu" ;;
+    Darwin)
+        # CUDA has not supported macOS since 10.2; do not pretend otherwise.
+        fail "macOS is not supported: NVIDIA does not publish a modern CUDA toolkit for it"
+        ;;
+    *) fail "unsupported operating system: $(uname -s)" ;;
+esac
+
+case "$(uname -m)" in
+    x86_64 | amd64) arch="x86_64" ;;
+    aarch64 | arm64)
+        fail "no prebuilt aarch64 binary: NVIDIA's CUDA redistributables are x86_64 only"
+        ;;
+    *) fail "unsupported architecture: $(uname -m)" ;;
+esac
+
+target="${arch}-${os}"
+
+if ! command -v curl >/dev/null 2>&1; then
+    need wget
+    fetch() { wget -qO- "$1"; }
+    download() { wget -qO "$2" "$1"; }
+else
+    fetch() { curl -fsSL "$1"; }
+    download() { curl -fsSL "$1" -o "$2"; }
+fi
+
+version="${CUDAMGR_VERSION:-}"
+if [ -z "$version" ]; then
+    # Follow the /releases/latest redirect instead of using the API, so the
+    # installer keeps working when the unauthenticated rate limit is hit.
+    resolved="$(fetch "https://api.github.com/repos/${REPO}/releases/latest" 2>/dev/null \
+        | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)"
+    [ -n "$resolved" ] || fail "could not determine the latest release; set CUDAMGR_VERSION"
+    version="$resolved"
+fi
+
+base="https://github.com/${REPO}/releases/download/${version}"
+asset="${BIN_NAME}-${target}"
+
+tmp_dir="$(mktemp -d)"
+trap 'rm -rf "$tmp_dir"' EXIT INT TERM
+
+info "Downloading ${BIN_NAME} ${version} (${target})..."
+download "${base}/${asset}" "${tmp_dir}/${asset}" \
+    || fail "download failed: ${base}/${asset}"
+
+# Verification is mandatory: a version manager must not install unverified bytes.
+info "Verifying checksum..."
+if download "${base}/SHA256SUMS" "${tmp_dir}/SHA256SUMS" 2>/dev/null; then
+    expected="$(awk -v want="${asset}" '$2 == want { print $1 }' "${tmp_dir}/SHA256SUMS" | head -n 1)"
+    [ -n "$expected" ] || fail "SHA256SUMS has no entry for ${asset}"
+    if command -v sha256sum >/dev/null 2>&1; then
+        actual="$(sha256sum "${tmp_dir}/${asset}" | awk '{ print $1 }')"
+    elif command -v shasum >/dev/null 2>&1; then
+        actual="$(shasum -a 256 "${tmp_dir}/${asset}" | awk '{ print $1 }')"
+    else
+        fail "no sha256sum or shasum available to verify the download"
+    fi
+    [ "$expected" = "$actual" ] || fail "checksum mismatch for ${asset}
+  expected ${expected}
+  actual   ${actual}"
+else
+    fail "could not download SHA256SUMS; refusing to install an unverified binary"
+fi
+
+mkdir -p "$INSTALL_DIR"
+mv "${tmp_dir}/${asset}" "${INSTALL_DIR}/${BIN_NAME}"
+chmod +x "${INSTALL_DIR}/${BIN_NAME}"
+
+info ""
+info "Installed ${BIN_NAME} ${version} to ${INSTALL_DIR}/${BIN_NAME}"
+
+case ":${PATH}:" in
+    *":${INSTALL_DIR}:"*) ;;
+    *)
+        info ""
+        info "Add ${INSTALL_DIR} to your PATH:"
+        info "  export PATH=\"${INSTALL_DIR}:\$PATH\""
+        ;;
+esac
+
+info ""
+info "Next:"
+info "  ${BIN_NAME} doctor          # check GPU, driver and compiler"
+info "  ${BIN_NAME} install 12.6    # install a toolkit"
+info "  eval \"\$(${BIN_NAME} init)\"  # apply .cuda-version automatically (add to your profile)"

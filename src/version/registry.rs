@@ -55,12 +55,22 @@ impl VersionRegistry {
             }
         };
 
-        let file: VersionRegistryFile = serde_json::from_str(&content).map_err(|e| {
-            CudaMgrError::Version(VersionError::Registry(format!(
-                "Invalid registry format: {}",
-                e
-            )))
-        })?;
+        let file: VersionRegistryFile = match serde_json::from_str(&content) {
+            Ok(file) => file,
+            Err(e) => {
+                // A corrupt registry must not brick every command. Move it
+                // aside, start clean, and tell the user what happened.
+                let moved = crate::fsutil::quarantine(path);
+                tracing::warn!(
+                    "registry.json was unreadable ({}); {}",
+                    e,
+                    moved
+                        .map(|m| format!("moved to {}", m.display()))
+                        .unwrap_or_else(|| "could not move it aside".to_string())
+                );
+                return Ok(());
+            }
+        };
 
         self.versions = file.versions;
         self.active_version = file.active_version;
@@ -91,7 +101,7 @@ impl VersionRegistry {
                 e
             )))
         })?;
-        std::fs::write(path, content).map_err(|e| {
+        crate::fsutil::write_atomic(path, &content).map_err(|e| {
             CudaMgrError::Version(VersionError::Registry(format!(
                 "Failed to write registry: {}",
                 e
@@ -159,18 +169,68 @@ impl VersionRegistry {
         self.versions.iter().find(|v| v.version == version)
     }
 
-    /// Find a version by exact match or prefix (e.g. "12.0" matches "12.0.1")
+    /// Find a version by exact match or unambiguous prefix (e.g. "12.0" matches
+    /// "12.0.1").
+    ///
+    /// When several installs share a prefix the highest one wins, so the result
+    /// does not depend on the order versions happened to be installed in.
     pub fn find_version(&self, version: &str) -> Option<&VersionInfo> {
+        if let Some(exact) = self.versions.iter().find(|v| v.version == version) {
+            return Some(exact);
+        }
+        let prefix = format!("{}.", version);
         self.versions
             .iter()
-            .find(|v| v.version == version || v.version.starts_with(&format!("{}.", version)))
+            .filter(|v| v.version.starts_with(&prefix))
+            .max_by_key(|v| version_key(&v.version))
     }
+}
+
+/// Sortable key for a dotted version, so `12.10` sorts above `12.9`.
+fn version_key(version: &str) -> Vec<u32> {
+    version
+        .split('.')
+        .map(|part| part.parse::<u32>().unwrap_or(0))
+        .collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use chrono::Utc;
+
+    fn info(version: &str) -> VersionInfo {
+        VersionInfo {
+            version: version.to_string(),
+            install_path: PathBuf::from("/tmp/x"),
+            is_active: false,
+            install_date: Utc::now(),
+            size_bytes: 0,
+        }
+    }
+
+    #[test]
+    fn find_version_prefers_the_highest_patch() {
+        let mut reg = VersionRegistry::new(PathBuf::from("/tmp/registry.json"));
+        reg.add_version(info("12.6.3"));
+        reg.add_version(info("12.6.4"));
+        reg.add_version(info("11.8.0"));
+
+        assert_eq!(
+            reg.find_version("12.6").map(|v| v.version.as_str()),
+            Some("12.6.4")
+        );
+        assert_eq!(
+            reg.find_version("12.6.3").map(|v| v.version.as_str()),
+            Some("12.6.3")
+        );
+        assert!(reg.find_version("12.7").is_none());
+    }
+
+    #[test]
+    fn version_key_sorts_numerically() {
+        assert!(version_key("12.10.0") > version_key("12.9.9"));
+    }
 
     #[tokio::test]
     async fn test_registry_save_and_load() {

@@ -1,0 +1,45 @@
+name: Bug report
+description: Something behaved unexpectedly
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. Please do not paste large download URLs or anything private.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: The command you ran and what you saw.
+      placeholder: |
+        $ cudamgr install 12.6
+        ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect instead?
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: CudaMgr version
+      description: Output of `cudamgr --version`
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Platform
+      description: OS, architecture, shell, and the CUDA version you already had
+      placeholder: Ubuntu 24.04 x86_64, zsh, no system CUDA
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: cudamgr doctor
+      description: Paste the output of `cudamgr doctor` if it runs.
+      render: shell

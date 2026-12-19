@@ -5,6 +5,7 @@ use async_trait::async_trait;
 use clap::Subcommand;
 
 use crate::config::path::PathManager;
+use crate::config::session::VersionSource;
 use crate::config::CudaMgrConfig;
 use crate::install::downloader::PackageDownloader;
 use crate::install::redist;
@@ -14,6 +15,7 @@ use crate::system::cuda::CudaInstallation;
 use crate::version::registry::VersionRegistry;
 use crate::version::VersionInfo;
 use chrono::Utc;
+use std::io::IsTerminal;
 
 #[derive(Subcommand)]
 pub enum Command {
@@ -29,7 +31,16 @@ pub enum Command {
     Download(DownloadArgs),
     /// Uninstall a CUDA version
     Uninstall(UninstallArgs),
+    /// Print shell code that activates the selected CUDA version
+    Env(EnvArgs),
+    /// Show which CUDA version is active and where it lives
+    Current,
+    /// Pin a CUDA version for the current directory tree (.cuda-version)
+    Pin(PinArgs),
+    /// Print the shell hook that applies .cuda-version automatically
+    Init(InitArgs),
     /// View logs and debugging information
+    #[command(hide = true)]
     Logs(LogsArgs),
 }
 
@@ -58,36 +69,60 @@ pub struct InstallArgs {
     /// Force installation even if version exists
     #[arg(short, long)]
     pub force: bool,
-    /// Skip driver installation
+    /// Install only the compiler, runtime and headers (smallest download)
+    #[arg(long, conflicts_with = "full")]
+    pub minimal: bool,
+    /// Install every available component (large; skips driver libraries)
     #[arg(long)]
-    pub skip_driver: bool,
+    pub full: bool,
+    /// Do not ask for confirmation
+    #[arg(short = 'y', long)]
+    pub yes: bool,
+    /// Show the install plan and exit without downloading anything
+    #[arg(long)]
+    pub dry_run: bool,
 }
 
 impl InstallArgs {
     pub fn validate(&self) -> CudaMgrResult<()> {
-        if self.version.is_empty() {
-            return Err(CudaMgrError::Cli("Version cannot be empty".to_string()));
-        }
+        validate_version_string(&self.version)
+    }
 
-        // Validate version format (X.Y or X.Y.Z)
-        let parts: Vec<&str> = self.version.split('.').collect();
-        if parts.len() < 2 || parts.len() > 3 {
+    /// Which components to install.
+    pub fn profile(&self) -> redist::InstallProfile {
+        if self.minimal {
+            redist::InstallProfile::Minimal
+        } else if self.full {
+            redist::InstallProfile::Full
+        } else {
+            redist::InstallProfile::Toolkit
+        }
+    }
+}
+
+/// Validate a CUDA version string: two or three numeric dot-separated segments.
+pub fn validate_version_string(version: &str) -> CudaMgrResult<()> {
+    if version.is_empty() {
+        return Err(CudaMgrError::Cli("Version cannot be empty".to_string()));
+    }
+
+    let parts: Vec<&str> = version.split('.').collect();
+    if parts.len() < 2 || parts.len() > 3 {
+        return Err(CudaMgrError::Cli(format!(
+            "Invalid version format '{}'. Expected format: X.Y or X.Y.Z (e.g., 12.0 or 12.0.1)",
+            version
+        )));
+    }
+    for part in &parts {
+        if part.is_empty() || !part.chars().all(|c| c.is_ascii_digit()) {
             return Err(CudaMgrError::Cli(format!(
-                "Invalid version format '{}'. Expected format: X.Y or X.Y.Z (e.g., 12.0 or 12.0.1)",
-                self.version
+                "Invalid version format '{}'. Each segment must be a number",
+                version
             )));
         }
-        for part in &parts {
-            if part.is_empty() || !part.chars().all(|c| c.is_ascii_digit()) {
-                return Err(CudaMgrError::Cli(format!(
-                    "Invalid version format '{}'. Each segment must be a number",
-                    self.version
-                )));
-            }
-        }
-
-        Ok(())
     }
+
+    Ok(())
 }
 
 #[derive(clap::Args)]
@@ -198,9 +233,6 @@ pub struct LogsArgs {
     /// Number of log lines to show
     #[arg(short, long, default_value = "50")]
     pub lines: usize,
-    /// Follow log output
-    #[arg(short, long)]
-    pub follow: bool,
 }
 
 impl LogsArgs {
@@ -217,6 +249,67 @@ impl LogsArgs {
             ));
         }
 
+        Ok(())
+    }
+}
+
+#[derive(clap::Args)]
+pub struct EnvArgs {
+    /// Version to activate (default: .cuda-version, then `cudamgr use`)
+    #[arg(value_name = "VERSION")]
+    pub cuda_version: Option<String>,
+    /// Shell dialect to emit [default: detected]
+    #[arg(short, long)]
+    pub shell: Option<String>,
+}
+
+impl EnvArgs {
+    pub fn validate(&self) -> CudaMgrResult<()> {
+        if let Some(shell) = &self.shell {
+            crate::config::session::Shell::parse(shell)?;
+        }
+        if let Some(version) = &self.cuda_version {
+            validate_version_string(version)?;
+        }
+        Ok(())
+    }
+}
+
+#[derive(clap::Args)]
+pub struct PinArgs {
+    /// CUDA version to pin (omit to print the current pin)
+    #[arg(value_name = "VERSION")]
+    pub cuda_version: Option<String>,
+    /// Remove the pin from this directory
+    #[arg(long)]
+    pub remove: bool,
+}
+
+impl PinArgs {
+    pub fn validate(&self) -> CudaMgrResult<()> {
+        if self.remove && self.cuda_version.is_some() {
+            return Err(CudaMgrError::Cli(
+                "--remove takes no version argument".to_string(),
+            ));
+        }
+        if let Some(version) = &self.cuda_version {
+            validate_version_string(version)?;
+        }
+        Ok(())
+    }
+}
+
+#[derive(clap::Args)]
+pub struct InitArgs {
+    /// Shell to generate a hook for [default: detected]
+    shell: Option<String>,
+}
+
+impl InitArgs {
+    pub fn validate(&self) -> CudaMgrResult<()> {
+        if let Some(shell) = &self.shell {
+            crate::config::session::Shell::parse(shell)?;
+        }
         Ok(())
     }
 }
@@ -246,6 +339,10 @@ impl CommandRouter {
             Command::List(args) => ListHandler::new(args).execute().await,
             Command::Download(args) => DownloadHandler::new(args).execute().await,
             Command::Uninstall(args) => UninstallHandler::new(args).execute().await,
+            Command::Env(args) => EnvHandler::new(args).execute().await,
+            Command::Current => CurrentHandler.execute().await,
+            Command::Pin(args) => PinHandler::new(args).execute().await,
+            Command::Init(args) => InitHandler::new(args).execute().await,
             Command::Logs(args) => LogsHandler::new(args).execute().await,
         }
     }
@@ -264,6 +361,10 @@ impl Command {
             Command::List(args) => args.validate(),
             Command::Download(args) => args.validate(),
             Command::Uninstall(args) => args.validate(),
+            Command::Env(args) => args.validate(),
+            Command::Current => Ok(()),
+            Command::Pin(args) => args.validate(),
+            Command::Init(args) => args.validate(),
             Command::Logs(args) => args.validate(),
         }
     }
@@ -364,10 +465,16 @@ impl DoctorHandler {
 
         // Key system info
         println!("System Information:");
-        println!(
-            "  OS: {} {}",
-            report.system_info.distro.name, report.system_info.distro.version
-        );
+        let distro_version = report.system_info.distro.version.trim();
+        if distro_version.is_empty() {
+            println!("  OS: {}", report.system_info.distro.name.trim());
+        } else {
+            println!(
+                "  OS: {} {}",
+                report.system_info.distro.name.trim(),
+                distro_version
+            );
+        }
 
         if let Some(gpu) = &report.system_info.gpu {
             if let Some((major, minor)) = gpu.compute_capability {
@@ -380,7 +487,39 @@ impl DoctorHandler {
         }
 
         if let Some(driver) = &report.system_info.driver {
-            println!("  Driver: ✅ NVIDIA {}", driver.version);
+            // The single most useful number before a 3 GB download: the newest
+            // toolkit this driver can run.
+            match REGISTRY.get_max_cuda_version(&driver.version) {
+                Some(max_cuda) => {
+                    // Only claim a hard ceiling when the driver is inside the
+                    // range the registry actually covers.
+                    let driver_major = driver
+                        .version
+                        .split('.')
+                        .next()
+                        .and_then(|major| major.parse::<u32>().ok());
+                    let beyond_data = matches!(
+                        (driver_major, REGISTRY.max_recorded_driver_major()),
+                        (Some(driver), Some(max)) if driver > max
+                    );
+                    if beyond_data {
+                        let dated = REGISTRY
+                            .data_date()
+                            .map(|date| format!(", compatibility data from {date}"))
+                            .unwrap_or_default();
+                        println!(
+                            "  Driver: ✅ NVIDIA {} — supports CUDA {} or newer{}",
+                            driver.version, max_cuda, dated
+                        );
+                    } else {
+                        println!(
+                            "  Driver: ✅ NVIDIA {} — supports CUDA up to {}",
+                            driver.version, max_cuda
+                        );
+                    }
+                }
+                None => println!("  Driver: ✅ NVIDIA {}", driver.version),
+            }
         } else {
             println!("  Driver: ❌ Not detected");
         }
@@ -476,26 +615,83 @@ impl CommandHandler for InstallHandler {
         OutputFormatter::info(&format!("Installing CUDA version {}", self.args.version));
 
         let mut registry = VersionRegistry::load_or_create().await?;
-        let installer = DefaultInstaller;
-        let plan = installer.create_plan(&self.args.version).await?;
 
-        if registry.get_version(&plan.cuda_version).is_some() && !self.args.force {
-            return Err(CudaMgrError::Cli(format!(
-                "CUDA {} is already installed. Use --force to reinstall.",
-                plan.cuda_version
-            )));
+        // Short-circuit before any network call when the version is present.
+        if !self.args.force {
+            if let Some(existing) = registry.find_version(&self.args.version) {
+                return Err(CudaMgrError::Cli(format!(
+                    "CUDA {} is already installed at {}. Use --force to reinstall.",
+                    existing.version,
+                    existing.install_path.display()
+                )));
+            }
         }
-        let num_artifacts = plan.download_urls.len();
-        OutputFormatter::info(&format!(
-            "Install plan: {} -> {} ({} redist artifacts to download)",
-            plan.cuda_version,
-            plan.install_path.display(),
-            num_artifacts
-        ));
+
+        let installer = DefaultInstaller;
+        let plan = installer
+            .create_plan(&self.args.version, self.args.profile())
+            .await?;
+
+        let num_artifacts = plan.artifacts.len();
         if num_artifacts == 0 {
             return Err(CudaMgrError::Cli(
                 "No redistributable artifacts found for this version (check network or try another version, e.g. 12.0)".to_string(),
             ));
+        }
+
+        let size_label = plan
+            .download_size
+            .map(crate::install::downloader::format_bytes)
+            .unwrap_or_else(|| "unknown size".to_string());
+
+        OutputFormatter::section("Install plan");
+        println!("  Version    {}", plan.cuda_version);
+        println!("  Location   {}", plan.install_path.display());
+        println!("  Profile    {}", self.args.profile().label());
+        println!(
+            "  Download   {} across {} components",
+            size_label, num_artifacts
+        );
+        println!();
+
+        if self.args.dry_run {
+            OutputFormatter::info("Dry run: nothing was downloaded.");
+            return Ok(());
+        }
+
+        // Refuse to start a multi-gigabyte download that cannot fit.
+        if let Some(required) = plan.download_size {
+            match crate::system::StorageInfo::detect(&plan.install_path) {
+                Ok(storage) => {
+                    // Extraction needs more room than the compressed archive:
+                    // the same bytes, unpacked, plus working space.
+                    let needed = required.saturating_mul(3);
+                    let needed_gb = needed.div_ceil(1024 * 1024 * 1024);
+                    if storage.available_space_gb < needed_gb {
+                        return Err(CudaMgrError::Cli(format!(
+                            "Not enough free space at {}: need about {}, have {}. Free space or pick another location.",
+                            plan.install_path.display(),
+                            crate::install::downloader::format_bytes(needed),
+                            storage.format_space_info()
+                        )));
+                    }
+                }
+                Err(e) => {
+                    tracing::warn!("Could not check free space: {}", e);
+                }
+            }
+        }
+
+        if !self.args.yes && std::io::stdin().is_terminal() {
+            let proceed = Interactive::confirm(&format!(
+                "Download and install CUDA {} ({})?",
+                plan.cuda_version, size_label
+            ))
+            .unwrap_or(false);
+            if !proceed {
+                OutputFormatter::info("Install cancelled; nothing was downloaded.");
+                return Ok(());
+            }
         }
 
         installer.execute_plan(&plan).await?;
@@ -506,7 +702,9 @@ impl CommandHandler for InstallHandler {
             install_path: plan.install_path.clone(),
             is_active: false,
             install_date: Utc::now(),
-            size_bytes: 0,
+            size_bytes: plan
+                .download_size
+                .unwrap_or_else(|| dir_size(&plan.install_path)),
         };
         if registry.get_version(&plan.cuda_version).is_some() {
             registry.remove_version(&plan.cuda_version)?;
@@ -521,10 +719,13 @@ impl CommandHandler for InstallHandler {
         ));
         println!();
         println!(
-            "  To use nvcc in your terminal, run:  cudamgr use {}",
-            self.args.version
+            "  Activate it with:  eval \"$(cudamgr env {})\"",
+            plan.cuda_version
         );
-        println!("  Then add the shown PATH to your environment (or run the command it prints).");
+        println!(
+            "  Or make it the default:  cudamgr use {}",
+            plan.cuda_version
+        );
         Ok(())
     }
 }
@@ -556,7 +757,9 @@ impl CommandHandler for UseHandler {
                         self.args.version
                     ));
                     let installer = DefaultInstaller;
-                    let plan = installer.create_plan(&self.args.version).await?;
+                    let plan = installer
+                        .create_plan(&self.args.version, redist::InstallProfile::Toolkit)
+                        .await?;
                     installer.execute_plan(&plan).await?;
                     let info = VersionInfo {
                         version: plan.cuda_version.clone(),
@@ -591,46 +794,328 @@ impl CommandHandler for UseHandler {
             println!();
         }
 
-        // Add to user PATH automatically (Windows: registry; Unix: instructions only)
-        let path_mgr = PathManager::new();
-        match path_mgr.add_cuda_to_path(&bin_path).await {
-            Ok(()) => {
-                OutputFormatter::success(&format!(
-                    "Switched to CUDA {} and added to your user PATH.",
-                    version_info.version
-                ));
-                println!();
-                #[cfg(windows)]
-                println!("  New terminals will use this CUDA. This terminal: run the command below to use it now.");
-                #[cfg(not(windows))]
-                println!("  Add the path below to your shell config (~/.bashrc or ~/.profile).");
-                println!();
-            }
-            Err(e) => {
-                OutputFormatter::warning(&format!(
-                    "Could not update PATH: {}. Add it manually.",
-                    e
-                ));
-                OutputFormatter::success(&format!(
-                    "Switched to CUDA {} (active).",
-                    version_info.version
-                ));
-                println!();
-            }
-        }
-
-        println!("  PATH entry: {}", bin_path.display());
+        OutputFormatter::success(&format!(
+            "Active CUDA version is now {}",
+            version_info.version
+        ));
+        println!("  {}", version_info.install_path.display());
         println!();
+
+        // A CLI cannot mutate its parent shell, so be explicit about what did
+        // and did not happen instead of claiming a PATH change we did not make.
         #[cfg(windows)]
         {
-            println!("  This terminal only (PowerShell):");
-            println!("    $env:PATH = \"{};\" + $env:PATH", bin_path.display());
+            let path_mgr = PathManager::new();
+            match path_mgr.add_cuda_to_path(&bin_path).await {
+                Ok(()) => {
+                    println!("  Added to your user PATH. New terminals will use it automatically.");
+                    println!("  This terminal, right now:");
+                }
+                Err(e) => {
+                    OutputFormatter::warning(&format!("Could not update your user PATH: {}", e));
+                    println!("  This terminal, right now:");
+                }
+            }
+            println!(
+                "    {} env --shell powershell | Invoke-Expression",
+                env!("CARGO_PKG_NAME")
+            );
         }
         #[cfg(not(windows))]
         {
-            println!("  export PATH=\"{}${{PATH:+:$PATH}}\"", bin_path.display());
+            println!("  This affects new shells once the hook is installed:");
+            println!(
+                "    eval \"$({} init)\"   # then add it to your shell profile",
+                env!("CARGO_PKG_NAME")
+            );
+            println!();
+            println!("  Or apply it to this shell only:");
+            println!("    eval \"$({} env)\"", env!("CARGO_PKG_NAME"));
         }
         println!();
+        Ok(())
+    }
+}
+
+/// Total size of a directory tree, used when the manifest omits sizes.
+fn dir_size(path: &std::path::Path) -> u64 {
+    fn walk(dir: &std::path::Path, total: &mut u64) {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let Ok(meta) = entry.metadata() else { continue };
+            if meta.is_dir() {
+                walk(&entry.path(), total);
+            } else {
+                *total = total.saturating_add(meta.len());
+            }
+        }
+    }
+    let mut total = 0;
+    walk(path, &mut total);
+    total
+}
+
+/// A resolved CUDA installation together with where the choice came from.
+pub struct ResolvedVersion {
+    pub info: VersionInfo,
+    pub source: VersionSource,
+}
+
+/// Decide which installation is active.
+///
+/// Precedence: explicit `--version`, then `.cuda-version` walking up from the
+/// current directory, then the version recorded by `cudamgr use`.
+pub async fn resolve_active_version(
+    explicit: Option<&str>,
+) -> CudaMgrResult<Option<ResolvedVersion>> {
+    let registry = VersionRegistry::load_or_create().await?;
+
+    if let Some(version) = explicit {
+        let info = pick_version(&registry, version)?;
+        return Ok(Some(ResolvedVersion {
+            info,
+            source: VersionSource::Explicit,
+        }));
+    }
+
+    let cwd = std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
+    if let Some((version, file)) = crate::config::session::read_pinned_version(&cwd)? {
+        let info = pick_version(&registry, &version)?;
+        return Ok(Some(ResolvedVersion {
+            info,
+            source: VersionSource::Pinned(file),
+        }));
+    }
+
+    if let Some(active) = registry.active_version.clone() {
+        if let Some(info) = registry.get_version(&active) {
+            return Ok(Some(ResolvedVersion {
+                info: info.clone(),
+                source: VersionSource::Global,
+            }));
+        }
+        // The registry points at something that is no longer installed.
+        return Err(CudaMgrError::Version(crate::error::VersionError::NotFound(
+            format!(
+                "Active version {} is no longer installed. Run 'cudamgr use <version>' to pick another.",
+                active
+            ),
+        )));
+    }
+
+    Ok(None)
+}
+
+/// Pick one installation by exact version or unambiguous prefix.
+///
+/// An ambiguous prefix is an error that lists the candidates: silently picking
+/// the first match would switch the user to an arbitrary patch release.
+fn pick_version(registry: &VersionRegistry, requested: &str) -> CudaMgrResult<VersionInfo> {
+    if let Some(exact) = registry.get_version(requested) {
+        return Ok(exact.clone());
+    }
+
+    let prefix = format!("{}.", requested);
+    let matches: Vec<&VersionInfo> = registry
+        .versions
+        .iter()
+        .filter(|v| v.version.starts_with(&prefix))
+        .collect();
+
+    match matches.len() {
+        0 => Err(CudaMgrError::Version(crate::error::VersionError::NotFound(
+            format!(
+                "CUDA {} is not installed. Run 'cudamgr list' to see installed versions, or 'cudamgr install {}'.",
+                requested, requested
+            ),
+        ))),
+        1 => Ok(matches[0].clone()),
+        _ => {
+            let options: Vec<String> = matches.iter().map(|v| v.version.clone()).collect();
+            Err(CudaMgrError::Version(crate::error::VersionError::NotFound(
+                format!(
+                    "CUDA {} matches several installed versions: {}. Specify one exactly.",
+                    requested,
+                    options.join(", ")
+                ),
+            )))
+        }
+    }
+}
+
+pub struct EnvHandler {
+    args: EnvArgs,
+}
+
+impl EnvHandler {
+    pub fn new(args: EnvArgs) -> Self {
+        Self { args }
+    }
+}
+
+#[async_trait]
+impl CommandHandler for EnvHandler {
+    async fn execute(&self) -> CudaMgrResult<()> {
+        let shell = match &self.args.shell {
+            Some(name) => crate::config::session::Shell::parse(name)?,
+            None => crate::config::session::Shell::detect(),
+        };
+
+        let resolved = resolve_active_version(self.args.cuda_version.as_deref()).await?;
+        let Some(resolved) = resolved else {
+            return Err(CudaMgrError::Cli(
+                "No active CUDA version. Run 'cudamgr use <version>' or create a .cuda-version file."
+                    .to_string(),
+            ));
+        };
+
+        let config = CudaMgrConfig::load()?;
+        print!(
+            "{}",
+            crate::config::session::render_env(
+                &resolved.info.install_path,
+                &config.install_dir,
+                shell
+            )
+        );
+        Ok(())
+    }
+}
+
+pub struct CurrentHandler;
+
+#[async_trait]
+impl CommandHandler for CurrentHandler {
+    async fn execute(&self) -> CudaMgrResult<()> {
+        let resolved = resolve_active_version(None).await?;
+
+        let Some(resolved) = resolved else {
+            OutputFormatter::section("Active CUDA version");
+            println!("  No active version.");
+            println!("\n  Install one with 'cudamgr install 12.6', then 'cudamgr use 12.6'.");
+            return Ok(());
+        };
+
+        let bin = resolved.info.install_path.join("bin");
+        let nvcc = bin.join(if cfg!(windows) { "nvcc.exe" } else { "nvcc" });
+        let on_path = PathManager::new().is_cuda_in_path(&bin).unwrap_or(false);
+
+        OutputFormatter::section("Active CUDA version");
+        println!("  Version   {}", resolved.info.version);
+        println!("  Path      {}", resolved.info.install_path.display());
+        println!("  Selected  {}", resolved.source.describe());
+        println!(
+            "  nvcc      {}",
+            if nvcc.is_file() {
+                "present"
+            } else {
+                "MISSING (reinstall with --force)"
+            }
+        );
+        println!(
+            "  PATH      {}",
+            if on_path {
+                "active in this shell".to_string()
+            } else {
+                format!(
+                    "not active — run: eval \"$({} env)\"",
+                    env!("CARGO_PKG_NAME")
+                )
+            }
+        );
+        Ok(())
+    }
+}
+
+pub struct PinHandler {
+    args: PinArgs,
+}
+
+impl PinHandler {
+    pub fn new(args: PinArgs) -> Self {
+        Self { args }
+    }
+}
+
+#[async_trait]
+impl CommandHandler for PinHandler {
+    async fn execute(&self) -> CudaMgrResult<()> {
+        let cwd = std::env::current_dir()
+            .map_err(|e| CudaMgrError::Cli(format!("Cannot determine current directory: {}", e)))?;
+
+        if self.args.remove {
+            let path = cwd.join(crate::config::session::VERSION_FILE);
+            match std::fs::remove_file(&path) {
+                Ok(()) => {
+                    OutputFormatter::success(&format!("Removed {}", path.display()));
+                    Ok(())
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    OutputFormatter::info("No .cuda-version file in this directory.");
+                    Ok(())
+                }
+                Err(e) => Err(e.into()),
+            }
+        } else if let Some(version) = &self.args.cuda_version {
+            // The pinned version must exist, otherwise the shell hook would
+            // put the user in a broken state on every `cd`.
+            let registry = VersionRegistry::load_or_create().await?;
+            let info = pick_version(&registry, version)?;
+            let path = crate::config::session::write_pinned_version(&cwd, &info.version)?;
+            OutputFormatter::success(&format!(
+                "Pinned CUDA {} in {}",
+                info.version,
+                path.display()
+            ));
+            println!(
+                "\n  Apply it now with: eval \"$({} env)\"",
+                env!("CARGO_PKG_NAME")
+            );
+            println!(
+                "  Or install the shell hook: {} init",
+                env!("CARGO_PKG_NAME")
+            );
+            Ok(())
+        } else {
+            match crate::config::session::read_pinned_version(&cwd)? {
+                Some((version, file)) => {
+                    OutputFormatter::section("Pinned CUDA version");
+                    println!("  Version  {}", version);
+                    println!("  File     {}", file.display());
+                    Ok(())
+                }
+                None => Err(CudaMgrError::Cli(
+                    "No .cuda-version file found in this directory or its parents. Pass a version to create one."
+                        .to_string(),
+                )),
+            }
+        }
+    }
+}
+
+pub struct InitHandler {
+    args: InitArgs,
+}
+
+impl InitHandler {
+    pub fn new(args: InitArgs) -> Self {
+        Self { args }
+    }
+}
+
+#[async_trait]
+impl CommandHandler for InitHandler {
+    async fn execute(&self) -> CudaMgrResult<()> {
+        let shell = match &self.args.shell {
+            Some(name) => crate::config::session::Shell::parse(name)?,
+            None => crate::config::session::Shell::detect(),
+        };
+        print!(
+            "{}",
+            crate::config::session::render_hook(shell, env!("CARGO_PKG_NAME"))
+        );
         Ok(())
     }
 }
@@ -651,7 +1136,7 @@ impl CommandHandler for ListHandler {
         tracing::info!("Listing CUDA versions, available: {}", self.args.available);
 
         if self.args.available {
-            Self::list_available(&self.args.verbose);
+            Self::list_available(&self.args.verbose).await?;
         } else {
             let registry = VersionRegistry::load_or_create().await?;
             Self::list_installed(&registry, &self.args.verbose)?;
@@ -662,33 +1147,54 @@ impl CommandHandler for ListHandler {
 }
 
 impl ListHandler {
-    /// List CUDA versions that can be installed (from compatibility registry).
-    fn list_available(verbose: &bool) {
+    /// List CUDA versions that can be installed.
+    ///
+    /// Asks NVIDIA for the current release index so the list is never stale, and
+    /// falls back to the built-in compatibility registry when offline.
+    async fn list_available(verbose: &bool) -> CudaMgrResult<()> {
         OutputFormatter::section("Available CUDA versions (installable)");
 
-        if *verbose {
-            let with_driver = REGISTRY.available_cuda_versions_with_min_driver();
-            if with_driver.is_empty() {
-                println!("  No version data in registry.");
-                return;
+        let client = crate::install::downloader::build_client()?;
+        let (versions, source) = match redist::fetch_available_versions(&client).await {
+            Ok(versions) => (versions, "NVIDIA release index"),
+            Err(e) => {
+                tracing::debug!("Falling back to the built-in registry: {}", e);
+                (
+                    REGISTRY.available_cuda_versions(),
+                    "built-in registry (offline)",
+                )
             }
+        };
+
+        if versions.is_empty() {
+            println!("  No version data available.");
+            return Ok(());
+        }
+
+        if *verbose {
+            // Driver minimums only exist for versions the registry knows about.
+            let known: std::collections::HashMap<String, String> = REGISTRY
+                .available_cuda_versions_with_min_driver()
+                .into_iter()
+                .collect();
             println!("  {:<12} Min. driver", "Version");
-            println!("  {}", "─".repeat(24));
-            for (cuda, min_driver) in with_driver {
-                println!("  {:<12} {}", cuda, min_driver);
+            println!("  {}", "─".repeat(28));
+            for version in &versions {
+                let driver = known
+                    .get(version)
+                    .cloned()
+                    .unwrap_or_else(|| "not recorded".to_string());
+                println!("  {:<12} {}", version, driver);
             }
         } else {
-            let versions = REGISTRY.available_cuda_versions();
-            if versions.is_empty() {
-                println!("  No version data in registry.");
-                return;
-            }
-            for v in versions {
-                println!("  {}", v);
+            for version in &versions {
+                println!("  {}", version);
             }
         }
 
-        println!("\n  Run 'cudamgr install <version>' to install.");
+        println!("\n  Version list: {}", source);
+        println!("  Run 'cudamgr install <version>' to install.");
+        Ok(())
     }
 
     /// List CUDA versions currently installed (cudamgr registry + system-detected).
@@ -837,6 +1343,14 @@ impl DownloadHandler {
 #[async_trait]
 impl CommandHandler for DownloadHandler {
     async fn execute(&self) -> CudaMgrResult<()> {
+        if !crate::install::redist::host_is_supported() {
+            return Err(CudaMgrError::Cli(format!(
+                "CudaMgr resolves x86_64 CUDA redistributables only; this host is {}-{}",
+                std::env::consts::ARCH,
+                std::env::consts::OS
+            )));
+        }
+
         let versions: Vec<String> = if self.args.all {
             REGISTRY.available_cuda_versions()
         } else {
@@ -859,24 +1373,25 @@ impl CommandHandler for DownloadHandler {
             .map_err(|e| CudaMgrError::Cli(format!("Create output dir: {}", e)))?;
 
         let downloader = PackageDownloader::new();
-        let client = reqwest::Client::new();
-        let base_url = PackageDownloader::redist_base_url();
+        let client = downloader.client().clone();
 
         OutputFormatter::section("Downloading CUDA redistributables");
         println!("  Output directory: {}", base_dir.display());
         println!("  Versions: {}", versions.join(", "));
         println!();
 
-        let mut total_files = 0usize;
-        let mut failed = Vec::new();
+        let mut downloaded_files = 0usize;
+        let mut failed_versions: Vec<String> = Vec::new();
+        let mut error_count = 0usize;
 
         for version in &versions {
-            let (full_version, paths) =
+            let (full_version, artifacts) =
                 match redist::resolve_version_to_redist_paths(version, &client).await {
                     Ok(x) => x,
                     Err(e) => {
                         OutputFormatter::warning(&format!("{}: {}", version, e));
-                        failed.push(version.clone());
+                        error_count += 1;
+                        failed_versions.push(version.clone());
                         continue;
                     }
                 };
@@ -885,34 +1400,63 @@ impl CommandHandler for DownloadHandler {
             std::fs::create_dir_all(&version_dir)
                 .map_err(|e| CudaMgrError::Cli(format!("Create version dir: {}", e)))?;
 
-            for rel_path in &paths {
-                let url = format!("{}/{}", base_url, rel_path);
-                let filename = rel_path.rsplit('/').next().unwrap_or(rel_path);
-                let dest = version_dir.join(filename);
-                total_files += 1;
+            for artifact in &artifacts {
+                let filename = match artifact.file_name() {
+                    Some(name) => name,
+                    None => {
+                        eprintln!("  unsafe artifact path skipped: {}", artifact.relative_path);
+                        error_count += 1;
+                        continue;
+                    }
+                };
+                let dest = version_dir.join(&filename);
                 print!("  [{}] {} ... ", full_version, filename);
                 std::io::Write::flush(&mut std::io::stdout()).ok();
-                match downloader.download(&url, &dest).await {
-                    Ok(()) => println!("OK"),
+                match downloader
+                    .download(&artifact.url(), &dest, artifact.sha256.as_deref())
+                    .await
+                {
+                    Ok(()) => {
+                        println!("OK");
+                        downloaded_files += 1;
+                    }
                     Err(e) => {
-                        println!("FAILED: {}", e);
-                        failed.push(version.clone());
+                        // Errors belong on stderr so a redirected summary stays clean.
+                        eprintln!("FAILED: {}", e);
+                        println!();
+                        error_count += 1;
+                        if !failed_versions.contains(version) {
+                            failed_versions.push(version.clone());
+                        }
                     }
                 }
             }
         }
 
         println!();
-        OutputFormatter::success(&format!(
-            "Downloaded {} files for {} version(s)",
-            total_files,
-            versions.len().saturating_sub(failed.len())
-        ));
-        if !failed.is_empty() {
-            OutputFormatter::warning(&format!("Some versions had errors: {}", failed.join(", ")));
+        if error_count == 0 {
+            OutputFormatter::success(&format!(
+                "Downloaded {} file(s) for {} version(s) into {}",
+                downloaded_files,
+                versions.len(),
+                base_dir.display()
+            ));
+            Ok(())
+        } else {
+            OutputFormatter::warning(&format!(
+                "Downloaded {} file(s); {} error(s) across: {}",
+                downloaded_files,
+                error_count,
+                failed_versions.join(", ")
+            ));
+            Err(CudaMgrError::Install(crate::error::InstallError::Download(
+                format!(
+                    "{} of {} requested version(s) failed to download",
+                    failed_versions.len(),
+                    versions.len()
+                ),
+            )))
         }
-
-        Ok(())
     }
 }
 

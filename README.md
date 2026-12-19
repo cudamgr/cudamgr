@@ -1,180 +1,169 @@
 # CudaMgr
+
+**Install and switch between CUDA toolkit versions — no sudo, no 5 GB system installer, nothing installed outside your home directory.**
+
+[![CI](https://github.com/cudamgr/cudamgr/actions/workflows/ci.yml/badge.svg)](https://github.com/cudamgr/cudamgr/actions/workflows/ci.yml)
+[![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![Discord](https://img.shields.io/badge/Discord-Join%20Community-7289DA?style=flat&logo=discord&logoColor=white)](https://discord.gg/Kr7NdB5Qvu)
-A cross-platform CUDA version manager that simplifies installing, managing, and switching between different CUDA toolkit versions.
 
-## 🚀 Quick Start
+Your machine has one `nvcc`. Your projects want different ones. CudaMgr downloads NVIDIA's official
+CUDA redistributables, unpacks them under `~/.cudamgr/versions`, and lets you switch between them
+per shell or per project — in one second, without root, with SHA256 verification on every download.
 
-### Prerequisites
+```console
+$ cudamgr doctor
+  GPU: RTX 4090 (Compute 8.9)
+  Driver: ✅ NVIDIA 590.48 — supports CUDA up to 13.1
+  Compiler: ✅ GCC 13.2
+  Storage: 412 GB available
 
-- Rust 1.70+ ([Install Rust](https://rustup.rs/))
-- Git
+$ cudamgr install 12.6 --minimal
+  Version    12.6.3
+  Profile    minimal (compiler, runtime, headers)
+  Download   82.5 MB across 6 components
+  ✅ CUDA 12.6.3 installed at ~/.cudamgr/versions/12.6.3
 
-### Supported platforms
-
-CudaMgr is built to work on **both Windows and Linux**:
-
-| Platform | Supported | Notes |
-|----------|-----------|--------|
-| **Windows** (x86_64) | ✅ | Uses `%LOCALAPPDATA%\cudamgr` for cache/downloads. GPU/driver detection via NVIDIA APIs; Visual Studio detection on Windows. |
-| **Linux** (x86_64) | ✅ | Uses `~/.local/share/cudamgr` (or `~/.cudamgr`) for cache/downloads. Distro detection (Ubuntu, RHEL, Fedora, etc.), `nvidia-smi` for GPU/driver. |
-
-- **`doctor`**, **`list`**, and **`download`** work on both. Download fetches the correct artifacts per OS (Windows `.zip`/installers vs Linux `.tar.xz` from NVIDIA’s redist manifest).
-- **Other architectures** (e.g. Linux aarch64/ARM): the CLI builds, but the download command currently resolves **x86_64** artifacts only; 32-bit Windows is not targeted.
-## Star History
-
-![Star History Chart](https://api.star-history.com/svg?repos=cudamgr/cudamgr&type=date&legend=top-left)](https://www.star-history.com/#cudamgr/cudamgr&type=date&legend=top-left)
-
-
-
-
-### Installation
-
-```bash
-git clone https://github.com/cudamgr/cudamgr
-cd cudamgr
-cargo build --release
+$ cudamgr pin 12.6      # writes .cuda-version for this project
+$ cd ../legacy-cpp      # .cuda-version there says 11.8
+$ nvcc --version
+  Cuda compilation tools, release 11.8, V11.8.89
 ```
 
-### Basic Usage
+## Why
+
+Every existing option is a bash script that only *switches* (and never installs), a Windows batch
+file, or a 4 GB Docker image. None of them is a cross-platform binary, and none of them tells you
+what your driver actually supports *before* you download the wrong toolkit.
+
+| | NVIDIA installer | `apt` cuda-toolkit | conda | Docker | bash scripts | **CudaMgr** |
+|---|---|---|---|---|---|---|
+| Installs a toolkit | ✅ | ✅ | ✅ | ✅ | ❌ | ✅ |
+| Switches versions | ❌ | partial | per-env | ✅ | ✅ | ✅ |
+| No root required | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ |
+| Windows support | ✅ | ❌ | ✅ | ❌ | ❌ | ✅ |
+| Driver preflight check | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ |
+| Per-project pinning | ❌ | ❌ | ✅ | ✅ | ❌ | ✅ |
+| Verifies downloads | ✅ | ✅ | ✅ | ✅ | n/a | ✅ |
+| Single static binary | n/a | n/a | ❌ | ❌ | n/a | ✅ |
+
+## Install
 
 ```bash
-# Check system compatibility
-cargo run -- doctor --verbose
+# Linux / macOS
+curl -fsSL https://raw.githubusercontent.com/cudamgr/cudamgr/main/install.sh | sh
 
-# List available CUDA versions
-cargo run -- list --available
+# Windows (PowerShell)
+irm https://raw.githubusercontent.com/cudamgr/cudamgr/main/install.ps1 | iex
 
-# Download one or more CUDA versions (redistributables)
-cargo run -- download 11.8 12.0 12.6
-cargo run -- download --all
-
-# Get help for any command
-cargo run -- --help
-cargo run -- install --help
-cargo run -- download --help
+# Or with Cargo
+cargo install --path .        # from a checkout
 ```
 
-## 📋 Commands
+Both scripts download a prebuilt binary from GitHub Releases, verify its published SHA256, and drop
+it in `~/.local/bin` (or `%LOCALAPPDATA%\cudamgr\bin`). No Rust toolchain needed.
 
-| Command | Description | Status |
-|---------|-------------|--------|
-| `doctor` | Check system compatibility for CUDA | ✅ Available |
-| `install <version>` | Install a specific CUDA version | 🚧 Coming Soon |
-| `use <version>` | Switch to a CUDA version | 🚧 Coming Soon |
-| `list` | List installed and available versions | ✅ Available |
-| `download [VERSION]...` | Download CUDA redistributables in one go | ✅ Available |
-| `uninstall <version>` | Remove a CUDA version | 🚧 Coming Soon |
-| `logs` | View installation logs | 🚧 Coming Soon |
-
-### Examples
+Then install the shell hook once, so `.cuda-version` is applied automatically when you `cd`:
 
 ```bash
-# Check if your system supports CUDA
-cudamgr doctor --verbose
-
-# Install CUDA 11.8 (coming soon)
-cudamgr install 11.8 --force
-
-# Switch to CUDA 12.0 (coming soon)
-cudamgr use 12.0
-
-# List all versions (installed by default; use --available for installable)
-cudamgr list --available
-
-# Download one or more CUDA versions in one go (redistributables)
-cudamgr download 11.8 12.0 12.6
-cudamgr download --all   # all versions from registry
+eval "$(cudamgr init)"        # add the printed lines to your shell profile
 ```
 
-## 🧪 Testing the CLI
+## Commands
 
-### Quick Test
+| Command | What it does |
+|---|---|
+| `cudamgr doctor` | Check GPU, driver, compiler and disk; tells you the newest CUDA your driver supports |
+| `cudamgr install <version>` | Download, verify and unpack a toolkit |
+| `cudamgr use <version>` | Make a version the default |
+| `cudamgr pin [<version>]` | Pin a version for this directory tree (`.cuda-version`) |
+| `cudamgr env [<version>]` | Print shell code that activates a version — `eval "$(cudamgr env)"` |
+| `cudamgr current` | Which version is active, where it came from, whether `nvcc` is reachable |
+| `cudamgr init [shell]` | Print the shell hook for bash, zsh, fish or PowerShell |
+| `cudamgr list` | Installed versions (including system-detected ones) |
+| `cudamgr list --available` | Versions available to install |
+| `cudamgr download <version>...` | Fetch redistributables without installing |
+| `cudamgr uninstall <version>` | Remove a version |
+
+### Install profiles
+
+`install` defaults to the **toolkit** profile — compiler, runtime and the core maths libraries.
+Use `--minimal` when you only need `nvcc` and headers, or `--full` for everything NVIDIA publishes.
+
+| Profile | Approx. download | Contents |
+|---|---|---|
+| `--minimal` | ~85 MB | `nvcc`, `cudart`, CCCL headers, `nvrtc`, `nvtx` |
+| *(default)* | ~1.1 GB | Minimal + cuBLAS, cuFFT, cuSOLVER, cuSPARSE, cuRAND, NPP |
+| `--full` | ~3.3 GB | Everything except driver libraries, Nsight, docs and demos |
+
+GPU driver libraries are **never** installed — they belong to your system driver, and putting a
+second copy on `LD_LIBRARY_PATH` is how you break a working desktop.
+
+## How switching works
+
+A CLI cannot change its parent shell's environment, so CudaMgr prints shell code and lets your shell
+apply it. `cudamgr env` is the primitive; the hook from `cudamgr init` calls it on every `cd`:
 
 ```bash
-# Test help system
-cargo run -- --help
-cargo run -- doctor --help
-cargo run -- download --help
-
-# Test command validation
-cargo run -- doctor
-cargo run -- install 11.8  # Should show "not implemented"
-cargo run -- download 12.0  # Downloads redistributables (requires network)
+$ cudamgr env
+export CUDA_HOME='~/.cudamgr/versions/12.6.3'
+export CUDA_PATH="$CUDA_HOME"
+export PATH='~/.cudamgr/versions/12.6.3/bin':...
+export LD_LIBRARY_PATH='~/.cudamgr/versions/12.6.3/lib64':...
 ```
 
-### Full Test Suite
+Resolution order: explicit `cudamgr env <version>` → nearest `.cuda-version` walking up from the
+current directory → the version set by `cudamgr use`.
+
+## Safety
+
+- **Every download is verified** against the SHA256 NVIDIA publishes in its redist manifest. A
+  mismatch aborts the install and deletes the partial file.
+- **Archives are extracted defensively**: absolute paths, `..` components and symlinks are rejected,
+  and there is a hard ceiling on extracted bytes.
+- **Nothing is installed system-wide.** Everything lives under `~/.cudamgr`; `uninstall` removes a
+  version and never touches anything outside that directory.
+- HTTPS only, with connect and read timeouts; redirects may not downgrade to plain HTTP.
+- State files are written atomically, so an interrupted run cannot corrupt your registry.
+
+Found a problem? See [SECURITY.md](SECURITY.md).
+
+## Supported platforms
+
+| Platform | Status | Notes |
+|---|---|---|
+| Windows x86_64 | ✅ | Installs under `%USERPROFILE%\.cudamgr`; PATH updated in your user environment |
+| Linux x86_64 | ✅ | Installs under `~/.cudamgr`; bash, zsh and fish hooks |
+| Linux aarch64 | 🚧 | Refused with a clear message: NVIDIA's redistributables are resolved for x86_64 |
+| macOS | ❌ | CUDA dropped macOS support after 10.2; NVIDIA publishes no modern toolkit |
+
+Requires Rust 1.85+ to build from source, or no toolchain at all when installing a release binary.
+
+## Where things live
+
+| Path | Contents |
+|---|---|
+| `~/.cudamgr/versions/<version>` | Installed toolkits |
+| `~/.cudamgr/cache` | Download cache (archives are deleted after extraction) |
+| `~/.cudamgr/config.json` | Configuration |
+| `~/.local/share/cudamgr/registry.json` (Linux) | Installed-version registry |
+| `%LOCALAPPDATA%\cudamgr\registry.json` (Windows) | Installed-version registry |
+
+`.cuda-version` is a plain text file with one version per file, e.g. `12.6`. Commit it next to
+`requirements.txt` or `CMakeLists.txt`.
+
+## Development
 
 ```bash
-# Run all tests
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
 cargo test
-
-# Test CLI functionality
-cargo test --lib cli
-
-# Test integration
-cargo test --test cli_integration_test
 ```
 
-### Manual Testing
+See [DEVELOPER.md](DEVELOPER.md) for architecture and [CONTRIBUTING.md](CONTRIBUTING.md) before
+opening a PR.
 
-Try these commands to verify everything works:
+## Legal
 
-```bash
-# Valid commands
-cargo run -- doctor
-cargo run -- doctor --verbose
-cargo run -- list
-cargo run -- list --available
-cargo run -- download 12.0           # Download CUDA 12.0 redistributables
-cargo run -- download 11.8 12.6      # Download multiple versions
-cargo run -- download --all          # Download all versions (many files)
-cargo run -- install 11.8            # Should show "not implemented"
-cargo run -- use 12.0 --install
-cargo run -- uninstall 11.8 --yes
-cargo run -- logs --lines 50
-
-# Invalid commands (should show validation errors)
-cargo run -- install ""
-cargo run -- install "bad-version!"
-cargo run -- download                 # Missing version or --all
-cargo run -- logs --lines 0
-```
-
-**Expected Results:**
-- ✅ Help commands exit with code 0
-- ✅ `doctor`, `list`, `download` run successfully (exit 0 when valid)
-- ✅ `install`, `use`, `uninstall`, `logs` show "not implemented" and exit with code 1
-- ✅ Invalid commands show validation errors and exit with code 1
-
-## 🚧 Development Status
-
-**Current Phase: System Detection** 🚧 **IN PROGRESS**
-- ✅ CLI Framework & Command Parsing
-- ✅ GPU & Driver Detection (Refactored to use centralized Registry)
-- ✅ Windows Visual Studio Detection
-- ✅ WSL Environment Detection
-- 🚧 Dynamic Manifest Synchronization (Currently using built-in registry)
-- 🚧 Installation Logic (Download/Install/Verify)
-
-## 🔮 Roadmap & Missing Features
-
-The following features are industry standard but currently **missing** or planned for future releases:
-
-1.  **Auto-Update / Self-Update**: `cudamgr self-update` to update the CLI binary itself.
-2.  **Remote Manifest Sync**: Fetching the latest GPU/Driver/CUDA map from a remote JSON source instead of the built-in static registry.
-3.  **Visual Studio Integration**: Better integration with VS Installer to ensure specific workloads (Desktop C++) are present before CUDA install.
-4.  **Deep Learning Libraries**: Installing `cuDNN` and `TensorRT` alongside CUDA.
-5.  **Checksum Verification**: Validating SHA256 sums of downloaded installers.
-6.  **Resumable Downloads**: Support for resuming interrupted large downloads.
-7.  **Proxy Support**: Explicit configuration for corporate proxies.
-
-## 📖 Documentation
-
-- **[DEVELOPER.md](DEVELOPER.md)** - Technical details, architecture, and development guide
-
-## 🤝 Contributing
-
-1. Check [DEVELOPER.md](DEVELOPER.md) for technical setup
-2. Run `cargo test` to ensure everything works
-3. Test CLI commands manually before submitting changes
-
+CudaMgr ships **no NVIDIA binaries**. It downloads artifacts from NVIDIA's own CDN at install time;
+those artifacts remain subject to the [CUDA Toolkit EULA](https://docs.nvidia.com/cuda/eula/), which
+is included with every extracted toolkit. CudaMgr itself is Apache-2.0.
