@@ -628,6 +628,7 @@ pub async fn install(
             &url,
             &archive,
             Some(&plan.artifact.sha256),
+            Some(plan.artifact.size),
             |done, total| {
                 if !interactive {
                     return;

@@ -14,11 +14,31 @@ install rather than falling back to an unverified binary.
 Verification used to re-open the finished archive and hash it a second time, which
 read up to 3.3 GB twice for no benefit — the streamed digest was computed and then
 thrown away. The digest is now returned from the streaming function and compared
-directly.
+directly. A resumed transfer hashes the prefix already on disk into that same
+hasher first, so the digest still covers the whole file exactly once.
 
 **Why it is written down:** a version manager's only real promise is that the
 toolkit it puts in your `LD_LIBRARY_PATH` is the one NVIDIA built. A single
 "skip verification when the network is flaky" fallback would make that a lie.
+
+## A download is written to `.part` and renamed only when it is complete
+
+`downloader.rs` streams into `<destination>.part` and renames it over the
+destination after the digest matches. A file at the final path is therefore
+always a whole artifact, and a reader never has to ask whether one is finished.
+
+A non-empty `.part` is resumed with `Range: bytes=<len>-`, and the response must
+name exactly that offset: a 200, or a `Content-Range` starting anywhere we did
+not ask for, means the bytes on disk are discarded rather than appended to. A
+digest mismatch deletes the `.part` **and** the destination — bytes that failed
+verification must never be left for a later run to resume from. Transient
+failures keep the `.part` and retry; a 404, a checksum mismatch or a size
+violation does not retry at all.
+
+**Why it is written down:** appending a body whose origin is unproven is silent
+corruption — the file extracts, the digest is never re-checked, and the toolkit
+in the user's path is not the one NVIDIA built. And a partial file at the final
+path is worse than no file: the next attempt resumes into it.
 
 ## Archive entries never choose where they land
 

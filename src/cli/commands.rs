@@ -1697,7 +1697,12 @@ impl CommandHandler for DownloadHandler {
                 print!("  [{}] {} ... ", full_version, filename);
                 std::io::Write::flush(&mut std::io::stdout()).ok();
                 match downloader
-                    .download(&artifact.url(), &dest, artifact.sha256.as_deref())
+                    .download(
+                        &artifact.url(),
+                        &dest,
+                        artifact.sha256.as_deref(),
+                        artifact.size,
+                    )
                     .await
                 {
                     Ok(()) => {

@@ -227,6 +227,7 @@ async fn download_and_extract(
             &artifact.url(),
             &dest_file,
             artifact.sha256.as_deref(),
+            artifact.size,
             |done, total_bytes| {
                 if !interactive {
                     return;

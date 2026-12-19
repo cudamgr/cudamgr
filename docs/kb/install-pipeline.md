@@ -62,24 +62,46 @@ against `nvidia_driver`, `nsight_compute` and `cuda_documentation`;
 
 ## Download and hash
 
-`build_client` (`downloader.rs:25-39`) sets a user agent, `https_only(true)` so a redirect cannot
-downgrade, a 15 s connect and 60 s read timeout (`downloader.rs:11-14`), at most five redirects.
+`build_client` (`downloader.rs:61-83`) sets a user agent, `https_only(true)` so a redirect cannot
+downgrade, a 15 s connect and 60 s read timeout (`downloader.rs:30-35`), at most five redirects.
+Artifact requests additionally send `Accept-Encoding: identity`, because a byte offset only means
+the same thing on both ends when nothing transcodes the body.
 
-`download_with_progress` (`:79`) refuses an artifact whose reported size exceeds 16 GiB
-(`:17`, `:100-109`) and aborts mid-stream at the same ceiling (`:168-174`); a short body is an
-error, not a truncated file (`:184-192`). Any failure removes the partial file (`:121-125`).
+A transfer writes to `<destination>.part` and never to the destination itself, so a file at the
+final path is always complete (`part_path`, `:256`). A non-empty `.part` is resumed:
 
-Two things to know before touching this:
+- `range_header_value` (`:266`) emits `Range: bytes=<len>-` and nothing at all for an empty part.
+- `parse_content_range` (`:291`) parses `bytes <start>-<end>/<total>`, rejecting `bytes */N`,
+  another unit, a backwards range, and a range that extends past its representation.
+- `placement` (`:371`) then decides: a 200 is `Restart` (the server ignored the range, so the
+  bytes on disk go), a 206 whose `start` equals the length on disk is `Resume`, a 206 whose
+  `start` is 0 is also `Restart`, and anything else is `Unusable` — that attempt is failed and
+  the prefix discarded rather than appending bytes at an offset nothing justifies.
 
-- The streamed digest is **not** what gets compared. `stream_to_file` updates a
-  `Sha256` while writing (`:159-179`) but never finalises it; verification is a
-  second pass in `verify_sha256` (`:228-246`). Every archive is read twice, so the
-  comment at `:76-78` ("costs no extra pass") describes something the code does
-  not do. [invariants.md](invariants.md) states the guarantee correctly; the
-  implementation just pays twice.
-- A manifest entry with no `sha256` is not refused: it logs "integrity is
-  protected by TLS only" and proceeds (`:129-134`). That invariant is absolute
-  for `install.sh` (`install.sh:98-115`), not for an artifact with no checksum.
+The digest covers the whole artifact exactly once. `PartFile::open_resumed` (`:559`) hashes the
+prefix that is already on disk into the same `Sha256` the new bytes go to, so a resumed transfer
+produces the digest of the complete file (`Transfer::run`, `:661`). Nothing re-reads the finished
+archive: the digest is finalised in `PartFile::seal` and compared by `check_digest` (`:836`).
+`verify_sha256` (`:859`) remains for callers holding a file they did not download.
+
+Sizes stay enforced in three places: an artifact whose advertised length exceeds 16 GiB is refused
+before a byte is read; the stream aborts mid-transfer at the same ceiling (`Transfer::run`, `:661`; `MAX_ARTIFACT_BYTES`
+at `:38`); and the final length must equal the manifest `size` when one is published, or the length
+the headers implied otherwise. A manifest size the server contradicts is a `Permanent` failure —
+the artifact on offer is not the one whose checksum we hold — while a body that arrives short is
+`Transient`, because that is precisely what a resume fixes.
+
+Retries (`:135`) are three attempts with 500 ms then 1 s of backoff (`retry_backoff`, `:443`).
+`Failure` carries the decision with the error: I/O, connection reset, timeout, 408, 429 and 5xx are
+transient and keep the `.part`; 404 and friends, a checksum mismatch, a size violation and a rename
+that fails after a complete transfer are permanent. The last one is deliberate — the bytes are
+already whole, and retrying would ask for a range at the full length, take a 416, and discard the
+download. A checksum mismatch deletes the `.part` **and** the destination (`Transfer::publish`,
+`:791`), because bytes that failed verification must not survive to be resumed from.
+
+A manifest entry with no `sha256` is still not refused: it logs "integrity is protected by TLS
+only" and proceeds. That invariant is absolute for `install.sh` (`install.sh:98-115`), not for an
+artifact with no checksum.
 
 ## Extraction
 
