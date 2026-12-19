@@ -1332,6 +1332,20 @@ mod tests {
         entry
     }
 
+    /// The library file a real archive carries on this platform. NVIDIA ships
+    /// `libcudnn.so.<version>` on Unix, and `cudnn64_<major>.lib` next to a DLL
+    /// on Windows. `verify_merged` checks whichever the platform uses, so a
+    /// fixture with Unix names fails the merge on Windows for the wrong reason.
+    #[cfg(not(windows))]
+    const TEST_LIB: &str = "libcudnn.so.9.5.0";
+    #[cfg(windows)]
+    const TEST_LIB: &str = "cudnn64_9.lib";
+
+    #[cfg(not(windows))]
+    const TEST_LIB_BYTES: &[u8] = b"\x7fELF fake\n";
+    #[cfg(windows)]
+    const TEST_LIB_BYTES: &[u8] = b"fake import library\n";
+
     fn temp_dir(tag: &str) -> PathBuf {
         let dir =
             std::env::temp_dir().join(format!("cudamgr_cudnn_{}_{}", std::process::id(), tag));
@@ -1352,7 +1366,7 @@ mod tests {
             b"#define CUDNN_VERSION 90500\n",
         )
         .expect("cudnn_version.h");
-        std::fs::write(archive.join("lib/libcudnn.so.9.5.0"), b"\x7fELF fake\n").expect("library");
+        std::fs::write(archive.join("lib").join(TEST_LIB), TEST_LIB_BYTES).expect("library");
         std::fs::write(archive.join("LICENSE"), b"cuDNN licence\n").expect("licence");
         #[cfg(unix)]
         {
@@ -1691,12 +1705,12 @@ mod tests {
             "unrelated toolkit files must survive"
         );
         assert!(
-            cuda.join("lib/libcudnn.so.9.5.0").is_file(),
+            cuda.join("lib").join(TEST_LIB).is_file(),
             "libraries must land in lib/"
         );
         assert_eq!(
-            std::fs::read(cuda.join("lib/libcudnn.so.9.5.0")).unwrap(),
-            b"\x7fELF fake\n"
+            std::fs::read(cuda.join("lib").join(TEST_LIB)).unwrap(),
+            TEST_LIB_BYTES
         );
 
         #[cfg(unix)]
@@ -1712,7 +1726,7 @@ mod tests {
                 PathBuf::from("libcudnn.so.9")
             );
             // Following it must reach the real library.
-            assert_eq!(std::fs::read(&link).unwrap(), b"\x7fELF fake\n");
+            assert_eq!(std::fs::read(&link).unwrap(), TEST_LIB_BYTES);
         }
 
         // `cudnn list` reads this, so it has to hold what was installed.
@@ -1748,14 +1762,18 @@ mod tests {
         let second = metadata_for("9.5.1.60");
         merge_into_cuda_dir(&content, &cuda, &second).expect("upgrade merge");
 
+        #[cfg(not(windows))]
+        let expected_libraries = vec!["libcudnn.so", "libcudnn.so.9", "libcudnn.so.9.5.0"];
+        #[cfg(windows)]
+        let expected_libraries = vec![TEST_LIB];
         assert_eq!(
             names_in(&cuda.join("lib")),
-            vec!["libcudnn.so", "libcudnn.so.9", "libcudnn.so.9.5.0"],
+            expected_libraries,
             "a repeated merge must not leave duplicates or trample files"
         );
         assert_eq!(
-            std::fs::read(cuda.join("lib/libcudnn.so.9.5.0")).unwrap(),
-            b"\x7fELF fake\n",
+            std::fs::read(cuda.join("lib").join(TEST_LIB)).unwrap(),
+            TEST_LIB_BYTES,
             "library bytes must be intact after repeated merges"
         );
 
@@ -1807,7 +1825,7 @@ mod tests {
         );
 
         assert!(
-            !cuda.join("lib/libcudnn.so.9.5.0").exists(),
+            !cuda.join("lib").join(TEST_LIB).exists(),
             "a library copied before the failure must be removed again"
         );
         assert!(
@@ -1843,7 +1861,7 @@ mod tests {
         std::fs::create_dir_all(cuda.join("lib")).unwrap();
         // An older cuDNN library at the same path, plus a blocker so the merge
         // fails after replacing it.
-        std::fs::write(cuda.join("lib/libcudnn.so.9.5.0"), b"old library").unwrap();
+        std::fs::write(cuda.join("lib").join(TEST_LIB), b"old library").unwrap();
         std::fs::create_dir_all(cuda.join("include/cudnn.h")).unwrap();
 
         let metadata = metadata_for("9.5.0.50");
@@ -1853,7 +1871,7 @@ mod tests {
         // Either the library was never touched (the merge failed before reaching
         // it) or it was replaced and then put back. Both are "as it was"; any
         // other value is not.
-        let restored = std::fs::read(cuda.join("lib/libcudnn.so.9.5.0"));
+        let restored = std::fs::read(cuda.join("lib").join(TEST_LIB));
         assert_eq!(
             restored.unwrap_or_else(|_| b"old library".to_vec()),
             b"old library"
@@ -1869,7 +1887,7 @@ mod tests {
         let dir = temp_dir("unexpected_layout");
         let archive = dir.join("cudnn-linux-x86_64-9.5.0.50_cuda12-archive");
         std::fs::create_dir_all(archive.join("lib")).unwrap();
-        std::fs::write(archive.join("lib/libcudnn.so.9.5.0"), b"\x7fELF").unwrap();
+        std::fs::write(archive.join("lib").join(TEST_LIB), b"\x7fELF").unwrap();
         let cuda = dir.join("versions/12.6.3");
         std::fs::create_dir_all(&cuda).unwrap();
 
@@ -1877,7 +1895,7 @@ mod tests {
             .expect_err("a tree without headers must not count as an install");
         assert!(error.to_string().contains("cudnn*.h"), "{error}");
         assert!(
-            !cuda.join("lib/libcudnn.so.9.5.0").exists(),
+            !cuda.join("lib").join(TEST_LIB).exists(),
             "the libraries of a rejected merge must be removed again"
         );
         assert!(read_metadata(&cuda).unwrap().is_none());
