@@ -160,7 +160,7 @@ cargo test
 ```
 
 See [DEVELOPER.md](DEVELOPER.md) for architecture and [CONTRIBUTING.md](CONTRIBUTING.md) before
-opening a PR.
+opening a PR. [LAUNCH.md](LAUNCH.md) tracks release and launch readiness.
 
 ## Legal
 
