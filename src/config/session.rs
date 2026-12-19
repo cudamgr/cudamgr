@@ -190,14 +190,30 @@ pub fn library_dirs(cuda_home: &Path) -> Vec<PathBuf> {
 /// removed from `PATH`/`LD_LIBRARY_PATH` first, so switching repeatedly cannot
 /// stack stale entries.
 pub fn render_env(cuda_home: &Path, versions_root: &Path, shell: Shell) -> String {
-    let home = cuda_home.to_string_lossy();
-    let root = versions_root.to_string_lossy();
-    let bin = cuda_home.join("bin").to_string_lossy().to_string();
+    // POSIX shells need forward slashes even when the host is Windows: inside a
+    // single-quoted shell string a backslash is literal, so
+    // `export PATH='C:\Users\me\.cudamgr\versions\12.6.3\bin'` silently
+    // produces a PATH entry that does not resolve. Git Bash and MSYS users hit
+    // exactly this, so paths are converted per shell rather than per host.
+    let posix = |path: &Path| path.to_string_lossy().replace('\\', "/");
+
+    let puts_posix = !matches!(shell, Shell::Pwsh);
+    let home = if puts_posix {
+        posix(cuda_home)
+    } else {
+        cuda_home.to_string_lossy().to_string()
+    };
+    let root = if puts_posix {
+        posix(versions_root)
+    } else {
+        versions_root.to_string_lossy().to_string()
+    };
+    let bin = posix(&cuda_home.join("bin"));
     let lib_dirs = library_dirs(cuda_home);
     let lib = lib_dirs
         .first()
-        .map(|p| p.to_string_lossy().to_string())
-        .unwrap_or_else(|| cuda_home.join("lib").to_string_lossy().to_string());
+        .map(|p| posix(p))
+        .unwrap_or_else(|| posix(&cuda_home.join("lib")));
 
     match shell {
         Shell::Bash | Shell::Zsh => {
@@ -410,6 +426,46 @@ mod tests {
         // A raw single quote would break out of the quoting; it must be escaped.
         assert!(rendered.contains(r"'/tmp/it'\''s here/12.6'"));
         assert!(!rendered.contains("CUDA_HOME='/tmp/it's here/12.6'"));
+    }
+
+    /// Regression test for Windows: `cudamgr env --shell bash` must not emit
+    /// backslashes, because inside a single-quoted shell string they are
+    /// literal and the resulting PATH entry never resolves. Git Bash users are
+    /// the common case and the original bug only showed up on a Windows runner.
+    #[test]
+    fn posix_shell_output_never_contains_backslashes() {
+        let home = Path::new(r"C:\Users\me\.cudamgr\versions\12.6.3");
+        let root = Path::new(r"C:\Users\me\.cudamgr\versions");
+
+        for shell in [Shell::Bash, Shell::Zsh, Shell::Fish] {
+            let rendered = render_env(home, root, shell);
+
+            // The only legitimate backslash is the newline escape inside the
+            // `tr ':' '\n'` helper that filters PATH.
+            let offenders: Vec<&str> = rendered
+                .lines()
+                .filter(|line| line.contains('\\') && !line.contains("tr ':' '\\n'"))
+                .collect();
+            assert!(
+                offenders.is_empty(),
+                "{shell:?} output has backslashes in a path: {offenders:?}"
+            );
+
+            assert!(
+                rendered.contains("C:/Users/me/.cudamgr/versions/12.6.3"),
+                "{shell:?} output should contain a forward-slash path:\n{rendered}"
+            );
+        }
+    }
+
+    #[test]
+    fn powershell_keeps_native_separators() {
+        let home = Path::new(r"C:\Users\me\.cudamgr\versions\12.6.3");
+        let root = Path::new(r"C:\Users\me\.cudamgr\versions");
+
+        let rendered = render_env(home, root, Shell::Pwsh);
+
+        assert!(rendered.contains(r"C:\Users\me\.cudamgr\versions\12.6.3"));
     }
 
     #[test]
