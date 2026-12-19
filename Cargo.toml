@@ -17,7 +17,7 @@ exclude = [".github/**", "scripts/**", "deny.toml", "demo_cli.sh"]
 clap = { version = "4.4", features = ["derive"] }
 tokio = { version = "1.0", features = ["rt-multi-thread", "macros"] }
 serde = { version = "1.0", features = ["derive"] }
-thiserror = "1.0"
+thiserror = "2.0"
 # rustls instead of native-tls: no OpenSSL headers needed to build, and no
 # breakage on systems whose OpenSSL is newer than openssl-sys accepts.
 reqwest = { version = "0.12", default-features = false, features = [
