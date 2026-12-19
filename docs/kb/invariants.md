@@ -5,10 +5,16 @@ shipped a bug to users or would have. Nothing here is stylistic.
 
 ## Never install unverified bytes
 
-`src/install/downloader.rs` hashes the stream while writing it and compares
-against the SHA256 published in NVIDIA's redist manifest before anything is
-extracted. If `SHA256SUMS` cannot be fetched, `install.sh` refuses to install
-rather than falling back to an unverified binary.
+`src/install/downloader.rs` hashes the bytes as they stream to disk, compares the
+final digest against the SHA256 published in NVIDIA's redist manifest, and deletes
+the file when it does not match (`check_digest`). Nothing is extracted before that
+comparison passes. If `SHA256SUMS` cannot be fetched, `install.sh` refuses to
+install rather than falling back to an unverified binary.
+
+Verification used to re-open the finished archive and hash it a second time, which
+read up to 3.3 GB twice for no benefit — the streamed digest was computed and then
+thrown away. The digest is now returned from the streaming function and compared
+directly.
 
 **Why it is written down:** a version manager's only real promise is that the
 toolkit it puts in your `LD_LIBRARY_PATH` is the one NVIDIA built. A single
@@ -45,10 +51,16 @@ POSIX file modes, and the second component's archive always collides.
 
 ## The driver is never installed
 
-`InstallProfile::Minimal` and `Toolkit` exclude `cuda_driver` and the driver
-libraries; `--full` skips them too. Shipping a driver into a user prefix would
-shadow the system driver and break the machine in a way that looks like CudaMgr's
-fault.
+`ALWAYS_SKIPPED` (`src/install/redist.rs`) removes `nvidia_driver`,
+`nvidia_fs`, documentation, demos, `Nsight`, `cuda_gdb`, `cuda_nvvp` and
+`cuda_nvprof` from every profile, `--full` included. Shipping a driver into a user
+prefix would shadow the system driver and break the machine in a way that looks
+like CudaMgr's fault.
+
+Do not confuse that with `cuda_driver`, which **is** installed by the minimal
+profile: it is the stub `libcuda.so` that build systems link against, not the
+kernel driver. An earlier version of this file said the minimal profile excluded
+`cuda_driver`, which was wrong.
 
 **Why:** `nvidia_driver` is 375 MB of a 3.3 GB full install and installing it is
 the one mistake a version manager cannot recover from cleanly.

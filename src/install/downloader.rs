@@ -118,14 +118,22 @@ impl PackageDownloader {
             )
             .await;
 
-        if let Err(e) = result {
-            // Never leave a truncated archive behind.
-            let _ = std::fs::remove_file(destination);
-            return Err(e);
-        }
+        let streamed_digest = match result {
+            Ok(digest) => digest,
+            Err(e) => {
+                // Never leave a truncated archive behind.
+                let _ = std::fs::remove_file(destination);
+                return Err(e);
+            }
+        };
 
         if let Some(expected) = expected_sha256 {
-            verify_sha256(destination, expected)?;
+            if let Err(e) = check_digest(&streamed_digest, expected, destination) {
+                // The bytes on disk are not the bytes NVIDIA published; keeping
+                // them would only invite a later step to trust them.
+                let _ = std::fs::remove_file(destination);
+                return Err(e);
+            }
         } else {
             tracing::warn!(
                 "No checksum published for {}; integrity is protected by TLS only",
@@ -143,7 +151,7 @@ impl PackageDownloader {
         total_size: Option<u64>,
         url: &str,
         on_progress: &mut F,
-    ) -> CudaMgrResult<()>
+    ) -> CudaMgrResult<String>
     where
         F: FnMut(u64, Option<u64>),
     {
@@ -191,7 +199,10 @@ impl PackageDownloader {
             }
         }
 
-        Ok(())
+        // Hand back the digest computed while streaming. The caller compares
+        // it here rather than reopening a multi-gigabyte archive to hash it a
+        // second time.
+        Ok(format!("{:x}", hasher.finalize()))
     }
 
     /// Base URL for NVIDIA redist packages
@@ -220,6 +231,30 @@ pub fn format_bytes(bytes: u64) -> String {
     } else {
         format!("{:.1} {}", value, UNITS[unit])
     }
+}
+
+/// Compare a digest computed while streaming against the published one.
+///
+/// Case and surrounding whitespace are ignored, because manifests are written by
+/// different tools across CUDA releases and at least one publishes upper case.
+fn check_digest(actual_hex: &str, expected_hex: &str, path: &Path) -> CudaMgrResult<()> {
+    let expected = expected_hex.trim().to_ascii_lowercase();
+    if expected.is_empty() {
+        return Err(InstallError::Validation("Empty SHA256 checksum provided".to_string()).into());
+    }
+
+    let actual = actual_hex.trim().to_ascii_lowercase();
+    if actual != expected {
+        return Err(InstallError::Validation(format!(
+            "Checksum mismatch for {}:\n  expected {}\n  actual   {}",
+            path.display(),
+            expected,
+            actual
+        ))
+        .into());
+    }
+
+    Ok(())
 }
 
 /// Verify the SHA256 digest of an on-disk file.
@@ -268,6 +303,46 @@ pub fn sha256_file(path: &Path) -> CudaMgrResult<String> {
     }
 
     Ok(format!("{:x}", hasher.finalize()))
+}
+
+#[cfg(test)]
+mod digest_tests {
+    use super::*;
+
+    #[test]
+    fn a_matching_digest_passes_regardless_of_case_and_padding() {
+        let path = Path::new("/tmp/archive.tar.xz");
+        let digest = "AB12".repeat(16);
+        assert!(check_digest(&digest, &digest.to_lowercase(), path).is_ok());
+        assert!(check_digest(
+            &format!("  {}\n", digest.to_lowercase()),
+            &format!("{}\n", digest),
+            path
+        )
+        .is_ok());
+    }
+
+    #[test]
+    fn a_mismatched_digest_names_both_values() {
+        let path = Path::new("/tmp/archive.tar.xz");
+        let err = check_digest(&"a".repeat(64), &"b".repeat(64), path)
+            .expect_err("a different digest must fail");
+        let message = err.to_string();
+        assert!(message.contains("Checksum mismatch"), "{message}");
+        assert!(message.contains(&"a".repeat(64)), "{message}");
+        assert!(message.contains(&"b".repeat(64)), "{message}");
+    }
+
+    #[test]
+    fn an_empty_published_digest_is_never_a_pass() {
+        let path = Path::new("/tmp/archive.tar.xz");
+        for published in ["", "   ", "\n"] {
+            assert!(
+                check_digest(&"a".repeat(64), published, path).is_err(),
+                "empty checksum {published:?} must fail"
+            );
+        }
+    }
 }
 
 #[cfg(test)]
