@@ -6,6 +6,14 @@ yanked = "deny"
 # Surface unmaintained/unnotified crates as failures so they get triaged.
 unmaintained = "workspace"
 
+ignore = [
+    # chrono is used only to stamp install timestamps and to render them; it
+    # never parses untrusted input. Replacing it means changing the registry
+    # serialisation format, which is not a launch-week change. Tracked in
+    # LAUNCH.md as a follow-up.
+    "RUSTSEC-2026-0543",
+]
+
 [licenses]
 allow = [
     "MIT",
