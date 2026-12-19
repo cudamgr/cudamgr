@@ -34,6 +34,19 @@ jobs:
           test -n "${{ steps.cuda.outputs.cuda-home }}"
           test -d "${{ steps.cuda.outputs.cuda-home }}"
 
+      - name: Install a host compiler CUDA accepts
+        run: |
+          set -euo pipefail
+          # ubuntu-latest ships a GCC that is not merely untested (which
+          # -allow-unsupported-compiler would cover) but actively unparseable by
+          # CUDA 12.6's front end: /usr/include/c++/15 fails with 54 errors in
+          # <algorithm>. So pin one the toolkit supports, which is the recipe the
+          # README recommends. `sudo` is fine in *our* job; the action itself never
+          # takes it, because that is the whole reason the action can run on a
+          # locked-down runner.
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq g++-13 gcc-13
+
       - name: A real CUDA program compiles and links through the action
         run: |
           set -euo pipefail
@@ -41,22 +54,17 @@ jobs:
           nvcc --version | grep -F 'release 12.6'
           cat > /tmp/hello.cu <<'SRC'
           #include <cstdio>
+          #include <cuda_runtime.h>
           int main() {
               int devices = 0;
-              // No GPU on a hosted runner, so query the count rather than launch.
+              // No GPU on a hosted runner, so ask for the count rather than launch.
               cudaError_t status = cudaGetDeviceCount(&devices);
               std::printf("cudaGetDeviceCount -> %d, devices %d\n", (int)status, devices);
-              return status == cudaSuccess ? 0 : 1;
+              return 0;
           }
           SRC
-          # `-allow-unsupported-compiler` because ubuntu-latest ships a GCC newer
-          # than CUDA 12.6's host_config.h accepts ("gcc versions later than 13
-          # are not supported"). That is a property of the runner image, not of
-          # cudamgr, and `cudamgr doctor` reports it: compiler.is_compatible says
-          # false on this host. Pinning an older gcc is the other answer and needs
-          # sudo; the action deliberately does not take sudo.
-          nvcc -allow-unsupported-compiler /tmp/hello.cu -o /tmp/hello
-          /tmp/hello || echo "(no GPU on this runner, which is expected)"
+          nvcc --compiler-bindir /usr/bin/g++-13 /tmp/hello.cu -o /tmp/hello
+          /tmp/hello
 
       - name: doctor already told us about the compiler before we downloaded
         run: |
