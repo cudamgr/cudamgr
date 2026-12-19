@@ -459,7 +459,7 @@ impl DefaultGpuDetector {
                 GpuInfo {
                     name: row.name,
                     vendor,
-                    memory_mb: row.adapter_ram.map(|bytes| bytes / (1024 * 1024)),
+                    memory_mb: adapter_ram_memory_mb(row.adapter_ram),
                     compute_capability,
                     driver_version: row.driver_version,
                     pci_id: None,
@@ -501,7 +501,7 @@ impl DefaultGpuDetector {
             let parts: Vec<&str> = line.split(',').collect();
             // Expected format: Node, AdapterRAM, DriverVersion, Name
             if parts.len() >= 4 {
-                let memory_bytes = parts[1].trim().parse::<u64>().unwrap_or(0);
+                let memory_bytes = parts[1].trim().parse::<u64>().ok();
                 let driver_version = if parts[2].trim().is_empty() {
                     None
                 } else {
@@ -534,7 +534,7 @@ impl DefaultGpuDetector {
                 let gpu = GpuInfo {
                     name,
                     vendor,
-                    memory_mb: Some(memory_bytes / (1024 * 1024)),
+                    memory_mb: adapter_ram_memory_mb(memory_bytes),
                     driver_version,
                     compute_capability,
                     pci_id: None,
@@ -580,7 +580,7 @@ impl DefaultGpuDetector {
                     if parts.len() >= 4 {
                         let name = parts[3].trim().to_string();
                         let memory_bytes = parts[1].trim().parse::<u64>().ok();
-                        let memory_mb = memory_bytes.map(|b| b / (1024 * 1024));
+                        let memory_mb = adapter_ram_memory_mb(memory_bytes);
                         let driver_version = Some(parts[2].trim().to_string());
 
                         let vendor = if name.to_lowercase().contains("nvidia") {
@@ -667,6 +667,32 @@ impl GpuDetector for DefaultGpuDetector {
         Ok(nvidia_gpus)
     }
 }
+/// Memory in MiB from WMI's `AdapterRAM`, or `None` when the number cannot be
+/// the card's size.
+///
+/// `Win32_VideoController.AdapterRAM` is declared `uint32` in the WMI schema, so
+/// a 24 GiB card arrives as `0` (the size wraps to a multiple of 2³²) and most
+/// larger cards as `4294967295`. `doctor` printed both verbatim — `(4095 MB)`
+/// for an RTX 4090 — which is worse than saying nothing: the number is wrong and
+/// it is the one a user checks. A value that neither wrapped exactly nor
+/// saturated is still suspect when it wrapped into a plausible range (a 6 GiB
+/// card arrives as 2 GiB), and no comparison of the value can see that; the
+/// 64-bit size lives in `HardwareInformation.qwMemorySize` in the display class
+/// key, which is a separate read this fallback does not do.
+///
+/// The caller only reaches this when `nvidia-smi` reported nothing, so an
+/// unknown size here costs a field, not the GPU.
+#[cfg(any(windows, test))]
+fn adapter_ram_memory_mb(bytes: Option<u64>) -> Option<u64> {
+    // `AdapterRAM` saturates at the largest value a `uint32` can hold.
+    const SATURATED: u64 = u32::MAX as u64;
+
+    match bytes? {
+        0 | SATURATED => None,
+        bytes => Some(bytes / (1024 * 1024)),
+    }
+}
+
 /// One `Win32_VideoController` row as reported by CIM.
 #[cfg(any(windows, test))]
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -771,6 +797,31 @@ mod tests {
         assert!(parse_video_controllers("").is_empty());
         assert!(parse_video_controllers("Get-CimInstance : Access is denied").is_empty());
         assert!(parse_video_controllers("[]").is_empty());
+    }
+
+    /// W-22: `AdapterRAM` is a `uint32`, so a large card arrives as `0` or as
+    /// `4294967295`. `doctor` printed those verbatim — `(4095 MB)` for a 24 GB
+    /// card — which is exactly the kind of number that makes a user distrust the
+    /// rest of the report.
+    #[test]
+    fn adapter_ram_that_cannot_fit_a_uint32_is_reported_as_unknown() {
+        // 24 GiB is six whole multiples of 2^32, so it wraps to zero.
+        assert_eq!(adapter_ram_memory_mb(Some(0)), None);
+        // 8 GiB and up saturate at the largest `uint32`.
+        assert_eq!(adapter_ram_memory_mb(Some(u32::MAX as u64)), None);
+        assert_eq!(adapter_ram_memory_mb(None), None);
+
+        // A value that fits is still reported: a 2 GiB laptop GPU.
+        assert_eq!(
+            adapter_ram_memory_mb(Some(2 * 1024 * 1024 * 1024)),
+            Some(2048)
+        );
+        // Any other value under 4 GiB is still taken at face value. Exactly
+        // `u32::MAX` is the sentinel, so a card that genuinely holds 4095.99 MiB
+        // is indistinguishable from a saturated one and reports as unknown; that
+        // is one size lost to never printing `(4095 MB)` for a 24 GB card, and
+        // `nvidia-smi` supplies the real number whenever it runs.
+        assert_eq!(adapter_ram_memory_mb(Some(u32::MAX as u64 - 1)), Some(4095));
     }
 
     #[test]

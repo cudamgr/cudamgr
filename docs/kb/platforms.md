@@ -67,9 +67,14 @@ for it", there is no macOS target in the release matrix
 The `PATH` write is the delicate one: `write_user_path` (`path.rs:42-64`) rebuilds the
 value as `REG_EXPAND_SZ` by hand when the original was expandable or carries a `%VAR%`
 reference, because `winreg`'s `set_value` always stamps `REG_SZ`
-(`docs/kb/invariants.md:74-81`). `is_cuda_in_path` reads the **registry**
-(`path.rs:181-194`), so `cudamgr current` answers "will a new terminal see it", not "does
-this shell have it".
+(`docs/kb/invariants.md:74-81`). `is_cuda_in_path` and `doctor`'s security probe both go
+through `PathManager::get_current_path`, which on Windows returns the **union** of
+`HKCU\Environment` and the running process's copy (`path.rs`, `path_configuration_from` in
+`security.rs`). Reading only the registry was the bug: `use` writes the registry, the
+write cannot reach the already-running shell, so `use` said "added to your PATH" and
+`current`, from that same shell, said "not on PATH" a second later. Reading only the
+process environment is the mirror image of the same bug on a fresh terminal. The union
+is the only answer that is true for both questions.
 
 ## Verified, unverified, and how to tell
 

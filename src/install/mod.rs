@@ -580,10 +580,34 @@ struct InstallGuard {
 impl Drop for InstallGuard {
     fn drop(&mut self) {
         if self.armed {
-            let _ = std::fs::remove_dir_all(&self.path);
+            // Report rather than discard. Windows cannot delete a read-only or
+            // still-open file, so the cleanup this guard promises can fail while
+            // the install error is already on its way out; discarding the error
+            // leaves the user with a prefix that `list` does not mention and the
+            // next attempt silently merges into — exactly the state the guard
+            // exists to prevent.
+            if let Err(error) = std::fs::remove_dir_all(&self.path) {
+                if self.path.exists() {
+                    tracing::warn!(
+                        path = %self.path.display(),
+                        %error,
+                        "could not remove the partial install; delete it by hand before retrying"
+                    );
+                }
+            }
         }
     }
 }
+
+/// How many times an unlink is attempted before the install gives up.
+const REMOVE_ATTEMPTS: u32 = 5;
+
+/// First backoff between unlink attempts; doubled after each failure.
+///
+/// A sharing violation is usually an antivirus scan or an indexer, so it clears
+/// in tens of milliseconds; 20 + 40 + 80 + 160 ms keeps a permanently locked
+/// file from costing more than a third of a second.
+const REMOVE_DELAY: std::time::Duration = std::time::Duration::from_millis(20);
 
 /// Unlink an existing non-directory so a new file can take its place.
 ///
@@ -592,21 +616,82 @@ impl Drop for InstallGuard {
 /// an existing read-only file for writing, not even as its owner, so a plain
 /// overwrite fails with `EACCES` partway through an install. Unlinking only
 /// needs write access to the parent directory, which the install always has.
+///
+/// Windows needs two further steps, because unlinking there is not the POSIX
+/// operation the paragraph above describes: `DeleteFileW` refuses a file with
+/// `FILE_ATTRIBUTE_READONLY` set (`ERROR_ACCESS_DENIED` — why `del` needs `/f`),
+/// and fails with `ERROR_SHARING_VIOLATION` while Defender, an indexer or a
+/// build still holds the previous install's DLL open.
 fn clear_existing(path: &Path) -> CudaMgrResult<()> {
-    match std::fs::symlink_metadata(path) {
-        // A directory is merged into, never replaced.
-        Ok(meta) if meta.is_dir() => Ok(()),
-        Ok(_) => std::fs::remove_file(path).map_err(|e| {
-            CudaMgrError::Install(InstallError::Installation(format!(
-                "Replace {}: {}",
-                path.display(),
-                e
-            )))
-        }),
+    clear_existing_with(path, |target| std::fs::remove_file(target))
+}
+
+/// [`clear_existing`] with the unlink injected.
+///
+/// A held-open file cannot be forged in-process on a POSIX host, so the retry
+/// policy is exercised through the closure rather than through a real lock.
+fn clear_existing_with<F>(path: &Path, mut remove: F) -> CudaMgrResult<()>
+where
+    F: FnMut(&Path) -> io::Result<()>,
+{
+    let meta = match std::fs::symlink_metadata(path) {
+        Ok(meta) => meta,
         // Missing is the normal case; any other error surfaces on write.
-        Err(_) => Ok(()),
+        Err(_) => return Ok(()),
+    };
+    // A directory is merged into, never replaced.
+    if meta.is_dir() {
+        return Ok(());
+    }
+
+    make_deletable(path, &meta);
+
+    let mut last: Option<io::Error> = None;
+    for attempt in 0..REMOVE_ATTEMPTS {
+        match remove(path) {
+            Ok(()) => return Ok(()),
+            // Deleted by someone else inside the window: the goal state is
+            // "no file at this path", so this is success.
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(error) => last = Some(error),
+        }
+        if attempt + 1 < REMOVE_ATTEMPTS {
+            std::thread::sleep(REMOVE_DELAY * (1 << attempt));
+        }
+    }
+
+    match last {
+        Some(error) => Err(CudaMgrError::Install(InstallError::Installation(format!(
+            "Replace {}: {}",
+            path.display(),
+            error
+        )))),
+        // Unreachable: the loop only falls out after a failed attempt.
+        None => Ok(()),
     }
 }
+
+/// Clear `FILE_ATTRIBUTE_READONLY` so the file can be unlinked.
+///
+/// The attribute belongs to the file, not to the directory the installer owns,
+/// so `remove_file` fails until it is dropped. POSIX has no equivalent: a `0444`
+/// file unlinks as long as the directory is writable.
+#[cfg(windows)]
+fn make_deletable(path: &Path, meta: &std::fs::Metadata) {
+    if !meta.permissions().readonly() {
+        return;
+    }
+    let mut permissions = meta.permissions();
+    permissions.set_readonly(false);
+    if let Err(error) = std::fs::set_permissions(path, permissions) {
+        // `remove_file` fails with the same `ERROR_ACCESS_DENIED` and carries the
+        // path, so there is nothing worth failing here for.
+        tracing::debug!(path = %path.display(), %error, "could not clear the read-only attribute");
+    }
+}
+
+#[cfg(not(windows))]
+fn make_deletable(_path: &Path, _meta: &std::fs::Metadata) {}
 
 #[cfg(test)]
 mod extraction_tests {
@@ -750,11 +835,14 @@ mod extraction_tests {
 
         let previous = dest.join("LICENSE");
         std::fs::write(&previous, b"old licence").unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&previous, std::fs::Permissions::from_mode(0o444)).unwrap();
-        }
+        // `set_readonly(true)` is `FILE_ATTRIBUTE_READONLY` on Windows and the
+        // absence of every write bit on Unix, so this runs — and means something
+        // — on both CI hosts. Gating it to Unix is how the Windows failure
+        // (`ERROR_ACCESS_DENIED`, because `DeleteFileW` refuses a read-only file)
+        // went unnoticed.
+        let mut permissions = std::fs::metadata(&previous).unwrap().permissions();
+        permissions.set_readonly(true);
+        std::fs::set_permissions(&previous, permissions).unwrap();
 
         // Same path arriving from the next component, twice over: once through
         // the zip path and once through the directory merge.
@@ -770,11 +858,11 @@ mod extraction_tests {
         extract_zip(&archive_path, &dest).expect("zip must replace a read-only file");
         assert_eq!(std::fs::read_to_string(&previous).unwrap(), "new licence");
 
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&previous, std::fs::Permissions::from_mode(0o444)).unwrap();
-        }
+        // The zip extraction above replaced the file, so its mode is the fresh
+        // one; make it read-only again before the merge exercises the same path.
+        let mut permissions = std::fs::metadata(&previous).unwrap().permissions();
+        permissions.set_readonly(true);
+        std::fs::set_permissions(&previous, permissions).unwrap();
         let staged = dir.join("staged");
         std::fs::create_dir_all(&staged).unwrap();
         std::fs::write(staged.join("LICENSE"), b"merged licence").unwrap();
@@ -782,6 +870,87 @@ mod extraction_tests {
         assert_eq!(
             std::fs::read_to_string(&previous).unwrap(),
             "merged licence"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A file another process still holds open fails with
+    /// `ERROR_SHARING_VIOLATION` on Windows and disappears moments later. The
+    /// unlink has to be retried instead of surfacing as a failed install that
+    /// then takes the whole prefix with it.
+    #[test]
+    fn a_transient_unlink_failure_is_retried() {
+        let dir = temp_dir("retry_transient");
+        let victim = dir.join("cudart64_12.dll");
+        std::fs::write(&victim, b"dll").unwrap();
+
+        let mut attempts = 0;
+        clear_existing_with(&victim, |path| {
+            attempts += 1;
+            if attempts < 3 {
+                return Err(io::Error::new(io::ErrorKind::PermissionDenied, "in use"));
+            }
+            std::fs::remove_file(path)
+        })
+        .expect("a sharing violation that clears must not fail the install");
+
+        assert_eq!(attempts, 3, "the unlink must be attempted again");
+        assert!(!victim.exists());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The retry is bounded and the last error is the one reported: a file that
+    /// stays locked must fail the install with a reason, not hang it. A file
+    /// that is already gone is the goal state, not an error.
+    #[test]
+    fn a_permanent_unlink_failure_is_reported_after_bounded_retries() {
+        let dir = temp_dir("retry_permanent");
+        let victim = dir.join("LICENSE");
+        std::fs::write(&victim, b"old licence").unwrap();
+
+        let mut attempts = 0;
+        let error = clear_existing_with(&victim, |_| {
+            attempts += 1;
+            Err(io::Error::new(io::ErrorKind::PermissionDenied, "locked"))
+        })
+        .expect_err("a file that cannot be replaced must fail the install");
+
+        assert_eq!(attempts, REMOVE_ATTEMPTS, "retries must be bounded");
+        assert!(error.to_string().contains("locked"), "{error}");
+        assert!(error.to_string().contains("LICENSE"), "{error}");
+
+        let mut attempts = 0;
+        clear_existing_with(&victim, |_| {
+            attempts += 1;
+            Err(io::Error::new(io::ErrorKind::NotFound, "gone"))
+        })
+        .expect("a file that is already gone is already replaced");
+        assert_eq!(attempts, 1, "a missing file needs no retry");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A destructor must not panic, and a prefix it cannot delete must not be
+    /// silently reported as cleaned: `InstallGuard` is the last thing that runs
+    /// on the error path.
+    #[test]
+    fn a_guard_that_cannot_delete_the_prefix_does_not_panic() {
+        let dir = temp_dir("guard_error");
+        let not_a_directory = dir.join("prefix_is_a_file");
+        std::fs::write(&not_a_directory, b"not a directory").unwrap();
+
+        {
+            let _guard = InstallGuard {
+                path: not_a_directory.clone(),
+                armed: true,
+            };
+        }
+
+        assert!(
+            not_a_directory.exists(),
+            "a file is not a directory to delete, and the guard must leave it alone"
         );
 
         let _ = std::fs::remove_dir_all(&dir);

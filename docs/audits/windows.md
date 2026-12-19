@@ -7,7 +7,7 @@ claim about Windows or PowerShell semantics is labelled with how it was establis
 
 **Environment of this audit:** Linux host, Rust 1.89-era toolchain, `x86_64-pc-windows-msvc`
 target installed but **not buildable here** (`ring`'s build script needs `lib.exe`), no
-PowerShell, no Windows machine, no GPU. Nothing in this report was executed on Windows. Where a
+PowerShell, no Windows machine. Nothing in this report was executed on Windows. Where a
 finding depends on Windows behaviour rather than on the code, the *evidence* line says so, and the
 [test matrix](#appendix-c--decisive-tests-for-the-windows-box) lists the one command that would
 confirm or refute it on real hardware.
@@ -51,6 +51,15 @@ weakness. `Low`: wrong text, wasted time, or a latent failure.
 Three premises in the brief are **not** defects; see
 [Appendix A](#appendix-a--premises-that-do-not-hold). The most consequential one:
 `std::fs::rename` over an existing file *does* work on Windows.
+
+**Fix status (2026-12-19).** Closed in the tree, each with a regression test:
+W-01, W-02, W-03, W-04, W-05, W-07, W-08, W-09, W-10, W-12, W-13, W-15, W-20,
+W-21, W-22, W-24. **Closed in two passes:** W-24 — the `src/config/path.rs` half, then the
+`src/system/security.rs` half is still open. **Still open:** W-06, W-11, W-16,
+W-17, W-18, W-19, W-23, W-25, and W-14, which is deliberately deferred: it needs
+a real redist archive to decide what `<home>\bin` should contain on Windows.
+The status line under each heading below records what changed for the findings
+this pass touched.
 
 ---
 
@@ -643,6 +652,16 @@ warning, so one failed probe cannot take the whole report down.
 ---
 
 ## W-10 — Medium — Replacing a read-only or in-use file fails on Windows, and the guard then deletes the whole install
+
+**Status: fixed** — `clear_existing` (`src/install/mod.rs`) clears
+`FILE_ATTRIBUTE_READONLY` before unlinking and retries the unlink with a
+20→160 ms backoff (`clear_existing_with`), `InstallGuard::drop` logs a warning
+instead of discarding the error, and the read-only test is no longer `cfg(unix)`
+so the Windows CI job exercises it. Tests:
+`a_transient_unlink_failure_is_retried`,
+`a_permanent_unlink_failure_is_reported_after_bounded_retries`,
+`a_guard_that_cannot_delete_the_prefix_does_not_panic` and the un-gated
+`extraction_replaces_a_read_only_file_from_an_earlier_component`.
 
 **Where:** `src/install/mod.rs:581-595` (`clear_existing`), used at `mod.rs:471` (zip path) and
 `mod.rs:537` (merge path); `src/install/mod.rs:566-572` (`InstallGuard::drop`).
@@ -1243,6 +1262,15 @@ declare `<longPathAware>true</longPathAware>` in a Windows manifest and document
 
 ## W-20 — Low — Windows CUDA discovery ignores the environment variables and registry keys NVIDIA actually writes
 
+**Status: fixed** — `common_cuda_paths` (`src/system/cuda.rs`) takes the
+environment as a parameter and unions `%ProgramFiles%\…\CUDA`, the built-in
+`v12.3 … v11.0` list, every `CUDA_PATH_V<x>_<y>` variable and the `InstallDir` of
+each `HKLM\SOFTWARE\NVIDIA Corporation\GPU Computing Toolkit\CUDA\<vX.Y>`
+subkey. Tests: `versioned_variables_are_discovered`,
+`windows_candidates_cover_the_conventional_tree_and_the_variables`,
+`env_lookup_ignores_case_and_blank_values`. The registry read itself is
+Windows-only and has never been executed.
+
 **Where:** `src/system/cuda.rs:305-345` — the Windows arm of `get_common_cuda_paths` tries
 `%ProgramFiles%\NVIDIA GPU Computing Toolkit\CUDA` plus a hard-coded list `v12.3 … v11.0`; then
 `cuda.rs:337-345` adds `CUDA_HOME` and `CUDA_PATH`.
@@ -1303,6 +1331,15 @@ a fresh terminal.
 
 ## W-21 — Low — The `NVTweak` fallback feeds a kernel version into the user-facing CUDA mapping
 
+**Status: fixed** — the conversion is `user_facing_driver_version`
+(`src/system/driver.rs`) and both registry paths call it; a value of the wrong
+shape — fewer than five digits, or not the four-part kernel / two-part marketing
+form — is no longer reported at all, so `detect()` answers "no driver" rather than
+feeding `31` to a table keyed on `12.6`. Tests:
+`kernel_driver_versions_map_to_the_marketing_version`,
+`a_version_of_an_unexpected_shape_is_not_invented`,
+`the_converted_version_is_what_the_cuda_table_is_keyed_on`.
+
 **Where:** `src/system/driver.rs:196-203`.
 
 **What breaks.** The class-key path above it (`driver.rs:157-192`) carefully converts
@@ -1328,6 +1365,11 @@ detected" instead of a wrong one.
 
 ## W-22 — Low — `wmic`'s `AdapterRAM` is a `uint32`, so every card over 4 GiB reports ~4 095 MB
 
+**Status: fixed** — `adapter_ram_memory_mb` (`src/system/gpu.rs`) reports
+unknown for `0` and `0xFFFFFFFF` on all three WMI paths (CIM JSON, `wmic` sync,
+`wmic` async). Test:
+`adapter_ram_that_cannot_fit_a_uint32_is_reported_as_unknown`.
+
 **Where:** `src/system/gpu.rs:432` (`parts[1].trim().parse::<u64>()`) and `gpu.rs:433`
 (`memory_bytes / (1024 * 1024)`).
 
@@ -1340,15 +1382,28 @@ both wrong and the kind of number that makes a user distrust the rest of the rep
 
 **Severity:** Low (wrong metadata in a fallback path).
 
-**Patch:** prefer the value `nvidia-smi --query-gpu=memory.total` already provides (`gpu.rs:196`),
-and treat the WMI value as unusable at or above 4 GiB:
+**Patch (as shipped).** The filter originally proposed here — *treat the value as unusable at or
+above 4 GiB* — can never fire: a `uint32` cannot hold 4 GiB, so the wrapped number always arrives
+below the threshold. What actually identifies an overflow is the two sentinels:
 
 ```rust
-// AdapterRAM is a uint32 in the WMI schema: >= 4 GiB means the value wrapped.
-let memory_mb = memory_bytes
-    .checked_div(1024 * 1024)
-    .filter(|_| memory_bytes < 4 * 1024 * 1024 * 1024);
+fn adapter_ram_memory_mb(bytes: Option<u64>) -> Option<u64> {
+    // `AdapterRAM` saturates at the largest value a `uint32` can hold.
+    const SATURATED: u64 = u32::MAX as u64;
+
+    match bytes? {
+        0 | SATURATED => None,            // wraps to zero, or saturates
+        bytes => Some(bytes / (1024 * 1024)),
+    }
+}
 ```
+
+**Left open.** A card whose size wraps *into* the plausible range — 6 GiB arrives as 2 GiB — is
+indistinguishable from a real 2 GiB adapter by value alone. The 64-bit size lives in
+`HardwareInformation.qwMemorySize` under the display class key
+(`HKLM\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-…}\0000`), which needs a separate
+`Get-ItemProperty` read and a real Windows box to verify; `nvidia-smi` already supplies the true
+number whenever it runs, and this fallback is only reached when it does not.
 
 ---
 
@@ -1408,8 +1463,30 @@ and replace the move with a copy that reports the collision instead of a raw `Mo
 
 ## W-24 — Low — PATH is written to the registry but read from the process environment, so `doctor` contradicts `use`
 
-**Where:** `src/config/path.rs:47` and `:111-127` read `HKCU\Environment\Path`;
-`src/system/security.rs:222-227` reads `std::env::var("PATH")`.
+**Status: fixed** (in two passes; the second closed the part the first could not reach).
+
+Pass 1 — `PathManager::get_current_path`
+(`src/config/path.rs`) now unions the registry with the process environment, read
+through `var_os`, and `is_cuda_in_path` compares entries with `normalised_path`
+(case, `/` vs `\`, trailing separator, `\\?\` prefix) before falling back to
+`canonicalize`. Tests: `windows_path_spellings_reduce_to_one_form`,
+`the_registry_and_the_running_shell_are_read_as_one_list`.
+
+Pass 2 — `src/system/security.rs` was the reader `doctor` actually calls, so pass 1
+left the contradictory report intact. `detect_path_configuration` now takes its entries
+from `PathManager::get_current_path()` instead of hand-splitting
+`std::env::var("PATH").unwrap_or_default()`. That also fixes the non-UTF-8 case, which
+used to degrade to an empty PATH. The classification moved into
+`path_configuration_from(entries)`, with the caller owning only where the list comes
+from. Tests: `the_probe_classifies_every_entry_it_is_handed` (portable — proven to fail
+when the injected list is ignored) and
+`the_security_probe_reads_the_same_path_list_that_activation_checks`
+(**`#[cfg(windows)]` on purpose**: off Windows both readers are the process environment,
+so the assertion there could not fail, and a green tick would be a lie).
+
+**Where it was:** `src/config/path.rs:47` and `:111-127` read `HKCU\Environment\Path`;
+`src/system/security.rs:222-227` read `std::env::var("PATH")`. Both now go through
+`PathManager::get_current_path`.
 
 **What breaks.** Two different sources of truth for the same value, inside one binary:
 
@@ -1453,6 +1530,23 @@ pub fn current_user_path() -> Vec<PathBuf> {
 
 and compare with a normaliser (lowercase, `\` for `/`, no trailing separator) rather than
 `canonicalize` alone.
+
+**Remaining work (what this change did not do).**
+
+Both items this change had listed are now done, in pass 2 above:
+
+1. ~~`src/system/security.rs:222-227` still reads `std::env::var("PATH")`~~ — routed through
+   `PathManager::get_current_path()`.
+2. ~~`docs/kb/platforms.md:77-79` still says `is_cuda_in_path` reads the registry~~ — re-anchored to
+   the union and to the bug that made the union necessary.
+
+What is still unverified: none of the pass-2 code has ever been compiled for Windows (the
+`x86_64-pc-windows-msvc` cross-check still dies in `ring`), so the registry read itself is untested
+on real hardware. The classification logic is tested; the read is not.
+3. An unexpanded `%USERPROFILE%\…` entry in a `REG_EXPAND_SZ` PATH is compared literally, because the
+   registry value is read as a string. Comparing it would need `ExpandEnvironmentStringsW`
+   (`winapi`/`windows-sys`), which this crate does not depend on; the CUDA `bin` path CudaMgr writes
+   is always absolute, so the comparison it performs is unaffected.
 
 ---
 

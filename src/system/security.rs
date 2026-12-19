@@ -1,3 +1,4 @@
+use crate::config::path::PathManager;
 use crate::error::CudaMgrResult;
 #[cfg(not(any(target_os = "linux", target_os = "windows")))]
 use crate::error::SystemError;
@@ -221,13 +222,37 @@ impl SecurityInfo {
     }
 
     /// Detect PATH configuration and CUDA-related environment variables
+    ///
+    /// The entry list comes from [`PathManager::get_current_path`], not from
+    /// `std::env::var("PATH")`, for two reasons that each produced a wrong
+    /// `doctor` line:
+    ///
+    /// - On Windows the user PATH lives in `HKCU\Environment`. `cudamgr use`
+    ///   writes there and cannot change the running process's copy, so reading
+    ///   only the process environment made `doctor` say "not on PATH" seconds
+    ///   after `use` had said it added it. `get_current_path` reads both.
+    /// - `std::env::var` returns `Err` for a non-UTF-8 value, and
+    ///   `unwrap_or_default` then reported an empty PATH instead of the real one.
+    ///
+    /// A failure here degrades to "no entries known", matching the old
+    /// behaviour: a PATH probe must never abort the whole report.
     fn detect_path_configuration() -> CudaMgrResult<PathConfigInfo> {
-        let path_env = std::env::var("PATH").unwrap_or_default();
-        let path_entries: Vec<std::path::PathBuf> = path_env
-            .split(if cfg!(windows) { ';' } else { ':' })
-            .map(std::path::PathBuf::from)
-            .collect();
+        let path_entries = PathManager::new().get_current_path().unwrap_or_else(|e| {
+            tracing::debug!("Could not read PATH for the security probe: {}", e);
+            Vec::new()
+        });
+        Ok(Self::path_configuration_from(path_entries))
+    }
 
+    /// Classify an explicit entry list.
+    ///
+    /// Split out from [`SecurityInfo::detect_path_configuration`] so a test can
+    /// hand it a list without mutating the process-wide environment, which
+    /// would race every other test that spawns a command. The caller owns the
+    /// decision of *where* the list comes from; this function owns what it
+    /// means, and it cannot reach for a second, narrower source behind the
+    /// caller's back.
+    fn path_configuration_from(path_entries: Vec<std::path::PathBuf>) -> PathConfigInfo {
         let cuda_home_path = std::env::var("CUDA_HOME")
             .or_else(|_| std::env::var("CUDA_PATH"))
             .ok()
@@ -255,13 +280,13 @@ impl SecurityInfo {
             }
         }
 
-        Ok(PathConfigInfo {
+        PathConfigInfo {
             cuda_in_path,
             conflicting_cuda_paths,
             path_entries,
             cuda_home_set,
             cuda_home_path,
-        })
+        }
     }
 
     /// Check if a path entry appears to be CUDA-related
@@ -352,5 +377,57 @@ impl PathConfigInfo {
         }
 
         recommendations
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// One source of truth for "what is on PATH".
+    ///
+    /// Two readers disagreed: `cudamgr use` decides whether to print "added to
+    /// your PATH" through `PathManager::is_cuda_in_path`, while `doctor`
+    /// described PATH from `detect_path_configuration`, which split
+    /// `std::env::var("PATH")` by hand. On Windows the user PATH lives in
+    /// `HKCU\Environment`, so the registry write `use` had just made was
+    /// invisible to that reader — the two commands contradicted each other in
+    /// the same second, from the same shell. Asserting the lists are equal is
+    /// what keeps them welded together.
+    ///
+    /// Windows-only on purpose. Off Windows, `get_current_path` *is* the process
+    /// environment, so both readers produce the same list and this assertion
+    /// cannot fail — a green tick here would be a lie about what was tested. On
+    /// `windows-latest` the registry union is what makes the lists differ, so
+    /// that is the only place the test has teeth.
+    #[cfg(windows)]
+    #[test]
+    fn the_security_probe_reads_the_same_path_list_that_activation_checks() {
+        let from_probe = SecurityInfo::detect()
+            .expect("security detection must not fail")
+            .path_configuration
+            .path_entries;
+        let from_path_manager = PathManager::new()
+            .get_current_path()
+            .expect("PATH must be readable");
+
+        assert_eq!(from_probe, from_path_manager);
+    }
+
+    /// The probe still classifies an injected entry list, without touching the
+    /// process environment. This is the half of the fix that is observable
+    /// everywhere: whatever list the probe is handed is the list it reasons
+    /// about, so it cannot silently fall back to a narrower source.
+    #[test]
+    fn the_probe_classifies_every_entry_it_is_handed() {
+        let cuda_bin = std::path::PathBuf::from("/opt/cuda/bin");
+        let plain = std::path::PathBuf::from("/usr/bin");
+        let info = SecurityInfo::path_configuration_from(vec![plain.clone(), cuda_bin.clone()]);
+
+        assert_eq!(info.path_entries, vec![plain, cuda_bin]);
+        assert!(
+            info.cuda_in_path,
+            "an entry containing `cuda` must be classified as CUDA"
+        );
     }
 }

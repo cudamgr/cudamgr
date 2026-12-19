@@ -63,6 +63,70 @@ fn write_user_path(env: &winreg::RegKey, value: &str, was_expandable: bool) -> s
     }
 }
 
+/// The process `PATH` as entries.
+///
+/// `var_os` rather than `var`: `var` returns `NotUnicode` as soon as one entry is
+/// not valid UTF-8, and `unwrap_or_default()` then reported an **empty** `PATH`
+/// — a machine with a single odd directory in `PATH` looked like one with none.
+fn process_path_entries() -> Vec<PathBuf> {
+    std::env::var_os("PATH")
+        .map(|value| std::env::split_paths(&value).collect())
+        .unwrap_or_default()
+}
+
+/// A `PATH` entry reduced to the parts Windows ignores when comparing.
+///
+/// Windows is case-insensitive, treats `/` and `\` alike, and does not care
+/// about a trailing separator, none of which `Path` equality does. The verbatim
+/// `\\?\` prefix is stripped too, because `canonicalize` returns it on Windows
+/// and the raw path it came from does not carry it.
+fn normalised_path(path: &Path) -> String {
+    let text = path.to_string_lossy().replace('/', "\\");
+    let mut text = if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
+        format!(r"\\{}", rest)
+    } else if let Some(rest) = text.strip_prefix(r"\\?\") {
+        rest.to_string()
+    } else {
+        text
+    };
+    while text.len() > 1 && text.ends_with('\\') {
+        text.pop();
+    }
+    text.to_lowercase()
+}
+
+/// Whether two `PATH` entries name the same directory.
+///
+/// On Unix the comparison stays byte-exact — `/opt/cuda` and `/opt/CUDA` are two
+/// directories — and the canonicalised tie-break in `is_cuda_in_path` handles
+/// symlinked toolkits.
+fn same_path_entry(a: &Path, b: &Path) -> bool {
+    if cfg!(windows) {
+        normalised_path(a) == normalised_path(b)
+    } else {
+        a == b
+    }
+}
+
+/// Registry entries followed by the ones only the running shell has.
+///
+/// Registry order is deliberate: a user who edited `PATH` by hand expects their
+/// own ordering to survive, and the shell's copy is the one that is already
+/// stale.
+#[cfg(any(windows, test))]
+fn merge_path_entries(registry: Vec<PathBuf>, process: Vec<PathBuf>) -> Vec<PathBuf> {
+    let mut merged = registry;
+    for entry in process {
+        if !merged
+            .iter()
+            .any(|existing| normalised_path(existing) == normalised_path(&entry))
+        {
+            merged.push(entry);
+        }
+    }
+    merged
+}
+
 /// PATH manipulation utilities
 pub struct PathManager;
 
@@ -176,7 +240,14 @@ impl PathManager {
         Ok(())
     }
 
-    /// Get current user PATH entries (Windows: from registry; Unix: from env)
+    /// Get current user `PATH` entries.
+    ///
+    /// On Windows this answers "will a new terminal **or** this shell see it":
+    /// the registry is what a new terminal inherits, and the process environment
+    /// is what the shell that ran `use` still holds. Reading only the registry
+    /// made `use` print "added to your user PATH" and `current` — from the same
+    /// shell, in the same second — answer "not on PATH", because the write lands
+    /// in `HKCU\Environment` and the running process's copy never changes.
     pub fn get_current_path(&self) -> CudaMgrResult<Vec<PathBuf>> {
         #[cfg(windows)]
         {
@@ -184,37 +255,44 @@ impl PathManager {
                 .open_subkey("Environment")
                 .and_then(|e| e.get_value("Path"))
                 .unwrap_or_default();
-            let entries: Vec<PathBuf> = path_value
+            let registry: Vec<PathBuf> = path_value
                 .split(';')
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
                 .map(PathBuf::from)
                 .collect();
-            Ok(entries)
+            Ok(merge_path_entries(registry, process_path_entries()))
         }
         #[cfg(not(windows))]
         {
-            let path = std::env::var_os("PATH").unwrap_or_default();
-            let entries: Vec<PathBuf> = std::env::split_paths(&path).collect();
-            Ok(entries)
+            Ok(process_path_entries())
         }
     }
 
-    /// Check if CUDA path is in user PATH
-    pub fn is_cuda_in_path(&self, cuda_bin_path: &PathBuf) -> CudaMgrResult<bool> {
+    /// Check if CUDA path is in user PATH.
+    pub fn is_cuda_in_path(&self, cuda_bin_path: &Path) -> CudaMgrResult<bool> {
         let paths = self.get_current_path()?;
-        let canonical = cuda_bin_path
-            .canonicalize()
-            .unwrap_or_else(|_| cuda_bin_path.clone());
-        for p in &paths {
-            if p.canonicalize().ok().as_ref() == Some(&canonical) {
-                return Ok(true);
-            }
-            if p == cuda_bin_path {
-                return Ok(true);
-            }
+
+        // Compare spellings first: the renderer emits `C:/…/bin`, the registry
+        // stores `C:\…\bin`, and `Path` equality sees two unrelated strings.
+        if paths
+            .iter()
+            .any(|entry| same_path_entry(entry, cuda_bin_path))
+        {
+            return Ok(true);
         }
-        Ok(false)
+
+        // Spelling is not the whole story: a toolkit reached through a symlink or
+        // a junction (`/usr/local/cuda` → `/usr/local/cuda-12.6`) only compares
+        // equal after both sides are resolved, and `canonicalize` is also what
+        // collapses `..` in an entry someone wrote by hand.
+        let Ok(canonical) = cuda_bin_path.canonicalize() else {
+            return Ok(false);
+        };
+        Ok(paths
+            .iter()
+            .filter_map(|entry| entry.canonicalize().ok())
+            .any(|entry| entry == canonical))
     }
 }
 
@@ -226,7 +304,8 @@ impl Default for PathManager {
 
 #[cfg(test)]
 mod tests {
-    use super::has_expansion_reference;
+    use super::{has_expansion_reference, merge_path_entries, normalised_path};
+    use std::path::{Path, PathBuf};
 
     /// A real `%NAME%` reference must keep an expandable PATH expandable; a
     /// literal percent sign must not promote a plain value into one.
@@ -243,5 +322,63 @@ mod tests {
         assert!(!has_expansion_reference("%UNTERMINATED"));
         assert!(!has_expansion_reference(r"C:\Windows\system32;C:\Windows"));
         assert!(!has_expansion_reference(""));
+    }
+
+    /// The renderer emits `C:/…/bin`, the registry stores `C:\…\bin`, and
+    /// `canonicalize` returns `\\?\C:\…` on Windows. Comparing those as
+    /// `Path`s never matched, so `use` reported the entry it had just written as
+    /// missing from `PATH`.
+    #[test]
+    fn windows_path_spellings_reduce_to_one_form() {
+        assert_eq!(
+            normalised_path(Path::new("C:/Users/me/.cudamgr/versions/12.6.3/bin")),
+            normalised_path(Path::new(r"C:\Users\me\.cudamgr\versions\12.6.3\bin"))
+        );
+        // Case and a trailing separator are not part of the directory's name.
+        assert_eq!(
+            normalised_path(Path::new(r"\\?\C:\Tools\bin\")),
+            normalised_path(Path::new(r"c:\tools\bin"))
+        );
+        // `canonicalize` turns a UNC path into `\\?\UNC\server\…`; the raw
+        // registry value is `\\server\…`.
+        assert_eq!(
+            normalised_path(Path::new(r"\\?\UNC\server\share\bin")),
+            normalised_path(Path::new(r"\\server\share\bin"))
+        );
+        // A prefix must not collapse two different directories into one.
+        assert_ne!(
+            normalised_path(Path::new(r"C:\Tools\bin")),
+            normalised_path(Path::new(r"C:\Tools\bin64"))
+        );
+        assert_ne!(
+            normalised_path(Path::new(r"C:\Tools\bin\x64")),
+            normalised_path(Path::new(r"C:\Tools\bin"))
+        );
+    }
+
+    /// `use` writes `HKCU\Environment`; the shell that ran it keeps its own copy
+    /// for the rest of the session. Reading only the registry made the second
+    /// command in the same window contradict the first.
+    #[test]
+    fn the_registry_and_the_running_shell_are_read_as_one_list() {
+        let registry = vec![
+            PathBuf::from(r"C:\Users\me\.cudamgr\versions\12.6.3\bin"),
+            PathBuf::from(r"C:\Windows\system32"),
+        ];
+        let process = vec![
+            // The same directory, spelled the way the renderer emits it.
+            PathBuf::from("c:/users/me/.cudamgr/versions/12.6.3/bin"),
+            PathBuf::from(r"C:\Program Files\Git\cmd"),
+        ];
+
+        assert_eq!(
+            merge_path_entries(registry, process),
+            vec![
+                PathBuf::from(r"C:\Users\me\.cudamgr\versions\12.6.3\bin"),
+                PathBuf::from(r"C:\Windows\system32"),
+                PathBuf::from(r"C:\Program Files\Git\cmd"),
+            ],
+            "the registry list keeps its order; only genuinely new entries are appended"
+        );
     }
 }

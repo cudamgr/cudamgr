@@ -279,8 +279,28 @@ impl CudaInstallation {
         out
     }
 
-    /// Get common CUDA installation paths for the current platform
+    /// Get common CUDA installation paths for the current platform.
     fn get_common_cuda_paths() -> Vec<PathBuf> {
+        // `vars_os` rather than `vars`: `vars` panics on a value that is not
+        // valid Unicode, and a `PATH`/`ProgramFiles` with one odd entry would
+        // abort discovery instead of skipping it.
+        let environment: Vec<(String, String)> = std::env::vars_os()
+            .map(|(key, value)| {
+                (
+                    key.to_string_lossy().into_owned(),
+                    value.to_string_lossy().into_owned(),
+                )
+            })
+            .collect();
+        Self::common_cuda_paths(&environment)
+    }
+
+    /// Candidates for the current platform, with the environment injected.
+    ///
+    /// The environment is a parameter so the Windows candidates can be checked
+    /// on the Linux host that has no `ProgramFiles` and no NVIDIA variables; the
+    /// production entry point above passes the real one.
+    fn common_cuda_paths(environment: &[(String, String)]) -> Vec<PathBuf> {
         let mut paths = Vec::new();
 
         #[cfg(target_os = "linux")]
@@ -304,36 +324,17 @@ impl CudaInstallation {
 
         #[cfg(target_os = "windows")]
         {
-            // Standard Windows paths
-            if let Ok(program_files) = std::env::var("ProgramFiles") {
-                paths.push(
-                    PathBuf::from(program_files)
-                        .join("NVIDIA GPU Computing Toolkit")
-                        .join("CUDA"),
-                );
-            }
-
-            // Version-specific paths
-            for version in [
-                "v12.3", "v12.2", "v12.1", "v12.0", "v11.8", "v11.7", "v11.6", "v11.5", "v11.4",
-                "v11.3", "v11.2", "v11.1", "v11.0",
-            ] {
-                if let Ok(program_files) = std::env::var("ProgramFiles") {
-                    paths.push(
-                        PathBuf::from(program_files)
-                            .join("NVIDIA GPU Computing Toolkit")
-                            .join("CUDA")
-                            .join(version),
-                    );
-                }
-            }
+            paths.extend(windows_cuda_paths(environment));
+            // The registry is the authoritative list: it survives a variable
+            // someone deleted, and it names the directory even when the
+            // toolkit was installed outside `%ProgramFiles%`.
+            paths.extend(registered_cuda_paths());
         }
 
-        // Check environment variables
-        if let Ok(cuda_home) = std::env::var("CUDA_HOME") {
+        if let Some(cuda_home) = env_value(environment, "CUDA_HOME") {
             paths.push(PathBuf::from(cuda_home));
         }
-        if let Ok(cuda_path) = std::env::var("CUDA_PATH") {
+        if let Some(cuda_path) = env_value(environment, "CUDA_PATH") {
             paths.push(PathBuf::from(cuda_path));
         }
 
@@ -493,6 +494,106 @@ impl std::fmt::Display for CudaVersion {
     }
 }
 
+/// A non-empty environment value, matched without regard to case.
+///
+/// Windows spells these `ProgramFiles` and `CUDA_PATH_V12_6`, but the process
+/// block may hold any casing, and an uninstalled toolkit leaves its variable
+/// present with an empty value — which is not a candidate directory.
+fn env_value(environment: &[(String, String)], name: &str) -> Option<String> {
+    environment
+        .iter()
+        .find(|(key, _)| key.eq_ignore_ascii_case(name))
+        .map(|(_, value)| value.trim())
+        .filter(|value| !value.is_empty())
+        .map(str::to_string)
+}
+
+/// Toolkit directories named by `CUDA_PATH_V12_6`-style variables, in a stable
+/// order.
+///
+/// NVIDIA's Windows installer records one variable per installed toolkit and
+/// points `CUDA_PATH` at whichever was installed last, so discovery that read
+/// only `CUDA_PATH` reported a single toolkit on a machine with 11.8 and 12.6
+/// installed side by side. The value is the directory the installer chose, which
+/// catches a toolkit placed outside `%ProgramFiles%`.
+#[cfg(any(windows, test))]
+fn versioned_cuda_paths(environment: &[(String, String)]) -> Vec<PathBuf> {
+    let mut named: Vec<(&String, &String)> = environment
+        .iter()
+        .map(|(key, value)| (key, value))
+        .filter(|(key, _)| key.to_ascii_uppercase().starts_with("CUDA_PATH_V"))
+        .filter(|(_, value)| !value.trim().is_empty())
+        .collect();
+    // The process environment has no meaningful order; sorting keeps `list`
+    // from reordering the same machine between runs.
+    named.sort_by_key(|(key, _)| key.to_ascii_uppercase());
+
+    let mut paths: Vec<PathBuf> = Vec::new();
+    for (_, value) in named {
+        let path = PathBuf::from(value.trim());
+        if !paths.contains(&path) {
+            paths.push(path);
+        }
+    }
+    paths
+}
+
+/// Windows candidates that need nothing but the environment.
+///
+/// The hard-coded `v12.3 … v11.0` list stops where CudaMgr's own knowledge
+/// stopped, so a toolkit the installer put in a custom directory was invisible;
+/// the versioned variables cover exactly that case.
+#[cfg(any(windows, test))]
+fn windows_cuda_paths(environment: &[(String, String)]) -> Vec<PathBuf> {
+    let mut paths = Vec::new();
+
+    if let Some(program_files) = env_value(environment, "ProgramFiles") {
+        let toolkit_root = PathBuf::from(program_files)
+            .join("NVIDIA GPU Computing Toolkit")
+            .join("CUDA");
+        paths.push(toolkit_root.clone());
+        for version in [
+            "v12.3", "v12.2", "v12.1", "v12.0", "v11.8", "v11.7", "v11.6", "v11.5", "v11.4",
+            "v11.3", "v11.2", "v11.1", "v11.0",
+        ] {
+            paths.push(toolkit_root.join(version));
+        }
+    }
+
+    paths.extend(versioned_cuda_paths(environment));
+    paths
+}
+
+/// Toolkit roots recorded under `HKLM\SOFTWARE\NVIDIA Corporation\...\CUDA`.
+///
+/// This is the only source that survives a deleted `CUDA_PATH_V*` variable, and
+/// NVIDIA documents `InstallDir` as authoritative. A 64-bit process reads the
+/// 64-bit view of `SOFTWARE`, which is where the installer writes.
+#[cfg(target_os = "windows")]
+fn registered_cuda_paths() -> Vec<PathBuf> {
+    use winreg::enums::HKEY_LOCAL_MACHINE;
+    use winreg::RegKey;
+
+    let mut paths = Vec::new();
+    let Ok(root) = RegKey::predef(HKEY_LOCAL_MACHINE)
+        .open_subkey(r"SOFTWARE\NVIDIA Corporation\GPU Computing Toolkit\CUDA")
+    else {
+        return paths;
+    };
+    for name in root.enum_keys().flatten() {
+        let Ok(toolkit) = root.open_subkey(&name) else {
+            continue;
+        };
+        let Ok(install_dir) = toolkit.get_value::<String, _>("InstallDir") else {
+            continue;
+        };
+        if !install_dir.trim().is_empty() {
+            paths.push(PathBuf::from(install_dir));
+        }
+    }
+    paths
+}
+
 /// The first usable path in `where`/`which` output.
 ///
 /// Both tools print **one match per line**. The previous code trimmed the whole
@@ -609,5 +710,98 @@ mod dedupe_tests {
         let deduped = CudaInstallation::dedupe_paths(paths);
 
         assert_eq!(deduped, vec![PathBuf::from("/b"), PathBuf::from("/a")]);
+    }
+}
+
+#[cfg(test)]
+mod windows_candidate_tests {
+    use super::*;
+
+    fn environment() -> Vec<(String, String)> {
+        [
+            ("ProgramFiles", r"C:\Program Files"),
+            (
+                "CUDA_PATH",
+                r"C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v12.6",
+            ),
+            (
+                "CUDA_PATH_V12_6",
+                r"C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v12.6",
+            ),
+            ("CUDA_PATH_V11_8", r"D:\cuda\v11.8"),
+            // An uninstalled toolkit leaves the variable behind, empty.
+            ("CUDA_PATH_V9_9", "   "),
+            ("PATH", r"C:\Windows\system32"),
+        ]
+        .into_iter()
+        .map(|(key, value)| (key.to_string(), value.to_string()))
+        .collect()
+    }
+
+    /// NVIDIA writes one `CUDA_PATH_V<x>_<y>` per installed toolkit, and
+    /// `CUDA_PATH` names only the last one installed. Reading just `CUDA_PATH`
+    /// reported one toolkit on a machine that had two.
+    #[test]
+    fn versioned_variables_are_discovered() {
+        let paths = versioned_cuda_paths(&environment());
+
+        assert_eq!(
+            paths,
+            vec![
+                PathBuf::from(r"D:\cuda\v11.8"),
+                PathBuf::from(r"C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v12.6"),
+            ],
+            "the versioned variables, sorted and without the empty one"
+        );
+    }
+
+    /// A toolkit the installer placed outside `%ProgramFiles%` is only visible
+    /// through its variable; the hard-coded `v12.3 … v11.0` list cannot name it.
+    #[test]
+    fn windows_candidates_cover_the_conventional_tree_and_the_variables() {
+        // Compare as one spelling with `/`: the components are the platform's,
+        // so `join` on a Linux host mixes separators into the same directories.
+        let found: Vec<String> = windows_cuda_paths(&environment())
+            .iter()
+            .map(|path| path.to_string_lossy().replace('\\', "/"))
+            .collect();
+
+        assert!(
+            found.contains(&"C:/Program Files/NVIDIA GPU Computing Toolkit/CUDA".to_string()),
+            "{found:?}"
+        );
+        assert!(
+            found.contains(&"C:/Program Files/NVIDIA GPU Computing Toolkit/CUDA/v12.3".to_string()),
+            "the built-in list stays as a last resort"
+        );
+        assert!(
+            found.contains(&"C:/Program Files/NVIDIA GPU Computing Toolkit/CUDA/v12.6".to_string()),
+            "a version newer than the built-in list must be found: {found:?}"
+        );
+        assert!(
+            found.contains(&"D:/cuda/v11.8".to_string()),
+            "a custom install directory must be found: {found:?}"
+        );
+        assert!(
+            !found.iter().any(|path| path.trim().is_empty()),
+            "an empty variable is not a candidate: {found:?}"
+        );
+    }
+
+    /// `ProgramFiles` is spelled with any casing in a real process block, and a
+    /// variable whose value is blank must not become a relative `PathBuf`.
+    #[test]
+    fn env_lookup_ignores_case_and_blank_values() {
+        let environment = vec![
+            ("PROGRAMFILES".to_string(), r"D:\apps".to_string()),
+            ("CUDA_HOME".to_string(), "  ".to_string()),
+        ];
+
+        assert_eq!(
+            env_value(&environment, "ProgramFiles").as_deref(),
+            Some(r"D:\apps")
+        );
+        assert_eq!(env_value(&environment, "CUDA_HOME"), None);
+        assert_eq!(env_value(&environment, "CUDA_PATH"), None);
     }
 }
