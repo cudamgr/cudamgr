@@ -4,16 +4,12 @@ Everything here is scoped to what the code does today. Nothing describes a
 feature that does not exist — that is the single most common way a dev-tool
 launch loses the room in the first ten comments.
 
-## Release status: v0.3.0 published, v0.4.0 ready to cut
+## Release status: v0.4.0 published
 
-<https://github.com/cudamgr/cudamgr/releases/tag/v0.3.0> is the release
-`releases/latest` currently resolves to, so the one-liner installs the fixed build.
-
-**`v0.4.0` is tagged in `Cargo.toml` and not yet released.** It adds `--json`
-machine-readable output. Cut it before the listing goes live, then re-run the gate
-below so the maker comment and the installer agree on the number. Landing-page
-copy, the launch pack and the Product Hunt comment are already written for
-`0.4.0`.
+<https://github.com/cudamgr/cudamgr/releases/tag/v0.4.0> is the release
+`releases/latest` resolves to, so the one-liner installs the build the listing
+describes. Verified on a clean `HOME`: `cudamgr 0.4.0`, no `NEEDED` entries, and
+`cudamgr doctor --json | jq -e '.ok'` answers `true`.
 
 | Surface | State |
 |---|---|
@@ -64,13 +60,13 @@ be described as verified on Windows until it has run on the VM the budget buys.
 
 | # | Item | State |
 |---|---|---|
-| 1 | Tag and publish a release the installer resolves | **Done** — `v0.3.0` is `releases/latest`. `v0.4.0` is next and must be cut before the listing |
+| 1 | Tag and publish a release the installer resolves | **Done** — `v0.4.0` is `releases/latest`, and the installer serves it |
 | 2 | Test the Windows path on a real machine | **Blocked on hardware.** Never executed on Windows with a GPU. Appendix C of `docs/audits/windows.md` is the 13-command matrix; the budget line is ~$90 |
 | 3 | Regenerate `data/compatibility.json` | **Done** — 33 entries, `last_updated` 2026-12-19, embedded via `include_str!` so a JSON edit cannot drift from the binary |
 | 4 | Record a 60-second screen capture | **Done** — `assets/demo/switch.{tape,gif,mp4}` plus `site/demo-poster.png` |
 | 5 | Add repo topics | **Done** |
 | 6 | Set the listing's product URL and paste the maker comment | **Needs the web editor.** The API refuses `url`, and `commentBody` is not in `editable_fields`. Both are in `launch/first-comment.md` |
-| 7 | Publish the landing-page `--json` card | `site/index.html` is edited; deploy by copying it into `cudamgr/cudamgr.github.io` with `../assets/` rewritten to `assets/` and `demo-poster.png` to `assets/demo/poster.png` |
+| 7 | Publish the landing-page `--json` card | **Done** — live at <https://cudamgr.github.io>, five cards, verified in a browser |
 
 ## Positioning
 
