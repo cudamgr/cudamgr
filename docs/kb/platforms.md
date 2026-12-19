@@ -1,0 +1,124 @@
+# Platforms
+
+What differs between the platforms CudaMgr builds for, and — more importantly — which
+claims are actually backed by a run. The short version: **Linux x86_64 has been run;
+Windows has not.** Everything about Windows here comes from reading the code and from
+`docs/audits/windows.md`, which was itself written on a Linux host
+(`docs/audits/windows.md:6-13`).
+
+## Target selection is compiled in
+
+The redist platform key is chosen at compile time: `windows-x86_64` on Windows,
+`linux-x86_64` everywhere else (`src/install/redist.rs:15-19`). `host_is_supported` is
+`cfg!(target_arch = "x86_64")` (`redist.rs:25-27`), asserted by
+`host_support_is_reported` (`redist.rs:559`). Both the install path
+(`install/mod.rs:59-67`) and `download` (`commands.rs:1346-1352`) call it before any
+network work, and refuse with the host's actual `arch-os`.
+
+## aarch64 is refused
+
+There is no aarch64 build; `install.sh:51-57` fails on `aarch64`/`arm64`, and the binary
+refuses at plan time with "CudaMgr resolves x86_64 CUDA redistributables only"
+(`install/mod.rs:62-65`). Note that the reason printed by the installer is wrong: it says
+NVIDIA publishes x86_64 only (`install.sh:54`), but `redistrib_12.6.3.json` carries
+`linux-aarch64` and `linux-sbsa` entries — audit M2, still open. The honest statement is
+"no aarch64 build yet", not "NVIDIA does not ship one".
+
+## musl or gnu, and the glibc floor
+
+Linux ships two artifacts with different runtime requirements, and `install.sh` chooses
+between them:
+
+| `CUDAMGR_LIBC` | Asset | Runtime |
+|---|---|---|
+| unset (default) | `cudamgr-x86_64-unknown-linux-musl` | static-pie, no runtime deps |
+| `gnu` | `cudamgr-x86_64-unknown-linux-gnu` | glibc 2.39+, plus `liblzma.so.5` |
+
+Selection is `install.sh:38-42`, defaulting to musl. The gnu requirements were measured,
+not assumed: the audit read the highest versioned symbol (`GLIBC_2.39`) and `ldd` output
+off the published v0.1.1 gnu asset on an Arch x86_64 host, 2026-12-19
+(`docs/audits/release-v0.1.1.md`, finding B2). Consequence: Ubuntu 22.04 (2.35), Debian 12
+(2.36) and RHEL 9 cannot start the gnu build, which is why musl is the default
+(`docs/kb/invariants.md:89-96`). CI keeps the claim honest by testing on `ubuntu-22.04`
+as well as `ubuntu-latest` (`.github/workflows/ci.yml:25-28`); the release builds both
+artifacts (`.github/workflows/release.yml:60-68`).
+
+## macOS is out of scope
+
+`install.sh:44-47` fails on `Darwin` with "NVIDIA does not publish a modern CUDA toolkit
+for it", there is no macOS target in the release matrix
+(`.github/workflows/release.yml:59-71`), and the README platform table says ❌
+(`README.md:143`). Nothing in `src/` special-cases macOS. Do not describe it as
+"unsupported for now" — there is no path to support it.
+
+## What Windows does differently
+
+| Area | Windows | Unix | Where |
+|---|---|---|---|
+| Artifacts | `.zip` per component | `.tar.xz` | `redist.rs:15-19`, `install/mod.rs:295-298` |
+| `nvcc` name | `nvcc.exe` | `nvcc` | `install/mod.rs:272-278`, `commands.rs:1002` |
+| `lib64` | none; the symlink is compiled out | `lib64 -> lib` | `install/mod.rs:513-522` |
+| Shell | always PowerShell | `$SHELL` | `session.rs:42-57` |
+| `PATH` | written to `HKCU\Environment`, type preserved | printed for `eval` | `path.rs:98-136` |
+| `use` | also updates the user `PATH` | only prints advice | `commands.rs:806-823` |
+| State | `%USERPROFILE%\.cudamgr`, registry in `%LOCALAPPDATA%` | `~/.cudamgr`, registry in XDG data dir | `types.rs:38-47`, `registry.rs:24-28` |
+| Installer | `install.ps1`, `%LOCALAPPDATA%\cudamgr\bin` | `install.sh`, `~/.local/bin` | `install.ps1:33-37`, `install.sh:17` |
+
+The `PATH` write is the delicate one: `write_user_path` (`path.rs:42-64`) rebuilds the
+value as `REG_EXPAND_SZ` by hand when the original was expandable or carries a `%VAR%`
+reference, because `winreg`'s `set_value` always stamps `REG_SZ`
+(`docs/kb/invariants.md:74-81`). `is_cuda_in_path` reads the **registry**
+(`path.rs:181-194`), so `cudamgr current` answers "will a new terminal see it", not "does
+this shell have it".
+
+## Verified, unverified, and how to tell
+
+**Backed by a real run:** Linux x86_64 only. The release audit installed v0.1.1 into an
+isolated `HOME`, ran `doctor`, `install 11.8 --minimal` to 6/6, `use`, `current`, `list`,
+`env` and `init`, and checked `nvcc --version` after `eval`
+(`docs/audits/release-v0.1.1.md` §3a-3g).
+
+**Not backed by any run:** every Windows behaviour in the table above, `install.ps1` end
+to end, the registry writes, and PowerShell rendering. `LAUNCH.md:44-56` says this
+directly, and `docs/audits/windows.md:6-13` records that the audit host had no Windows
+machine, no PowerShell and no GPU.
+
+**What the tests actually do.** The PowerShell tests (`session.rs:614-729`) are Rust
+models: a small `-like` matcher (`:563-585`) and a reimplementation of the filter
+(`:590-604`) applied to the string the emitter produced. They prove the *text* is
+right-shaped and idempotent; they do not prove PowerShell accepts it.
+`write_user_path` and `user_path_is_expandable` (`path.rs:29-64`) have **no test at all**
+— the module's only test covers `has_expansion_reference` (`path.rs:227-247`). Windows CI
+runs `cargo test` on `windows-latest` (`.github/workflows/ci.yml:29`, `:59-60`), so those
+`cfg(windows)` branches compile and any test that reaches them runs; nothing calls them
+from a test.
+
+## The Windows audit, by ID
+
+`docs/audits/windows.md` rates 25 findings, W-01…W-25, against v0.1.1. Its line numbers
+describe that revision, not this tree — re-anchor by ID. Status as read here:
+
+- **Fix visible in the tree, with a test:** W-01 (single-statement PowerShell payload,
+  `session.rs:290-306`, test `:614`), W-03 (`powershell_wildcard_escape`,
+  `session.rs:171-180`, test `:652`), W-07 (`2>$null`, `session.rs:350`, test `:722`).
+- **Fix visible, but nothing tests it:** W-02 (`write_user_path`, `path.rs:42-64`;
+  `install.ps1:98-114`).
+- **Fix visible in the installer:** W-04 (TLS 1.2 floor, `install.ps1:23-29`), W-05
+  (`-UseBasicParsing` in the documented one-liner, `install.ps1:3`, `README.md:62`).
+- **Still plainly true in unchanged files:** W-06 (no `cmd` dialect and
+  `detect()` returns `Pwsh` on Windows, `session.rs:42-45`), W-10 (`clear_existing` only
+  unlinks, `install/mod.rs:581-595`), W-11 (no console code page or VT call anywhere in
+  `src/`), W-14 (`lib64` compiled out, `install/mod.rs:521-522`), W-16 (POSIX `eval`
+  advice printed on every platform, `commands.rs:722`, `:828`, `:1023`, `:1073`),
+  W-17/W-18/W-19 (`fsutil.rs` unchanged), W-23 (`install.ps1:86-117`, `Move-Item -Force`,
+  session `PATH` untouched).
+- **Cannot be settled from this checkout.** `src/system/` was being rewritten while this
+  file was written (files changed at 23:29-23:30 on 2026-12-19, a new
+  `src/system/executable.rs` registered at `system/mod.rs:6`), and the audit's targets
+  W-08, W-09, W-12, W-13, W-21, W-22, W-24, W-25 live in those files. Read the current
+  file before repeating any of them.
+
+Nothing above changes the headline: **no Windows claim in this KB is verified by a
+Windows run.** The cheapest way to change that is the ordered test list in
+`docs/audits/windows.md` Appendix C, and [triage.md](triage.md) explains what to ask a
+Windows user for in the meantime.

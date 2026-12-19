@@ -1,0 +1,135 @@
+# Shell activation
+
+`cudamgr` cannot change its parent shell's environment, so `env` prints code and the shell
+applies it (`src/config/session.rs:1-8`). This file covers that printing, the hook that calls
+it, and the rules that keep the output safe to `eval` more than once. Install side:
+[install-pipeline.md](install-pipeline.md); Windows caveats: [platforms.md](platforms.md).
+
+## `Shell`, and how it is chosen
+
+`Shell` is `Bash | Zsh | Fish | Pwsh` (`session.rs:18-23`). `parse` (`:27-39`) accepts
+`bash`/`sh`, `zsh`, `fish`, `powershell`/`pwsh`/`ps`, case-insensitively, and rejects anything
+else listing the names it knows. `detect` (`:42-57`) returns `Pwsh` unconditionally on Windows
+and otherwise reads the basename of `$SHELL`, mapping `zsh`/`fish` and defaulting to bash.
+There is no `cmd` dialect at all (`docs/audits/windows.md` W-06). `EnvHandler`
+(`commands.rs:960-964`) and `InitHandler` (`:1110-1114`) both prefer `--shell <name>` and fall
+back to `detect()`, so `cudamgr env` under Git Bash on Windows prints PowerShell.
+
+## Precedence
+
+`resolve_active_version` (`commands.rs:870-909`) is the one decision point: explicit version
+(`:875-881`, `VersionSource::Explicit`) → `.cuda-version` walking up from the working directory
+(`:883-890`, `Pinned`) → `registry.active_version`, written by `use` (`:892-898`, `Global`).
+`pick_version` (`:915-946`) takes an exact version or an unambiguous `X.Y` prefix; a prefix
+matching two installs is an error naming both (`:935-944`), because silently taking the first
+would switch the user to an arbitrary patch. `use` records the choice through
+`set_active_version` (`registry.rs:148-163`), which flips `is_active` and saves
+(`commands.rs:783-784`).
+
+`.cuda-version` is `VERSION_FILE` (`session.rs:14`); `find_version_file` (`:93-103`) walks to the
+root, and `read_pinned_version` (`:109-129`) takes the first line that is neither blank nor
+`#`-prefixed, so the file can document itself. A file with no version is an error, not a
+default (`:123-127`, `empty_version_file_is_an_error_not_a_silent_default` at `:413`). `pin`
+resolves through `pick_version` first (`commands.rs:1064-1066`): a pin naming an uninstalled
+version would break every `cd` into that tree. When resolution fails, `env` prints nothing and
+exits 1 (`commands.rs:967-972`) — the hook's `eval` of an empty string leaves the previous
+environment intact instead of half-destroying it.
+
+## `render_env(cuda_home, versions_root, shell)`
+
+`session.rs:214`. Two decisions happen before the per-shell match:
+
+- **Separators follow the target shell.** `posix` (`:220`) rewrites `\` to `/` and is applied to
+  `home`, `root`, `bin` and the first existing library dir whenever the shell is not PowerShell
+  (`:222-238`). A backslash is literal inside a single-quoted shell string, so `C:\…\bin` in
+  bash never resolves.
+- **Library dirs are discovered.** `library_dirs` (`:193-207`) returns whichever of `lib64`,
+  `lib`, `lib32` exist, falling back to `lib` for a path not yet on disk. Redist archives ship
+  only `lib/`, but `ensure_lib64_symlink` creates `lib64` and NVIDIA's docs assume it, so
+  `lib64` usually wins ([install-pipeline.md](install-pipeline.md)).
+
+**bash/zsh** (`:241-261`) export `CUDA_HOME`, alias `CUDA_PATH`, and prepend through a filter:
+
+```sh
+_cudamgr_path() { printf '%s' "${1-}" | tr ':' '\n' | grep -vF "$2" | paste -sd ':' -; }
+_cudamgr_rest="$( { _cudamgr_path "${PATH-}" '<versions_root>'; } )"
+if [ -n "$_cudamgr_rest" ]; then export PATH='<home>/bin':$_cudamgr_rest; else export PATH='<home>/bin'; fi
+```
+
+The filter drops any entry containing `versions_root` as a substring (`grep -vF`, `:247`) — and
+that is the sharp edge: an unrelated entry containing the string `~/.cudamgr/versions` would go
+too. The helper is unset before the snippet ends (`:252-253`).
+
+**fish** (`:262-276`): `set -gx CUDA_HOME '<home>'`, then
+`set -gx PATH '<home>/bin' (string match -v -- '<root>/' $PATH)` and the same for
+`LD_LIBRARY_PATH`, with the pattern glob-escaped.
+
+**PowerShell** (`:277-306`) keeps native separators — it builds `cuda_home.join("bin")`
+directly (`:281`) — and emits three complete statements:
+
+```powershell
+$env:CUDA_HOME = '<home>'
+$env:CUDA_PATH = $env:CUDA_HOME
+$env:Path = (@('<home>\bin') + ($env:Path -split ';' | Where-Object { $_ -and ($_ -notlike '<root>\*') -and ($_ -notlike '<root>/*') })) -join ';'
+```
+
+The two patterns (`:285-289`) strip both the native spelling this build writes and the
+forward-slash spelling earlier builds wrote. `LD_LIBRARY_PATH` is deliberately absent
+(`powershell_env_uses_env_drive_syntax`, `:507`).
+
+## Quoting
+
+| Function | Used for | Rule |
+|---|---|---|
+| `quote_posix` `:144-146` | bash, zsh, fish | wrap in `'…'`, replace `'` with `'\''` |
+| `quote_powershell` `:149-151` | PowerShell | wrap in `'…'`, double any `'` |
+| `glob_escape` `:154-163` | fish `string match` | backslash-escape `* ? \ [ ]` |
+| `powershell_wildcard_escape` `:171-180` | PowerShell `-notlike` | prefix `*`, `?`, `[`, `]` and the backtick with a backtick; `\` is literal |
+| `trim_trailing_separators` `:183-185` | pattern root | drop trailing `\` or `/` before `\*` |
+
+The two escape functions must stay separate: reusing the fish one for PowerShell doubled every
+backslash, so `'C:\Users\me\…'` never matched `C:\Users\me\…` and stale entries were never
+removed (`:165-170`, `powershell_stale_pattern_matches_windows_paths` at `:652`).
+
+## The hook
+
+`render_hook(shell, exe)` (`:311-362`). **bash** defines `_cudamgr_hook`, returns early when
+`$PWD` is unchanged (`:315-318`), runs `eval "$(cudamgr env --shell bash 2>/dev/null)"` (`:319`)
+and prepends itself to `PROMPT_COMMAND` (`:324`); **zsh** installs the same function with
+`add-zsh-hook chpwd` (`:321-322`); **fish** uses `--on-variable PWD` and pipes into `source`
+(`:336-344`); **PowerShell** wraps `Set-Location` and calls the hook after delegating
+(`:345-361`).
+
+`2>/dev/null` is load-bearing in every POSIX hook: diagnostics go to stderr, the hook evaluates
+stdout, so a failure must not become shell code. On PowerShell the spelling is `2>$null`
+(`:350`) — `2>/dev/null` is a *file path* there and the hook errors on every `cd` (audit W-07,
+`powershell_hook_has_no_posix_redirection` at `:722`).
+
+## Why it must be safe to evaluate twice
+
+`PROMPT_COMMAND` runs before every prompt, `chpwd` on every change, and users paste
+`eval "$(cudamgr env)"` by hand — the same output is applied repeatedly, sometimes for a
+different version. Every arm therefore strips before prepending: `grep -vF` (`:247-251`),
+`string match -v` (`:267-268`), two `-notlike` patterns (`:298`).
+`powershell_double_activation_keeps_one_entry` (`:690-718`) models the PowerShell expression —
+a `-like` matcher at `:563-585`, the filter at `:590-604` — and asserts twice equals once, one
+entry, or just the one entry from an empty PATH, and that switching replaces rather than
+stacks. The release audit measured the same on Linux for bash: two `eval`s left one entry in
+`PATH` and one in `LD_LIBRARY_PATH` (`docs/audits/release-v0.1.1.md` §3c-3g, Arch x86_64,
+2026-12-19). Without it, one entry is added per `cd` and `PATH` eventually exceeds the Windows
+limit — the user-visible form of audit W-03.
+
+## Tests that pin each behaviour
+
+All in `src/config/session.rs`: `:377` shell names parse and unknown is rejected; `:385` a pin
+in a parent directory is found; `:398` comments and blanks are skipped; `:413` an empty file is
+an error; `:422` `pin` round-trips and trims; `:431` `pin` rejects empty; `:438` bash exports,
+prepends, and emits no `lib64` when absent; `:457` a `'` in a path is escaped; `:471` no
+backslashes in any POSIX arm; `:497` PowerShell keeps native separators; `:507` no
+`LD_LIBRARY_PATH` there; `:520` fish uses `set -gx` and `string match`; `:533` each hook calls
+`env` with the right install mechanism; `:614` the PowerShell payload is one statement per line;
+`:652` the stale pattern matches real Windows paths but not siblings; `:690` double activation
+is idempotent; `:722` no POSIX redirection in the PowerShell hook.
+
+Every PowerShell test is a Rust model of the semantics; nothing in the suite runs PowerShell.
+See [testing.md](testing.md).

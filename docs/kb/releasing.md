@@ -1,0 +1,140 @@
+# Releasing
+
+Tag → CI → assets → installers. The two rules at the bottom are here because breaking
+them cost a launch ([invariants.md](invariants.md) carries the same two as invariants).
+Current version `0.1.1` (`Cargo.toml:3`), tag `v0.1.1`.
+
+## Version and tag
+
+`Cargo.toml:3` is the crate version, and the only number a release has to agree with. clap
+prints it because `Cli` derives `#[command(version)]` (`cli/mod.rs:28`), and a test asserts
+`--version` contains `CARGO_PKG_VERSION` (`tests/cli_integration_test.rs:52-62`). The tag must match:
+`release.yml:33-41` strips the leading `v` from `GITHUB_REF_NAME`, reads the crate version
+out of `cargo metadata`, and fails the run if they differ. Tag without bumping, or bump
+without tagging, and nothing is built.
+
+## Job order
+
+The workflow triggers on `v*` tags and on manual dispatch (`release.yml:3-7`), and needs
+`contents: write` because the default token is read-only for post-2023 repos
+(`release.yml:12-15`).
+
+| Job | Needs | Does | Lines |
+|---|---|---|---|
+| `verify` | — | tag-vs-crate check, `cargo fmt --all -- --check`, `cargo clippy --all-targets --locked -- -D warnings`, `cargo test --locked` | `release.yml:19-50` |
+| `build` | `verify` | three legs, each built and packaged | `:52-112` |
+| `publish` | `build` | collects artifacts, writes `SHA256SUMS`, publishes the release | `:114-147` |
+
+`needs:` at `:54` and `:116` is the gate: no artifact exists before fmt, clippy and tests
+pass on that commit. `fail-fast: false` (`:57`) means one broken target does not hide the
+other two, and `fail_on_unmatched_files: true` (`:147`) fails the publish step rather than
+shipping a release with no binaries.
+
+## Assets
+
+| Target | Asset name | Archive |
+|---|---|---|
+| `x86_64-unknown-linux-gnu` | `cudamgr-x86_64-unknown-linux-gnu` | `.tar.gz` |
+| `x86_64-unknown-linux-musl` | `cudamgr-x86_64-unknown-linux-musl` | `.tar.gz` |
+| `x86_64-pc-windows-msvc` | `cudamgr-x86_64-pc-windows-msvc.exe` | `.zip` |
+
+Names come from the matrix (`release.yml:59-71`) and the archive is chosen by whether the
+name ends in `.exe` (`:96-105`). `SHA256SUMS` is generated in the publish job with
+`sha256sum cudamgr-*` (`:127-135`), so it covers the six binaries and archives and not
+itself.
+
+Measured for v0.1.1 on 2026-12-19 (`docs/audits/release-v0.1.1.md` §2a): 7 assets, `SHA256SUMS`
+614 bytes over 6 lines; gnu binary 4,405,864 B, tarball 2,115,123 B; musl binary 4,612,104 B
+(`static-pie`, stripped), tarball 2,235,197 B; Windows `.exe` 4,041,216 B, `.zip` 1,960,471 B.
+GitHub's own per-asset digest matched the corresponding `SHA256SUMS` line byte for byte (§2c).
+
+## How the installers find a version
+
+`install.sh` resolves `/releases/latest` **by redirect**, not by API
+(`install.sh:72-79`): it reads the `Location:` header and extracts the tag. If that yields
+nothing — no `curl`, or a proxy that eats the header — it falls back to
+`api.github.com/repos/cudamgr/cudamgr/releases/latest` (`:80-83`). The order matters:
+the anonymous API allows 60 requests/hour/IP, which a launch-day NAT exhausts
+(audit H2, fixed by this ordering).
+
+`install.ps1` has no redirect fallback: it calls `Invoke-RestMethod` on the API
+(`install.ps1:50-56`). Same 60/hour limit, no workaround. If a Windows user reports
+"could not determine the latest release", this is the first thing to check.
+
+Overrides, both scripts:
+
+| Variable | Effect | Where |
+|---|---|---|
+| `CUDAMGR_VERSION` | pin a tag, e.g. `v0.1.1`; skips resolution | `install.sh:70`, `install.ps1:50` |
+| `CUDAMGR_LIBC` | `musl` (default) or `gnu` on Linux; anything else fails | `install.sh:38-42` |
+| `CUDAMGR_INSTALL_DIR` | destination directory | `install.sh:17`, `install.ps1:33-37` |
+
+Both scripts refuse to install without a checksum: `install.sh:100-115` fails when
+`SHA256SUMS` cannot be fetched, has no line for the asset, or the digest differs; no
+`sha256sum`/`shasum` is also a failure (`:107-109`). `install.ps1:68-84` does the same with
+`Get-FileHash`.
+
+## Published, not drafted
+
+`release.yml:145` sets `draft: false`, and the comment above it says why. The v0.1.1 run
+passed every job and produced correct assets, then sat as a draft: anonymous downloads
+returned 404, `/releases/latest` still pointed at the broken v0.1.0, and the one-line
+installer installed a binary that failed `install 11.8 --minimal` at component 2 of 6 with
+`Copy: Permission denied` (`docs/audits/release-v0.1.1.md`, B1 and §4). A draft is
+invisible to the only mechanism the README documents.
+
+## Post-release verification
+
+Run these in order after the workflow finishes; each line says what a healthy release
+prints. The expected strings marked *measured* are from the v0.1.1 verification run on
+Arch x86_64, 2026-12-19; the rest are derived from the code cited beside them.
+
+```sh
+# 1. The release is public and complete. Expect isDraft=false, 7 assets.
+gh release view v0.1.1 --json isDraft,assets
+
+# 2. Anonymous download works. Expect 200; 404 means it is still a draft.
+curl -s -o /dev/null -w '%{http_code}\n' -L \
+  https://github.com/cudamgr/cudamgr/releases/download/v0.1.1/cudamgr-x86_64-unknown-linux-musl
+
+# 3. Checksums verify. Expect six "OK" lines and exit 0.        [measured, audit §2b]
+sha256sum -c SHA256SUMS
+```
+
+```sh
+# 4. Install from scratch, isolated from your real profile.
+export HOME=/var/tmp/cm-verify/home XDG_DATA_HOME=/var/tmp/cm-verify/xdg-data
+curl -fsSL https://raw.githubusercontent.com/cudamgr/cudamgr/main/install.sh | sh
+# Expect: "Downloading cudamgr v0.1.1 (x86_64-unknown-linux-musl)..."
+#         "Verifying checksum..."
+#         "Installed cudamgr v0.1.1 to /var/tmp/cm-verify/home/.local/bin/cudamgr"
+
+cudamgr --version            # Expect: cudamgr 0.1.1
+readelf -d ~/.local/bin/cudamgr | grep NEEDED   # Expect: nothing (musl build only)
+cudamgr install 11.8 --minimal --dry-run        # Expect: "Download   71.3 MB across 6 components"  [measured]
+cudamgr install 11.8 --minimal -y               # Expect: six "[n/6] Verifying and extracting" lines,
+                                                # then "CUDA 11.8.0 installed successfully", exit 0  [measured]
+```
+
+Two caveats on the expected text. The installer on `main` defaults to the **musl** asset
+(`install.sh:38-42`), so the parenthesised target says `unknown-linux-musl`; the recorded
+v0.1.1 run printed `unknown-linux-gnu` because it predates that change
+(`docs/audits/release-v0.1.1.md` §3a). And `readelf … | grep NEEDED` proving static
+linkage only holds for the musl artifact — the gnu one is dynamically linked by design
+(`CUDAMGR_LIBC=gnu`).
+
+If step 1 or 2 fails, stop: nothing downstream is worth checking. If step 4 installs
+the *previous* version, the release was published after `/releases/latest` was cached or
+it was drafted — re-run step 2 before believing anything else.
+
+## The two rules that bit us
+
+1. **Publish, do not draft.** `install.sh` resolves `/releases/latest`; a draft leaves
+   every installer on the previous build while the changelog says otherwise
+   (`release.yml:141-145`).
+2. **Serve the binary that runs.** Linux defaults to musl because the gnu build needs
+   glibc 2.39 and `liblzma` (`install.sh:33-37`, audit B2). Check `readelf -d` on the
+   artifact, not on the build machine.
+
+See [platforms.md](platforms.md) for what is still unverified on Windows, and
+[testing.md](testing.md) for reproducing an install without touching your profile.

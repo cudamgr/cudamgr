@@ -1,0 +1,117 @@
+# Testing
+
+What the suite covers, what it deliberately does not, and how to run a real install without
+touching your own profile.
+
+**The count moves.** This file first recorded 121 test functions; twenty minutes later the same
+command counted 140, because `src/` was being edited while these notes were written. Count it
+rather than trusting a number:
+
+```sh
+grep -rc '#\[test\]\|#\[tokio::test\]' src tests --include=*.rs | awk -F: '{s+=$2} END {print s}'
+```
+
+## Three layers
+
+| Layer | Where | What it can reach |
+|---|---|---|
+| Unit tests, in-crate | `#[cfg(test)]` modules under `src/`: `cli/tests.rs`, `config/session.rs`, `config/tests.rs`, `config/path.rs`, `install/mod.rs`, `install/redist.rs`, `install/downloader.rs`, `system/tests.rs`, `system/platform_tests.rs`, `system/executable.rs`, `system/gpu.rs`, `system/cuda.rs`, `version/registry.rs`, `fsutil.rs` | anything `pub` or local to the crate |
+| CLI binary tests | `tests/cli_integration_test.rs`, 8 tests | the real executable, via `env!("CARGO_BIN_EXE_cudamgr")` (`:9-11`) |
+| Library integration | `tests/integration_test.rs`, 2 tests | the crate as a dependency (`:1-3`) |
+
+At the time of writing: 124 `#[test]` and 6 `#[tokio::test]` in `src/`, 10 in `tests/`. The CLI
+tests spawn the built binary rather than `cargo run`, which the module docstring justifies —
+`cargo run` deadlocks on the package-cache lock (`tests/cli_integration_test.rs:1-5`).
+
+## What the categories are
+
+- **Argument surface** — `--help` documents every subcommand (`cli_integration_test.rs:28-50`),
+  every `--help` builds (`:91-116`, a guard against clap id conflicts that only panic in debug
+  builds), unknown subcommands exit 2 (`:118-127`), an invalid version is rejected before any
+  network call (`:129-142`), `--version` prints the crate version (`:52-62`), and
+  `install --help` must not advertise a flag it ignores (`:74-86`). Per-args validation and the
+  existence of each handler: `src/cli/tests.rs:5-71`.
+- **Path safety** — `safe_relative_path` accepts normal entries and rejects escapes in both
+  separator spellings (`install/mod.rs:609-668`); zip traversal is refused while normal entries
+  still extract (`:671-723`).
+- **The 0444 replacement** — a read-only `LICENSE` replaced through both the zip path and the
+  merge (`install/mod.rs:726-774`), see [invariants.md](invariants.md).
+- **Guard rollback** — an armed guard removes the prefix, a disarmed one keeps it
+  (`install/mod.rs:777-801`).
+- **Manifest and profiles** — platform extraction, checksum normalisation, filename rejection,
+  size labels, profile membership, non-substring matching, `total_size` giving up on an unknown
+  size, version-index parsing and dedup (`install/redist.rs:401-562`).
+- **Checksums** — verify and reject paths, plus `format_bytes` (`install/downloader.rs`).
+- **Shell rendering** — the table at the end of [shell-activation.md](shell-activation.md).
+- **Detection parsing** — `os-release` and `lsb_release` fixtures (`system/platform_tests.rs`,
+  `system/tests.rs`), driver→CUDA mapping, GPU parsing including mock `nvidia-smi` output
+  (`system/gpu.rs`), toolkit discovery and dedup (`system/cuda.rs`).
+- **State** — registry add/remove/find, corrupt-file quarantine, and atomic write leaving no
+  temp files (`version/registry.rs`, `fsutil.rs:84-140`).
+
+## The isolation trick
+
+Two environment variables relocate two different pieces of state, read in different places:
+
+| State | Decided by | Code |
+|---|---|---|
+| Toolkit tree, config, download cache | `$HOME` → `~/.cudamgr` | `config/types.rs:38-47`, `:60-61` |
+| `registry.json` | `dirs::data_local_dir()` → `$XDG_DATA_HOME/cudamgr` when set, else `$HOME/.local/share/cudamgr` | `version/registry.rs:24-28` |
+| `compatibility.json` cache, `download` output | hardcoded `$HOME/.local/share/cudamgr` — **ignores** `XDG_DATA_HOME` | `system/compatibility.rs:129-157`, `commands.rs:1365-1370` |
+
+Neither variable alone is enough. `HOME` moves the toolkit tree; `XDG_DATA_HOME` moves the
+registry; the compatibility cache follows only `HOME`. Set both, as the v0.1.1 verification run
+did with `HOME=/var/tmp/cm-verify/home` and `XDG_DATA_HOME=/var/tmp/cm-verify/xdg-data`
+(`docs/audits/release-v0.1.1.md`, Environment table). With only `XDG_DATA_HOME` set, a real
+toolkit lands in your real `~/.cudamgr`; with only `HOME` set while `XDG_DATA_HOME` is exported
+in your shell, `list` still reads your real registry.
+
+**The suite does none of this.** No test sets `HOME` or `XDG_DATA_HOME`; the only temporary
+directories are per-test helpers for file operations (`config/session.rs:368-374`,
+`install/mod.rs:601`). Isolation is a manual procedure, not a property the tests enforce.
+
+## Reproducing a real install without touching your profile
+
+```sh
+export HOME=/tmp/cm-repro/home
+export XDG_DATA_HOME=/tmp/cm-repro/xdg
+mkdir -p "$HOME" "$XDG_DATA_HOME"
+
+cargo build --release
+install -Dm755 target/release/cudamgr "$HOME/.local/bin/cudamgr"
+export PATH="$HOME/.local/bin:$PATH"
+
+cudamgr --version
+cudamgr doctor
+cudamgr install 11.8 --minimal --dry-run    # prints the plan, downloads nothing
+cudamgr install 11.8 --minimal -y
+cudamgr use 11.8
+eval "$(cudamgr env)"
+nvcc --version
+```
+
+`--dry-run` is the cheapest check of the manifest, profile and size arithmetic: it stops after
+printing the plan (`commands.rs:657-660`). Everything the run creates is under the two temporary
+directories, so deleting them is a complete cleanup.
+
+## Three things the suite deliberately cannot cover
+
+1. **A GPU, a driver, or a working `nvcc`.** Hosted CI runners have none, so `doctor` is tested
+   for producing a report and an exit code, not for being right about your card
+   (`tests/cli_integration_test.rs:144-161` accepts either outcome). `LAUNCH.md:221-224` prices
+   a GPU runner as the fix.
+2. **Real Windows, PowerShell, or registry semantics.** The PowerShell tests are Rust models of
+   `-like` and of the filter (`session.rs:563-604`); nothing executes PowerShell.
+   `write_user_path` has no test at all — `path.rs:227-247` tests only
+   `has_expansion_reference`. CI runs `cargo test` on `windows-latest` (`ci.yml:29`, `:59-60`),
+   so `cfg(windows)` code compiles and any test that reaches it runs, but none reaches the
+   registry write. See [platforms.md](platforms.md).
+3. **The network.** No test issues an HTTP request: `CompatibilityRegistry::new` loads from
+   cache or built-in defaults and never fetches (`system/compatibility.rs:52-69`). Manifest
+   drift, API rate limits, a moved CDN path and the contents of a real archive are therefore
+   untested by `cargo test`. `DEVELOPER.md:86-89` lists the rest of the known gaps: resumable
+   downloads, proxy support, cuDNN/TensorRT, and the Windows `PATH` registry path.
+
+The ordinary loop is `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`,
+`cargo test` (`README.md:160-166`), run in CI on three runners (`ci.yml:18-60`) plus
+`cargo deny check` for licences and advisories (`ci.yml:45-51`).
