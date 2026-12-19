@@ -1,7 +1,7 @@
 # v0.1.1 release verification
 
 **Date:** 2026-12-19
-**Commit under test:** `87a5c2534c16f9df7c70a129568e2122efa3d707` (`feat: …`, tag `v0.1.1`)
+**Commit under test:** `87a5c2534c16f9df7c70a129568e2122efa3d707` — `fix(install): replace read-only files instead of failing on them`, tag `v0.1.1`
 **Workflow run:** [50515348359](https://github.com/cudamgr/cudamgr/actions/runs/50515348359) — attempt 1
 **Verdict: NOT safe to send Product Hunt traffic at, yet. It is two small changes away.**
 

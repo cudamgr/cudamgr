@@ -29,7 +29,18 @@ need chmod
 need mv
 
 case "$(uname -s)" in
-    Linux) os="unknown-linux-gnu" ;;
+    Linux)
+        # Default to the static musl build. The gnu build is dynamically linked
+        # against glibc 2.39 and liblzma, so it will not start on Ubuntu 22.04,
+        # Debian 12 or RHEL 9 - which is most of the machines people actually
+        # run. The musl build has no runtime dependencies at all.
+        # CUDAMGR_LIBC=gnu opts back in for a native build.
+        case "${CUDAMGR_LIBC:-musl}" in
+            musl) os="unknown-linux-musl" ;;
+            gnu) os="unknown-linux-gnu" ;;
+            *) fail "CUDAMGR_LIBC must be 'musl' or 'gnu', not '${CUDAMGR_LIBC}'" ;;
+        esac
+        ;;
     Darwin)
         # CUDA has not supported macOS since 10.2; do not pretend otherwise.
         fail "macOS is not supported: NVIDIA does not publish a modern CUDA toolkit for it"
@@ -58,10 +69,18 @@ fi
 
 version="${CUDAMGR_VERSION:-}"
 if [ -z "$version" ]; then
-    # Follow the /releases/latest redirect instead of using the API, so the
-    # installer keeps working when the unauthenticated rate limit is hit.
-    resolved="$(fetch "https://api.github.com/repos/${REPO}/releases/latest" 2>/dev/null \
-        | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)"
+    # Follow the /releases/latest redirect rather than the API: anonymous API
+    # calls are limited to 60 an hour per IP, which a shared network or a CI box
+    # exhausts quickly. The API stays as a fallback for wget-only machines.
+    if command -v curl >/dev/null 2>&1; then
+        resolved="$(curl -fsSI "https://github.com/${REPO}/releases/latest" 2>/dev/null \
+            | tr -d '\r' \
+            | sed -n 's#^[Ll]ocation: .*/tag/\([^[:space:]]*\)$#\1#p' | head -n 1)"
+    fi
+    if [ -z "${resolved:-}" ]; then
+        resolved="$(fetch "https://api.github.com/repos/${REPO}/releases/latest" 2>/dev/null \
+            | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)"
+    fi
     [ -n "$resolved" ] || fail "could not determine the latest release; set CUDAMGR_VERSION"
     version="$resolved"
 fi

@@ -53,8 +53,10 @@ what your driver actually supports *before* you download the wrong toolkit.
 ## Install
 
 ```bash
-# Linux / macOS
+# Linux (installs the static musl build, no runtime dependencies)
 curl -fsSL https://raw.githubusercontent.com/cudamgr/cudamgr/main/install.sh | sh
+
+# CUDAMGR_LIBC=gnu sh install.sh   # native build instead, needs glibc 2.39+
 
 # Windows (PowerShell)
 irm https://raw.githubusercontent.com/cudamgr/cudamgr/main/install.ps1 | iex
