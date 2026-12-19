@@ -163,6 +163,33 @@ activated versions from `PATH` first so switching repeatedly cannot stack.
 `CUDA_HOME` matters more than `PATH`: CMake's `FindCUDAToolkit`, PyTorch's
 `cpp_extension` and most CUDA-aware build systems read it.
 
+## The part CI needs
+
+Every CUDA tool I have used is a shell script that prints prose. That makes it
+unusable from anything except a human, so the usual answer is to `grep` the
+output and hope the wording never changes — which breaks silently the first time
+a label is reworded.
+
+`--json` prints one JSON document on stdout and nothing else. Progress lines,
+spinners and traces go to stderr instead, so a pipe never needs filtering:
+
+```console
+$ cudamgr doctor --json | jq -e '.ok and .data.compatibility_status != "Incompatible"'
+true
+```
+
+The useful case is not dashboards, it is refusing to spend 700 MB: check the GPU
+and driver pair before starting an install that cannot run. `list --json`
+separates `installed[]` (what cudamgr manages) from `detected[]` (anything else
+on the box, `/opt/cuda` included), so a tool can tell those apart. `current
+--json` reports `null`s rather than failing when nothing is selected — that is a
+state, not an error, and a build gate should read `data.active` instead of
+inferring from an exit code.
+
+Failures keep the same envelope with `"ok": false` and an `"error": {"kind":
+..., "message": ...}`, and the exit code stays `1`. The contract is versioned by
+`schema_version` so a consumer can refuse output it does not understand.
+
 ## What it does not do
 
 No TensorRT yet — its SDK downloads are login-gated. cuDNN is verified on Linux

@@ -479,7 +479,7 @@
         </a>
         <a class="btn btn--ghost" href="https://github.com/cudamgr/cudamgr">View on GitHub</a>
       </div>
-      <p class="meta"><span>0.3</span><span>Windows + Linux</span><span>No root</span></p>
+      <p class="meta"><span>0.4</span><span>Windows + Linux</span><span>No root</span></p>
 
       <div class="cmdbox" role="group" aria-label="Install CudaMgr">
         <div class="cmdrow">
@@ -558,7 +558,7 @@
   <section class="section blueprint" id="features" aria-labelledby="features-title">
     <div class="wrap">
       <p class="kicker"><span class="dot" aria-hidden="true"></span>What it does</p>
-      <h2 id="features-title"><span class="line">Four commands</span> <span class="line">do the work</span></h2>
+      <h2 id="features-title"><span class="line">Five commands</span> <span class="line">do the work</span></h2>
       <p class="section-sub">CudaMgr never edits your system CUDA install or your driver. It prints shell code and lets your shell apply it.</p>
 
       <div class="fcards">
@@ -660,6 +660,20 @@
           </div>
         </article>
 
+        <article class="fcard">
+          <div class="fcard-head"><span><span class="idx">05</span> / Machine-readable</span><span>cudamgr --json</span></div>
+          <div class="fcard-body">
+            <div>
+              <h3>CI can read it, not scrape it</h3>
+              <p><code>cudamgr doctor --json</code> prints one JSON document on stdout and nothing else: progress, spinners and traces go to stderr. The envelope carries <code>schema_version</code>, <code>tool_version</code>, <code>command</code>, <code>ok</code> and <code>data</code>, so a pipeline reads the GPU and driver pair instead of scraping text.</p>
+              <p>The same envelope covers <code>doctor</code>, <code>list</code> and <code>current</code>. On failure the same keys come back with <code>.ok</code> set to <code>false</code>, <code>data</code> absent rather than null, and an <code>error</code> object carrying a kind and a message — a jq test on <code>.ok</code> is unambiguous. <code>--json</code> is a global flag, <code>CUDAMGR_JSON=1</code> turns it on for a whole CI job, and exit codes are unchanged.</p>
+            </div>
+            <pre class="snippet" tabindex="0" role="region" aria-label="Terminal example: gate CI on cudamgr doctor --json, then read installed versions from cudamgr list --json"><code><span class="c"># gate CI on the GPU/driver pair</span>
+<span class="p">$</span> cudamgr doctor --json | jq -e ".ok and .data.compatibility_status != \"Incompatible\""
+<span class="p">$</span> cudamgr list --json | jq -r ".installed[].version"</code></pre>
+          </div>
+        </article>
+
       </div>
     </div>
   </section>
@@ -745,7 +759,7 @@
   <section class="section" id="limits" aria-labelledby="limits-title">
     <div class="wrap">
       <p class="kicker"><span class="dot" aria-hidden="true"></span>Honest limits</p>
-      <h2 id="limits-title"><span class="line">What 0.3</span> <span class="line">does not do yet</span></h2>
+      <h2 id="limits-title"><span class="line">What 0.4</span> <span class="line">does not do yet</span></h2>
       <p class="section-sub">The edges of the current release, stated plainly.</p>
 
       <div class="limits">

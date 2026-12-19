@@ -4,19 +4,25 @@ Everything here is scoped to what the code does today. Nothing describes a
 feature that does not exist — that is the single most common way a dev-tool
 launch loses the room in the first ten comments.
 
-## Release status: v0.2.0 published
+## Release status: v0.3.0 published, v0.4.0 ready to cut
 
-<https://github.com/cudamgr/cudamgr/releases/tag/v0.2.0> is the release the
-listing points at, and `releases/latest` resolves to it, so the one-liner installs
-the fixed build.
+<https://github.com/cudamgr/cudamgr/releases/tag/v0.3.0> is the release
+`releases/latest` currently resolves to, so the one-liner installs the fixed build.
+
+**`v0.4.0` is tagged in `Cargo.toml` and not yet released.** It adds `--json`
+machine-readable output. Cut it before the listing goes live, then re-run the gate
+below so the maker comment and the installer agree on the number. Landing-page
+copy, the launch pack and the Product Hunt comment are already written for
+`0.4.0`.
 
 | Surface | State |
 |---|---|
-| `v0.2.0` binaries | gnu, musl and Windows, each with its archive, plus `SHA256SUMS` |
+| `v0.4.0` binaries | gnu, musl and Windows, each with its archive, plus `SHA256SUMS` |
 | `install.sh` | Serves the **static musl** build. The gnu build needs glibc 2.39 and `liblzma`, so it will not start on Ubuntu 22.04, Debian 12 or RHEL 9. `CUDAMGR_LIBC=gnu` opts back in |
 | `install.ps1` | Preserves a `REG_EXPAND_SZ` PATH, sets TLS 1.2, and the documented one-liner carries `-UseBasicParsing` |
 | Landing page | <https://cudamgr.github.io>, served from the org-root Pages repo and linked from the listing |
-| Product Hunt | Listing 1371497, scheduled 2026-12-23 00:01 PT, four gallery images, no known blockers |
+| Product Hunt | Listing 1371497, scheduled 2026-12-23 00:01 PT, five gallery images, zero validation findings |
+| `--json` | `doctor`, `list` and `current`; contract in `docs/kb/json-schema.md` |
 
 Two release-workflow rules learned the hard way, both now encoded in
 `.github/workflows/release.yml`:
@@ -34,7 +40,7 @@ Verified on a clean machine, not asserted:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/cudamgr/cudamgr/main/install.sh | sh
-cudamgr --version          # cudamgr 0.2.0
+cudamgr --version          # cudamgr 0.4.0
 readelf -d ~/.local/bin/cudamgr | grep NEEDED   # nothing: fully static
 ```
 
@@ -56,13 +62,15 @@ be described as verified on Windows until it has run on the VM the budget buys.
 
 ## Do before launch
 
-| # | Item | Why |
+| # | Item | State |
 |---|---|---|
-| 1 | Tag and publish `v0.1.0` (above) | Nothing else matters if this is not done |
-| 2 | Test the Windows path | The PATH registry code has never run on a real Windows box from this branch |
-| 3 | Regenerate `data/compatibility.json` | It is dated 2026-02-21 and stops at CUDA 13.1. `doctor` says "13.1 or newer" so it does not lie, but the driver table should cover 13.2–13.5 |
-| 4 | Record a 60-second screen capture | Silent, captions, 1080p. It autoplays muted and is the whole pitch |
-| 5 | Add repo topics | `cuda`, `nvidia`, `gpu`, `version-manager`, `rust`, `cli`, `devtools`, `cuda-toolkit` |
+| 1 | Tag and publish a release the installer resolves | **Done** — `v0.3.0` is `releases/latest`. `v0.4.0` is next and must be cut before the listing |
+| 2 | Test the Windows path on a real machine | **Blocked on hardware.** Never executed on Windows with a GPU. Appendix C of `docs/audits/windows.md` is the 13-command matrix; the budget line is ~$90 |
+| 3 | Regenerate `data/compatibility.json` | **Done** — 33 entries, `last_updated` 2026-12-19, embedded via `include_str!` so a JSON edit cannot drift from the binary |
+| 4 | Record a 60-second screen capture | **Done** — `assets/demo/switch.{tape,gif,mp4}` plus `site/demo-poster.png` |
+| 5 | Add repo topics | **Done** |
+| 6 | Set the listing's product URL and paste the maker comment | **Needs the web editor.** The API refuses `url`, and `commentBody` is not in `editable_fields`. Both are in `launch/first-comment.md` |
+| 7 | Publish the landing-page `--json` card | `site/index.html` is edited; deploy by copying it into `cudamgr/cudamgr.github.io` with `../assets/` rewritten to `assets/` and `demo-poster.png` to `assets/demo/poster.png` |
 
 ## Positioning
 
@@ -144,8 +152,8 @@ followed by a working install command.
 > verifies every SHA256, and unpacks them under `~/.cudamgr` — no root, nothing
 > system-wide. `echo 12.6 > .cuda-version` pins it per project.
 >
-> Being honest about 0.2.0: x86_64 only, no TensorRT yet — cuDNN now installs
-> (`cudamgr cudnn install 9.5 --cuda 12.6`), though it is verified on Linux x86_64 only, for both the cuda11 and cuda12 builds.
+> Being honest about 0.4.0: x86_64 only, no TensorRT yet — cuDNN now installs
+> (`cudamgr cudnn install 9.5 --cuda 12.6`), though it is verified on Linux x86_64 only, for both the cuda11 and cuda12 builds, and the Windows cuDNN path is written but unverified.
 > macOS is out of scope because CUDA left macOS. `cudamgr uninstall` plus deleting
 > `~/.cudamgr` is the whole cleanup.
 >
