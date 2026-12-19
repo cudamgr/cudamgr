@@ -1,0 +1,32 @@
+# CudaMgr knowledge base
+
+Notes a maintainer needs and a newcomer cannot guess from reading one file. Every
+claim here is anchored to code or to a command whose output is recorded; if a
+statement goes stale, the file:line reference is what tells you to re-check it.
+
+Start with [architecture.md](architecture.md) for the shape of the program, then
+the subsystem you are touching. [invariants.md](invariants.md) is the short list
+of things that must stay true — read it before changing the installer or the
+environment renderer, because both have already shipped a bug that broke users.
+
+| File | Covers |
+|---|---|
+| [architecture.md](architecture.md) | Process entry, command dispatch, module map, data flow of one install |
+| [invariants.md](invariants.md) | The properties that must hold across every change, and the bugs that taught us |
+| [install-pipeline.md](install-pipeline.md) | Redist manifest → plan → download → verify → extract → merge → registry |
+| [shell-activation.md](shell-activation.md) | `env`, `init`, `use`, `pin`, the hook, and per-shell rendering |
+| [platforms.md](platforms.md) | What differs on Windows, and what is still unverified |
+| [releasing.md](releasing.md) | Tag → CI → release → installer resolution, and the two rules that bit us |
+| [testing.md](testing.md) | What the suite covers, what it deliberately does not, how to reproduce a real install |
+| [triage.md](triage.md) | How to read a bug report, what to ask for, which logs answer which question |
+
+## How this stays honest
+
+- Numbers (`82.5 MB across 6 components`, `4 MB binary`) come from a real run and
+  say which version they were measured on.
+- Anything about Windows that has not executed on Windows is labelled
+  **unverified** and points at `docs/audits/windows.md`.
+- When you fix something, add the reason it broke to
+  [invariants.md](invariants.md) rather than deleting the note. The next person
+  will otherwise reintroduce it — twice already, the same class of bug arrived
+  through a different file.

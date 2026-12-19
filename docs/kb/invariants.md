@@ -1,0 +1,104 @@
+# Invariants
+
+Properties that must hold on every change. Each one exists because breaking it
+shipped a bug to users or would have. Nothing here is stylistic.
+
+## Never install unverified bytes
+
+`src/install/downloader.rs` hashes the stream while writing it and compares
+against the SHA256 published in NVIDIA's redist manifest before anything is
+extracted. If `SHA256SUMS` cannot be fetched, `install.sh` refuses to install
+rather than falling back to an unverified binary.
+
+**Why it is written down:** a version manager's only real promise is that the
+toolkit it puts in your `LD_LIBRARY_PATH` is the one NVIDIA built. A single
+"skip verification when the network is flaky" fallback would make that a lie.
+
+## Archive entries never choose where they land
+
+Every path from an archive goes through `safe_relative_path`
+(`src/install/mod.rs`), which rejects absolute paths, `..`, drive prefixes and
+`Component::Prefix`. Symlink entries are skipped entirely, because a symlink
+extracted now can redirect a write made later.
+
+**Why:** zip-slip is the classic archive bug, and a version manager runs with the
+user's own privileges in their home directory.
+
+## An install either completes or leaves nothing
+
+`InstallGuard` removes the target directory unless the install reached
+`ensure_lib64_symlink`. A half-written toolkit under `~/.cudamgr/versions` is
+worse than no toolkit: the next attempt merges into it, and `list` has to guess.
+
+**Why:** a failed `install 11.8` used to leave ~400 MB and a tree that a retry
+would silently merge into.
+
+## Replacing a file means unlinking it first
+
+`clear_existing` removes an existing non-directory before writing. NVIDIA ships
+`LICENSE` as mode `0444`, and an owner cannot reopen a read-only file for
+writing — not even themselves. `std::fs::copy` and `File::create` both fail with
+`EACCES`, which aborted `install 11.8` at component 2 of 6.
+
+**Why:** this is not a permissions bug in the user's home, it is a property of
+POSIX file modes, and the second component's archive always collides.
+
+## The driver is never installed
+
+`InstallProfile::Minimal` and `Toolkit` exclude `cuda_driver` and the driver
+libraries; `--full` skips them too. Shipping a driver into a user prefix would
+shadow the system driver and break the machine in a way that looks like CudaMgr's
+fault.
+
+**Why:** `nvidia_driver` is 375 MB of a 3.3 GB full install and installing it is
+the one mistake a version manager cannot recover from cleanly.
+
+## Path separators follow the target shell, not the host
+
+`render_env` picks `/` for POSIX shells and `\` for native Windows, and the
+PowerShell arm builds `bin` with `join` rather than through `posix()`.
+
+**Why:** a Windows user running Git Bash received `C:\...` inside a bash
+function, where backslash is an escape — so the PATH entry was mangled and the
+toolkit never activated. The host was right and the shell was wrong.
+
+## A PowerShell payload is one complete statement per line
+
+`Invoke-Expression` receives pipeline input one object at a time, and a native
+command emits one object per line. A five-line parenthesised assignment handed
+`iex` five invalid fragments, so `cudamgr env --shell powershell | iex` could
+never work. The payload must therefore consist of complete statements only.
+
+**Why:** this is invisible on Linux and breaks the documented Windows flow.
+
+## PATH is rewritten without changing its registry type
+
+`write_user_path` preserves `REG_EXPAND_SZ`. Demoting it to `REG_SZ` silently
+freezes every `%USERPROFILE%`-style entry in the user's PATH, which is damage
+outside this tool's own state.
+
+**Why:** `winreg`'s `ToRegValue for String` always stamps `REG_SZ`, so the naive
+`set_value` call corrupts the value.
+
+## The registry is written atomically
+
+`Registry::save` writes a sibling temporary file and renames it over the target
+(`src/fsutil.rs`). A truncated registry loses every installed version at once,
+and it is a single small JSON file that is cheap to replace safely.
+
+## Defaults are chosen for the machine that will run them
+
+`install.sh` serves the static musl build on Linux, not the gnu one. The gnu build
+needs glibc 2.39 and `liblzma`, so it cannot start on Ubuntu 22.04, Debian 12 or
+RHEL 9 — most of the machines people actually run. `CUDAMGR_LIBC=gnu` opts in.
+
+**Why:** the binary that builds is not the binary that runs. Checking
+`readelf -d` on the artifact, not on the build machine, is what catches it.
+
+## A release is published, not drafted
+
+`install.sh` resolves `/releases/latest`. A draft release leaves every installer
+on the previous build while the changelog says otherwise.
+
+**Why:** `v0.1.1` fixed a bug that made `install 11.8` fail, and sat unpublished
+behind that fix because the workflow created a draft.
