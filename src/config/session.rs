@@ -162,6 +162,28 @@ fn glob_escape(value: &str) -> String {
     out
 }
 
+/// Escape a literal path for PowerShell's `-like`/`-notlike` wildcard engine.
+///
+/// The escape character there is the backtick, and a backslash is an ordinary
+/// character. Reusing [`glob_escape`] here doubled every separator in a Windows
+/// path, so `'C:\\Users\\me\\...'` never matched `C:\Users\me\...` and the stale
+/// entries it was meant to strip stayed on `PATH` forever.
+fn powershell_wildcard_escape(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for ch in value.chars() {
+        if matches!(ch, '*' | '?' | '[' | ']' | '`') {
+            out.push('`');
+        }
+        out.push(ch);
+    }
+    out
+}
+
+/// `value` without trailing separators, so a pattern can append its own `\*`.
+fn trim_trailing_separators(value: &str) -> &str {
+    value.trim_end_matches(['\\', '/'])
+}
+
 /// Library directories that actually exist inside a CUDA install.
 ///
 /// NVIDIA's redistributable archives place shared libraries in `lib/` — there
@@ -253,20 +275,33 @@ set -gx LD_LIBRARY_PATH {lib_q} (string match -v -- {root_pat} $LD_LIBRARY_PATH)
             )
         }
         Shell::Pwsh => {
+            // Windows PATH entries are backslash-separated, and so is every entry
+            // this tool writes; the emitted entry must use that spelling or the
+            // filter below can never strip the copy a previous activation added.
+            let bin_native = cuda_home.join("bin");
+            // Strip stale cudamgr entries in both spellings: the native one, and
+            // the forward-slash form earlier builds emitted on Windows.
+            let root_native = trim_trailing_separators(&root);
+            let native_pat = format!("{}\\*", powershell_wildcard_escape(root_native));
+            let posix_pat = format!(
+                "{}/*",
+                powershell_wildcard_escape(&root_native.replace('\\', "/"))
+            );
+            // One complete statement per line: `cudamgr env --shell powershell |
+            // Invoke-Expression` hands the pipeline one string per line, so a
+            // parenthesised expression split across lines is never reassembled
+            // into anything PowerShell can parse.
             format!(
                 r#"# cudamgr: activate CUDA at {home}
 $env:CUDA_HOME = {home_q}
 $env:CUDA_PATH = $env:CUDA_HOME
-$env:Path = (
-    @({bin_q}) + (
-        $env:Path -split ';' | Where-Object {{ $_ -and ($_ -notlike {root_pat}) }}
-    )
-) -join ';'
+$env:Path = (@({bin_q}) + ($env:Path -split ';' | Where-Object {{ $_ -and ($_ -notlike {native_pat_q}) -and ($_ -notlike {posix_pat_q}) }})) -join ';'
 "#,
                 home = home,
                 home_q = quote_powershell(&home),
-                bin_q = quote_powershell(&bin),
-                root_pat = quote_powershell(&format!("{}*", glob_escape(&root))),
+                bin_q = quote_powershell(&bin_native.to_string_lossy()),
+                native_pat_q = quote_powershell(&native_pat),
+                posix_pat_q = quote_powershell(&posix_pat),
             )
         }
     }
@@ -312,7 +347,7 @@ __cudamgr_hook
 function global:__cudamgr_hook {{
     if ($global:__cudamgr_last_pwd -ne $PWD.Path) {{
         $global:__cudamgr_last_pwd = $PWD.Path
-        {exe} env --shell powershell 2>/dev/null | Invoke-Expression
+        {exe} env --shell powershell 2>$null | Invoke-Expression
     }}
 }}
 function global:Set-Location {{
@@ -505,5 +540,191 @@ mod tests {
 
         let fish = render_hook(Shell::Fish, "cudamgr");
         assert!(fish.contains("--on-variable PWD"));
+    }
+
+    // ── Windows / PowerShell regressions ────────────────────────────────
+
+    const WINDOWS_HOME: &str = r"C:\Users\me\AppData\Local\cudamgr\versions\12.6.3";
+    const WINDOWS_ROOT: &str = r"C:\Users\me\AppData\Local\cudamgr\versions";
+
+    /// The literal patterns the payload hands to `-notlike`.
+    fn notlike_patterns(rendered: &str) -> Vec<String> {
+        rendered
+            .split("-notlike '")
+            .skip(1)
+            .filter_map(|rest| rest.split('\'').next())
+            .map(str::to_string)
+            .collect()
+    }
+
+    /// Model of the subset of PowerShell's `-like` matcher the emitter relies
+    /// on: literals, `*`, `?`, and a backtick escape. A backslash is a plain
+    /// character, exactly as it is in `WildcardPattern`.
+    fn wildcard_matches(pattern: &str, text: &str) -> bool {
+        let pattern: Vec<char> = pattern.chars().collect();
+        let text: Vec<char> = text.chars().collect();
+        wildcard_matches_at(&pattern, &text, 0, 0)
+    }
+
+    fn wildcard_matches_at(pattern: &[char], text: &[char], p: usize, t: usize) -> bool {
+        if p == pattern.len() {
+            return t == text.len();
+        }
+        match pattern[p] {
+            '`' if p + 1 < pattern.len() => {
+                t < text.len()
+                    && text[t] == pattern[p + 1]
+                    && wildcard_matches_at(pattern, text, p + 2, t + 1)
+            }
+            '*' => (t..=text.len()).any(|next| wildcard_matches_at(pattern, text, p + 1, next)),
+            '?' => t < text.len() && wildcard_matches_at(pattern, text, p + 1, t + 1),
+            ch => {
+                t < text.len() && text[t] == ch && wildcard_matches_at(pattern, text, p + 1, t + 1)
+            }
+        }
+    }
+
+    /// Apply the filter the payload performs, so idempotency can be checked
+    /// without a PowerShell host:
+    /// `(@($bin) + ($env:Path -split ';' | ? { $_ -and ($_ -notlike …) })) -join ';'`.
+    fn apply_activation(existing_path: &str, bin: &str, patterns: &[String]) -> String {
+        let mut entries = vec![bin.to_string()];
+        entries.extend(
+            existing_path
+                .split(';')
+                .filter(|entry| !entry.is_empty())
+                .filter(|entry| {
+                    !patterns
+                        .iter()
+                        .any(|pattern| wildcard_matches(pattern, entry))
+                })
+                .map(str::to_string),
+        );
+        entries.join(";")
+    }
+
+    fn entry_count(path: &str) -> usize {
+        path.split(';').filter(|entry| !entry.is_empty()).count()
+    }
+
+    /// `cudamgr env --shell powershell | Invoke-Expression` feeds the pipeline one
+    /// string per line, so every line must be a complete statement. The old
+    /// payload spread `$env:Path = (…)` over five lines and IEX could never use it.
+    #[test]
+    fn powershell_payload_is_one_complete_statement_per_line() {
+        let rendered = render_env(
+            Path::new(WINDOWS_HOME),
+            Path::new(WINDOWS_ROOT),
+            Shell::Pwsh,
+        );
+
+        for line in rendered.lines() {
+            assert_eq!(
+                line.matches('(').count(),
+                line.matches(')').count(),
+                "unbalanced parentheses, so this line cannot stand alone: {line:?}"
+            );
+            assert!(
+                !line.trim_end().ends_with('(') && !line.trim_end().ends_with('+'),
+                "line is a continuation of the next one: {line:?}"
+            );
+        }
+
+        // A comment plus exactly three assignments, one per line.
+        assert_eq!(
+            rendered.trim_end().lines().count(),
+            4,
+            "payload must not wrap:\n{rendered}"
+        );
+
+        let path_line = rendered
+            .lines()
+            .find(|line| line.starts_with("$env:Path = "))
+            .expect("PATH assignment");
+        assert!(path_line.contains("@("), "{path_line}");
+        assert!(path_line.contains("-join ';'"), "{path_line}");
+        assert!(path_line.contains("$env:Path -split ';'"), "{path_line}");
+    }
+
+    /// The pattern has to match the entries this tool writes. Escaping for the
+    /// wrong engine doubled every backslash, so the pattern matched nothing.
+    #[test]
+    fn powershell_stale_pattern_matches_windows_paths() {
+        let rendered = render_env(
+            Path::new(WINDOWS_HOME),
+            Path::new(WINDOWS_ROOT),
+            Shell::Pwsh,
+        );
+        let patterns = notlike_patterns(&rendered);
+
+        assert_eq!(patterns.len(), 2, "native + legacy spellings: {rendered}");
+        for pattern in &patterns {
+            assert!(
+                !pattern.contains(r"\\"),
+                "doubled backslash: {pattern:?} can never match a Windows path"
+            );
+        }
+
+        let current = r"C:\Users\me\AppData\Local\cudamgr\versions\12.6.3\bin";
+        let stale = r"C:\Users\me\AppData\Local\cudamgr\versions\11.8.0\bin";
+        let legacy = "C:/Users/me/AppData/Local/cudamgr/versions/12.6.3/bin";
+        let unrelated = r"C:\Windows\System32";
+        let sibling = r"C:\Users\me\AppData\Local\cudamgr\versionsX\bin";
+
+        for path in [current, stale] {
+            assert!(
+                patterns.iter().any(|p| wildcard_matches(p, path)),
+                "no pattern matches {path}: {patterns:?}"
+            );
+        }
+        // Forward-slash entries written by earlier builds are cleaned up too.
+        assert!(patterns.iter().any(|p| wildcard_matches(p, legacy)));
+        // Everything else has to survive.
+        assert!(!patterns.iter().any(|p| wildcard_matches(p, unrelated)));
+        assert!(!patterns.iter().any(|p| wildcard_matches(p, sibling)));
+    }
+
+    /// Activating twice must leave one entry, not two — the filter has to strip
+    /// the copy the first activation prepended.
+    #[test]
+    fn powershell_double_activation_keeps_one_entry() {
+        let rendered = render_env(
+            Path::new(WINDOWS_HOME),
+            Path::new(WINDOWS_ROOT),
+            Shell::Pwsh,
+        );
+        let patterns = notlike_patterns(&rendered);
+        let bin = r"C:\Users\me\AppData\Local\cudamgr\versions\12.6.3\bin";
+        let system_path = r"C:\Windows\system32;C:\Windows";
+
+        let once = apply_activation(system_path, bin, &patterns);
+        let twice = apply_activation(&once, bin, &patterns);
+
+        assert_eq!(once, twice, "activation is not idempotent:\n{twice}");
+        assert_eq!(twice.matches(bin).count(), 1, "{twice}");
+        assert_eq!(entry_count(&twice), 3, "{twice}");
+        assert!(twice.ends_with(system_path), "{twice}");
+
+        // An empty or unset PATH must yield just the one entry.
+        assert_eq!(apply_activation("", bin, &patterns), bin);
+        assert_eq!(apply_activation(";;", bin, &patterns), bin);
+
+        // Switching versions replaces the old entry instead of stacking.
+        let other = r"C:\Users\me\AppData\Local\cudamgr\versions\11.8.0\bin";
+        let switched = apply_activation(&twice, other, &patterns);
+        assert_eq!(entry_count(&switched), 3, "{switched}");
+        assert_eq!(switched.matches(other).count(), 1, "{switched}");
+        assert!(!switched.contains(bin), "{switched}");
+    }
+
+    /// The hook runs on every `cd`; a POSIX redirection is a file path here.
+    #[test]
+    fn powershell_hook_has_no_posix_redirection() {
+        let hook = render_hook(Shell::Pwsh, "cudamgr");
+
+        assert!(!hook.contains("/dev/null"), "{hook}");
+        assert!(!hook.contains("2>/"), "POSIX redirection in {hook}");
+        assert!(hook.contains("2>$null"), "{hook}");
+        assert!(hook.contains("env --shell powershell"), "{hook}");
     }
 }

@@ -1,9 +1,13 @@
 # CudaMgr installer for Windows PowerShell.
 #
-#   irm https://raw.githubusercontent.com/cudamgr/cudamgr/main/install.ps1 | iex
+#   irm https://raw.githubusercontent.com/cudamgr/cudamgr/main/install.ps1 -UseBasicParsing | iex
 #
 # Downloads a prebuilt binary from GitHub Releases, verifies its published
 # SHA256, and installs it. No Rust toolchain required.
+#
+# `-UseBasicParsing` is not optional: Windows PowerShell 5.1 otherwise parses the
+# response with the Internet Explorer engine, which fails on Server Core and on
+# profiles where IE has never been launched.
 #
 # Environment variables:
 #   CUDAMGR_VERSION       version to install (default: latest release)
@@ -11,6 +15,18 @@
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
+
+# Windows PowerShell 5.1 inherits .NET Framework's legacy default protocol
+# (TLS 1.0) on 4.6-era runtimes, and github.com requires TLS 1.2+. Ask for TLS
+# 1.2 on top of whatever is already enabled, and never fail if this runtime or a
+# hardened profile refuses the change.
+try {
+    [Net.ServicePointManager]::SecurityProtocol =
+        [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+}
+catch {
+    Write-Verbose "cudamgr: could not raise the TLS floor: $($_.Exception.Message)"
+}
 
 $Repo = 'cudamgr/cudamgr'
 $BinName = 'cudamgr'
@@ -79,7 +95,23 @@ try {
     if ($userPath) { $entries = $userPath -split ';' | Where-Object { $_ } }
     if ($entries -notcontains $InstallDir) {
         $newPath = (@($InstallDir) + $entries) -join ';'
-        [Environment]::SetEnvironmentVariable('Path', $newPath, 'User')
+        # A user PATH that holds %VAR% references is stored as REG_EXPAND_SZ.
+        # Writing it back through SetEnvironmentVariable would store it as
+        # REG_SZ, turning every reference into a literal directory name and
+        # silently removing those tools from the user's PATH.
+        $expandable = $false
+        try {
+            $expandable = (Get-Item 'HKCU:\Environment').GetValueKind('Path') -eq 'ExpandString'
+        }
+        catch {
+            $expandable = $false
+        }
+        if ($expandable -or $newPath -match '%[^%]+%') {
+            Set-ItemProperty -Path 'HKCU:\Environment' -Name 'Path' -Value $newPath -Type ExpandString
+        }
+        else {
+            [Environment]::SetEnvironmentVariable('Path', $newPath, 'User')
+        }
         Write-Info ''
         Write-Info "Added $InstallDir to your user PATH (new terminals only)."
     }

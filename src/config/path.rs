@@ -1,6 +1,68 @@
 use crate::error::{ConfigError, CudaMgrResult};
 use std::path::{Path, PathBuf};
 
+/// Whether `value` contains a `%NAME%` reference that Windows would expand.
+///
+/// A lone `%` (a directory called `100%`), a `%%` pair, and an unterminated
+/// `%NAME` are all literal text, so they must not promote the registry value to
+/// `REG_EXPAND_SZ`; only a real reference pair may.
+#[cfg(any(windows, test))]
+fn has_expansion_reference(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] != b'%' {
+            index += 1;
+            continue;
+        }
+        match bytes[index + 1..].iter().position(|b| *b == b'%') {
+            Some(offset) if offset > 0 => return true,
+            Some(offset) => index += offset + 2,
+            None => return false,
+        }
+    }
+    false
+}
+
+/// The registry type of the current user `PATH`: `true` when it is expandable.
+#[cfg(windows)]
+fn user_path_is_expandable(env: &winreg::RegKey) -> bool {
+    env.get_raw_value("Path")
+        .map(|value| value.vtype == winreg::enums::REG_EXPAND_SZ)
+        .unwrap_or(false)
+}
+
+/// Persist the user `PATH`, keeping it expandable if it was expandable.
+///
+/// Writing a `REG_EXPAND_SZ` PATH back as `REG_SZ` turns every `%VAR%` entry into
+/// a literal directory name, which silently removes those tools from the user's
+/// `PATH` — so the original type is honoured, and a plain value that genuinely
+/// carries a reference is promoted rather than flattened.
+#[cfg(windows)]
+fn write_user_path(env: &winreg::RegKey, value: &str, was_expandable: bool) -> std::io::Result<()> {
+    use winreg::enums::REG_EXPAND_SZ;
+    use winreg::RegValue;
+
+    if was_expandable || has_expansion_reference(value) {
+        // `set_value` always writes `REG_SZ` (winreg's `ToRegValue` picks the
+        // type from the Rust type), so the UTF-16 bytes are built by hand to
+        // keep the expandable type.
+        let mut bytes = Vec::with_capacity((value.len() + 1) * 2);
+        for unit in value.encode_utf16().chain(std::iter::once(0)) {
+            bytes.extend_from_slice(&unit.to_le_bytes());
+        }
+        env.set_raw_value(
+            "Path",
+            &RegValue {
+                bytes,
+                vtype: REG_EXPAND_SZ,
+            },
+        )
+    } else {
+        env.set_value("Path", &value)
+    }
+}
+
 /// PATH manipulation utilities
 pub struct PathManager;
 
@@ -44,7 +106,11 @@ impl PathManager {
             )
             .map_err(|e| ConfigError::Path(format!("Open Environment key: {}", e)))?;
 
-        let path_value: String = env.get_value("Path").unwrap_or_else(|_| String::new());
+        // Read the type before touching the value: rewriting an expandable PATH
+        // as a plain string is a silent, destructive change to state we do not
+        // own (see `write_user_path`).
+        let was_expandable = user_path_is_expandable(&env);
+        let path_value: String = env.get_value("Path").unwrap_or_default();
 
         // Remove any existing cudamgr paths so we don't accumulate
         let cudamgr_marker = ".cudamgr";
@@ -62,7 +128,7 @@ impl PathManager {
             new_path.push_str(&entries.join(";"));
         }
 
-        env.set_value("Path", &new_path)
+        write_user_path(&env, &new_path, was_expandable)
             .map_err(|e| ConfigError::Path(format!("Write Path: {}", e)))?;
 
         // New terminals will see the updated PATH; current terminal unchanged
@@ -95,6 +161,7 @@ impl PathManager {
             )
             .map_err(|e| ConfigError::Path(format!("Open Environment key: {}", e)))?;
 
+        let was_expandable = user_path_is_expandable(&env);
         let path_value: String = env.get_value("Path").unwrap_or_default();
         let entries: Vec<String> = path_value
             .split(';')
@@ -104,7 +171,7 @@ impl PathManager {
             .map(String::from)
             .collect();
         let new_path = entries.join(";");
-        env.set_value("Path", &new_path)
+        write_user_path(&env, &new_path, was_expandable)
             .map_err(|e| ConfigError::Path(format!("Write Path: {}", e)))?;
         Ok(())
     }
@@ -154,5 +221,27 @@ impl PathManager {
 impl Default for PathManager {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::has_expansion_reference;
+
+    /// A real `%NAME%` reference must keep an expandable PATH expandable; a
+    /// literal percent sign must not promote a plain value into one.
+    #[test]
+    fn expansion_references_are_detected() {
+        assert!(has_expansion_reference(r"%USERPROFILE%\bin"));
+        assert!(has_expansion_reference(r"C:\tools;%JAVA_HOME%\bin"));
+        assert!(has_expansion_reference(r"%LOCALAPPDATA%\cudamgr\bin"));
+        assert!(has_expansion_reference(r"C:\a;%A%%B%"));
+
+        // Literal percent signs: a lone one, a doubled pair, or unterminated.
+        assert!(!has_expansion_reference(r"C:\tools\100%"));
+        assert!(!has_expansion_reference(r"C:\tools\a%%b"));
+        assert!(!has_expansion_reference("%UNTERMINATED"));
+        assert!(!has_expansion_reference(r"C:\Windows\system32;C:\Windows"));
+        assert!(!has_expansion_reference(""));
     }
 }

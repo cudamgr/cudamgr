@@ -58,8 +58,8 @@ curl -fsSL https://raw.githubusercontent.com/cudamgr/cudamgr/main/install.sh | s
 
 # CUDAMGR_LIBC=gnu sh install.sh   # native build instead, needs glibc 2.39+
 
-# Windows (PowerShell)
-irm https://raw.githubusercontent.com/cudamgr/cudamgr/main/install.ps1 | iex
+# Windows (PowerShell; -UseBasicParsing keeps Server Core and never-run-IE hosts working)
+irm https://raw.githubusercontent.com/cudamgr/cudamgr/main/install.ps1 -UseBasicParsing | iex
 
 # Or with Cargo
 cargo install --path .        # from a checkout
