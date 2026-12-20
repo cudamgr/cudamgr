@@ -82,6 +82,24 @@ jobs:
             *) echo "::error::unexpected size $bytes; the manifest or the resolver changed — recheck the three sums" ; exit 1 ;;
           esac
 
+      - name: The cuDNN plan is one JSON document, and it is an ARM archive
+        run: |
+          set -eu
+          BIN="$PWD/dist/cudamgr-aarch64-unknown-linux-musl"
+          work="$(mktemp -d)"; chmod 755 "$work"
+          HOME="$work" "$BIN" install 12.6 --minimal -y >/dev/null
+          HOME="$work" "$BIN" cudnn install 9.5 --cuda 12.6.3 --dry-run --json > /tmp/cudnn.json
+          # One document, parseable as a whole: the failure this guards is prose
+          # plus a document, which json.load(open(...)) rejects.
+          python3 -c 'import json; json.load(open("/tmp/cudnn.json"))'
+          grep -o '"archive": "[^"]*"' /tmp/cudnn.json | tee -a "$GITHUB_STEP_SUMMARY"
+          grep -q 'linux-aarch64' /tmp/cudnn.json
+          # And not the x86_64 plan wearing an ARM binary.
+          if grep -q 'linux-x86_64' /tmp/cudnn.json; then
+            echo "::error::the ARM binary planned an x86_64 cuDNN archive"
+            exit 1
+          fi
+
       - name: It installs, and the toolkit is really ARM
         run: |
           set -eu

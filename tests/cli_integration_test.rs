@@ -161,3 +161,43 @@ fn test_doctor_command_execution() {
         "doctor did not generate a system report\n--- stdout ---\n{stdout}\n--- stderr ---\n{stderr}"
     );
 }
+
+/// `--json` is documented as valid after any subcommand, and twice now a command
+/// accepted it and printed prose instead: `install --dry-run` (fixed in 0.5.11)
+/// and `cudnn install --dry-run` (fixed in 0.6.3). Both were found by a person
+/// trying to parse the output, which is the wrong way round.
+///
+/// These are the commands that can answer without a network fetch, so they run
+/// inside `cargo test`. The two dry runs are covered by `arm64.yml`, which has
+/// network and asserts the same property on a real plan.
+#[test]
+fn offline_commands_emit_exactly_one_json_document() {
+    for args in [
+        vec!["list", "--json"],
+        vec!["current", "--json"],
+        vec!["doctor", "--json"],
+    ] {
+        let label = args.join(" ");
+        let output = run(&args);
+        let stdout = stdout_of(&output);
+        let trimmed = stdout.trim();
+
+        // Exactly one document: trailing content is the failure mode, so parse
+        // the whole string rather than the first object in it.
+        let value: serde_json::Value = serde_json::from_str(trimmed).unwrap_or_else(|e| {
+            panic!("`cudamgr {label}` did not print one JSON document: {e}\nstdout:\n{stdout}")
+        });
+
+        for key in ["schema_version", "tool", "command", "ok"] {
+            assert!(
+                value.get(key).is_some(),
+                "`cudamgr {label}` document is missing `{key}`:\n{stdout}"
+            );
+        }
+        assert_eq!(
+            value["command"],
+            serde_json::Value::String(args[0].to_string()),
+            "`cudamgr {label}` reported the wrong command name"
+        );
+    }
+}
