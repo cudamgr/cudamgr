@@ -11,7 +11,25 @@ documentation = "https://github.com/cudamgr/cudamgr/blob/main/DEVELOPER.md"
 readme = "README.md"
 keywords = ["cuda", "nvidia", "gpu", "version-manager", "cli"]
 categories = ["command-line-utilities", "development-tools"]
-exclude = [".github/**", "scripts/**", "deny.toml", "demo_cli.sh"]
+# A whitelist, not a blacklist: `exclude` only strips what it names, so every new
+# directory (a demo video, a launch plan, the site) joined the crate by default.
+# `cargo install cudamgr` should not download the marketing site.
+# Leading `/` anchors each entry to the crate root. Without it these are
+# gitignore-style patterns that match at any depth, so "README.md" also swept in
+# assets/demo/README.md, docs/kb/README.md and site/README.md.
+include = [
+    "/src/**/*.rs",
+    "/tests/*.rs",
+    "/examples/*.rs",
+    # `include_str!` at src/system/compatibility.rs:19 compiles this in, so the
+    # crate does not build without it. `cargo package --verify` is what caught
+    # that; without it this would have failed at publish time instead.
+    "/data/compatibility.json",
+    "/Cargo.toml",
+    "/LICENSE",
+    "/README.md",
+    "/CHANGELOG.md",
+]
 
 [dependencies]
 clap = { version = "4.4", features = ["derive"] }

@@ -98,12 +98,23 @@ jobs:
         shell: bash
         run: |
           set -eu
-          mkdir -p dist
+          mkdir -p dist stage
           name="${{ matrix.asset }}"
           case "${{ matrix.target }}" in
-            *windows*) cp "target/${{ matrix.target }}/release/cudamgr.exe" "dist/${name}" ;;
-            *)         cp "target/${{ matrix.target }}/release/cudamgr"     "dist/${name}" ;;
+            *windows*) cp "target/${{ matrix.target }}/release/cudamgr.exe" "dist/${name}"
+                       cp "target/${{ matrix.target }}/release/cudamgr.exe" stage/cudamgr.exe ;;
+            *)         cp "target/${{ matrix.target }}/release/cudamgr"     "dist/${name}"
+                       cp "target/${{ matrix.target }}/release/cudamgr"     stage/cudamgr ;;
           esac
+          # The archive contains `cudamgr`, not the asset name. `tar xzf` that
+          # leaves cudamgr-x86_64-unknown-linux-musl on disk gives the user a file
+          # they have to rename before it is usable, and it is the name
+          # cargo-binstall and Homebrew-style formulas look for.
+          #
+          # LICENSE travels with it because Apache-2.0 section 4(a) requires
+          # redistributors to pass the licence along, and a bare binary archive
+          # does not carry it.
+          cp LICENSE stage/LICENSE
           # A release that needs the VC++ redistributable is not shippable: the
           # import table names VCRUNTIME140.dll, and Windows refuses to start a
           # binary whose imports it cannot resolve. `+crt-static` above is what
@@ -127,9 +138,9 @@ jobs:
           # `[package.metadata.binstall] pkg-fmt` would fix both; until then this
           # tarball is for humans and package managers, not for binstall.
           if [ "${name%.exe}" != "$name" ]; then
-            (cd dist && 7z a "${name%.exe}.zip" "$name" >/dev/null)
+            (cd stage && 7z a "../dist/${name%.exe}.zip" cudamgr.exe LICENSE >/dev/null)
           else
-            (cd dist && tar czf "${name}.tar.gz" "$name")
+            (cd stage && tar czf "../dist/${name}.tar.gz" cudamgr LICENSE)
           fi
 
       - name: Upload artifact

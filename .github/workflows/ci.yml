@@ -59,6 +59,14 @@ jobs:
       - name: Test
         run: cargo test --locked --verbose
 
+      # `cargo publish` runs this, and it is the only check that the crate can
+      # actually be built from what gets uploaded. It caught `include_str!`-ing
+      # data/compatibility.json without shipping it — a failure that would
+      # otherwise have surfaced at publish time, on the one day nobody wants one.
+      - name: The published crate builds
+        if: matrix.os == 'ubuntu-latest'
+        run: cargo package --locked
+
       # Nothing in this workflow used to look at install.sh, which is how the
       # installer served a gnu build that needs glibc 2.39 to every Linux user.
       # This installs the published release the way a user would, then asserts

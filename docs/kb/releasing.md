@@ -38,13 +38,20 @@ shipping a release with no binaries.
 | `x86_64-unknown-linux-musl` | `cudamgr-x86_64-unknown-linux-musl` | `.tar.gz` |
 | `x86_64-pc-windows-msvc` | `cudamgr-x86_64-pc-windows-msvc.exe` | `.zip` |
 
-Names come from the matrix (`release.yml:59-71`) and the archive is chosen by whether the
-name ends in `.exe` (`:96-105`). `SHA256SUMS` is generated in the publish job with
-`sha256sum cudamgr-*` (`:127-135`), so it covers the six binaries and archives and not
-itself.
+Names come from the matrix and the archive format is chosen by whether the name ends in
+`.exe`. `SHA256SUMS` is generated in the publish job with `sha256sum cudamgr-*`, so it covers
+the six binaries and archives and not itself.
 
-Measured for v0.1.1 on 2026-12-19 (`docs/audits/release-v0.1.1.md` §2a): 7 assets, `SHA256SUMS`
-614 bytes over 6 lines; gnu binary 4,405,864 B, tarball 2,115,123 B; musl binary 4,612,104 B
+**What is inside an archive:** two members, `cudamgr` (`cudamgr.exe` on Windows) and
+`LICENSE`. Not the asset name — `tar xzf cudamgr-x86_64-unknown-linux-musl.tar.gz` used to
+leave a file called `cudamgr-x86_64-unknown-linux-musl`, which the user had to rename before
+it was usable, and which is not the name `cargo-binstall` or a Homebrew formula looks for.
+`LICENSE` is there because Apache-2.0 §4(a) requires a redistributor to pass the licence
+along, and a bare binary archive does not carry it.
+
+Measured for v0.1.1 on 2026-12-19 (`docs/audits/release-v0.1.1.md` §2a) — sizes shifted when
+the CRT and archive changes landed, so treat these as an order of magnitude, not a baseline:
+7 assets, `SHA256SUMS` 614 bytes over 6 lines; gnu binary 4,405,864 B, tarball 2,115,123 B; musl binary 4,612,104 B
 (`static-pie`, stripped), tarball 2,235,197 B; Windows `.exe` 4,041,216 B, `.zip` 1,960,471 B.
 GitHub's own per-asset digest matched the corresponding `SHA256SUMS` line byte for byte (§2c).
 
