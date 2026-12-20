@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-20
+
+### Fixed
+
+- `doctor` reported `user, no sudo` on accounts that can sudo whenever `$USER`
+  was unset — which is every process started by `env -i`, cron, a systemd unit or
+  some container runtimes. The group lookup keyed off `$USER` and gave up when it
+  was missing instead of asking the kernel who the uid belongs to. It now falls
+  back to `getpwuid`, so the answer depends on the account, not on whether the
+  caller happened to export the variable. Found while recording the launch video,
+  which runs the binary under `env -i` and showed the wrong line on screen.
+
 ## [0.6.0] - 2026-12-20
 
 ### Added

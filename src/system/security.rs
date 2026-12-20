@@ -430,6 +430,19 @@ wheelso:x:999:mohak2
     }
 
     #[test]
+    fn username_prefers_the_environment_then_passwd() {
+        use super::pick_username;
+        assert_eq!(
+            pick_username(Some("mohak".into()), Some("other".into())),
+            "mohak"
+        );
+        // `env -i`, cron and systemd units have no $USER; the uid lookup is what
+        // keeps this from reporting "no sudo" on a wheel account.
+        assert_eq!(pick_username(None, Some("frompasswd".into())), "frompasswd");
+        assert_eq!(pick_username(None, None), "");
+    }
+
+    #[test]
     fn malformed_input_is_denied_not_panicked() {
         assert!(!group_file_grants_root("", "mohak"));
         assert!(!group_file_grants_root("wheel", "mohak"));
@@ -502,9 +515,7 @@ pub fn can_sudo() -> bool {
     if unsafe { libc::geteuid() } == 0 {
         return true;
     }
-    let user = std::env::var("USER")
-        .or_else(|_| std::env::var("LOGNAME"))
-        .unwrap_or_default();
+    let user = current_username();
     if user.is_empty() {
         return false;
     }
@@ -540,4 +551,38 @@ pub fn group_file_grants_root(group_file: &str, user: &str) -> bool {
             .map(|members| members.split(',').any(|member| member.trim() == user))
             .unwrap_or(false)
     })
+}
+
+/// The name to look up in `/etc/group`.
+///
+/// `$USER` is not always set: `env -i`, cron, a systemd unit and some container
+/// runtimes all start processes without it, and a build that trusted the
+/// environment reported `user, no sudo` on a machine whose user was in `wheel`.
+/// Falling back to the uid is the difference between "this account cannot sudo"
+/// and "nobody told us the account's name".
+#[cfg(unix)]
+fn current_username() -> String {
+    let from_env = std::env::var("USER")
+        .or_else(|_| std::env::var("LOGNAME"))
+        .ok()
+        .filter(|value| !value.is_empty());
+    #[cfg(unix)]
+    let from_passwd = || unsafe {
+        let entry = libc::getpwuid(libc::getuid());
+        if entry.is_null() || (*entry).pw_name.is_null() {
+            return None;
+        }
+        std::ffi::CStr::from_ptr((*entry).pw_name)
+            .to_str()
+            .ok()
+            .map(str::to_string)
+    };
+    #[cfg(not(unix))]
+    let from_passwd = || None;
+    pick_username(from_env, from_passwd())
+}
+
+/// Precedence is the whole testable part: environment first, passwd second.
+pub(crate) fn pick_username(from_env: Option<String>, from_passwd: Option<String>) -> String {
+    from_env.or(from_passwd).unwrap_or_default()
 }
