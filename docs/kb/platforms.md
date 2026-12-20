@@ -97,8 +97,9 @@ for it", there is no macOS target in the release matrix
 
 The `PATH` write is the delicate one: `write_user_path` (`path.rs:42-64`) rebuilds the
 value as `REG_EXPAND_SZ` by hand when the original was expandable or carries a `%VAR%`
-reference, because `winreg`'s `set_value` always stamps `REG_SZ`
-(`docs/kb/invariants.md:74-81`). `is_cuda_in_path` and `doctor`'s security probe both go
+reference, because `winreg`'s `set_value` always stamps `REG_SZ` (see "PATH is rewritten
+without changing its registry type" in [invariants.md](invariants.md) — the old
+line-number citation here pointed at the driver rule). `is_cuda_in_path` and `doctor`'s security probe both go
 through `PathManager::get_current_path`, which on Windows returns the **union** of
 `HKCU\Environment` and the running process's copy (`path.rs`, `path_configuration_from` in
 `security.rs`). Reading only the registry was the bug: `use` writes the registry, the

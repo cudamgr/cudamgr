@@ -125,9 +125,11 @@ directories, so deleting them is a complete cleanup.
    `tests/install-ps1/run.sh` — PowerShell 7 ships on Ubuntu runners. The network and
    `HKCU:\Environment` are mocked; the installer's own version resolution, `SHA256SUMS`
    lookup, `Get-FileHash`, move and PATH branch selection all run for real, and the three
-   refusal paths are asserted to leave no binary behind. What is still mocked is the part
-   that only Windows can answer: whether a `REG_EXPAND_SZ` write through the registry provider
-   actually round-trips. See [platforms.md](platforms.md).
+   refusal paths are asserted to leave no binary behind. The registry type is now exercised too: that script seeds
+   `HKCU\Environment\Path` as `REG_EXPAND_SZ`, runs `use` (the published `.exe`), and requires
+   the type and its `%VAR%` entries to survive — plus the mirror case, a plain `REG_SZ` PATH that
+   must stay `REG_SZ` with a literal `100%done` intact. Wine is not Windows and does not claim to
+   be, but these are the real `winreg` calls rather than a model of them. See [platforms.md](platforms.md).
 
    **And the shipped binary is executed, not just compiled.** `cargo test` on `windows-latest`
    builds a test harness; it never runs the artifact a user downloads. `tests/windows-wine/run.sh`

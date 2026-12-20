@@ -112,6 +112,13 @@ outside this tool's own state.
 **Why:** `winreg`'s `ToRegValue for String` always stamps `REG_SZ`, so the naive
 `set_value` call corrupts the value.
 
+**How it is checked:** `tests/windows-wine/run.sh` seeds `HKCU\Environment\Path` as
+`REG_EXPAND_SZ`, runs `use` with the published `.exe`, and requires the type and its
+`%VAR%` entries to survive; then repeats with a plain `REG_SZ` PATH carrying a literal
+`100%done`, which must stay unexpanded. Both directions matter — promoting a plain
+value is the same class of unowned change. Wine implements the registry API, so these
+are the real calls; a live Windows hive would be stronger still.
+
 ## A download timeout is per read, never a deadline for the whole transfer
 
 `build_client` uses `.connect_timeout()` plus `.read_timeout()`, never

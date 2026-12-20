@@ -100,9 +100,15 @@ upvotes (`launch/producthunt-playbook.md` has the numbers and sources).
   are refused by CUDA 12.x — the reason `doctor` names.
 - **ARM on real ARM hardware.** Everything above ran under emulation. A Jetson or
   Grace box would turn that into a real result.
-- **Windows registry round-trip.** `REG_EXPAND_SZ` writes are modelled, not
-  exercised against a live hive; a Windows VM with a GPU is the only fix, and it
-  is priced in `LAUNCH.md`.
+- ~~**Windows registry round-trip.**~~ **Exercised against Wine's registry, not a
+  live Windows hive.** `tests/windows-wine/run.sh` now seeds
+  `HKCU\Environment\Path` as `REG_EXPAND_SZ`, runs `use` with the *published*
+  `.exe`, and requires both the type and its `%VAR%` entries to survive; then the
+  mirror case — a plain `REG_SZ` PATH stays `REG_SZ` and a literal `100%done`
+  survives. 6/6 PASS on `v0.6.6`. Wine implements the same registry API, so the
+  `winreg` calls run instead of being modelled — but this is not Windows, so a VM
+  with a live hive is still the only complete answer, and it stays priced in
+  `LAUNCH.md`.
 - ~~**The cuDNN install itself on ARM.**~~ **Verified under emulation, 20 December.**
   The released aarch64 binary, in an isolated `HOME`, resolved
   `cudnn-linux-aarch64-9.5.1.17_cuda12-archive.tar.xz` (780,854,928 bytes — the

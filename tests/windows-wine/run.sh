@@ -93,6 +93,48 @@ out="$(wine_run doctor --json)"
 if [ -n "$out" ] && printf '%s' "$out" | grep -q '"name": "Windows"'; then ok=ok; else ok=no; fi
 check "doctor sees a Windows host" "$ok" "got: $(printf '%s' "$out" | head -c 80)"
 
+# --- the registry round-trip -------------------------------------------------
+# `use` rewrites HKCU\Environment\Path in place. Writing REG_SZ where the value
+# was REG_EXPAND_SZ turns every %VAR% entry in the user's PATH into literal text -
+# a silent change to state we do not own. Real Windows is the authority here; Wine
+# implements the same registry API, so this runs the winreg calls rather than
+# modelling them, which is what the crate's tests do.
+cdrive="$(winepath -u 'C:\' 2>/dev/null | tr -d '\r\n')"
+lad="$(wine cmd /c 'echo %LOCALAPPDATA%' 2>/dev/null | tr -d '\r\n')"
+lad_unix="$(winepath -u "$lad" 2>/dev/null | tr -d '\r\n')"
+ok=no
+detail="could not reach the registry through winepath/cmd"
+if [ -n "$cdrive" ] && [ -n "$lad_unix" ]; then
+    mkdir -p "$cdrive/cudamgr-test/12.6.3/bin" "$lad_unix/cudamgr"
+    : > "$cdrive/cudamgr-test/12.6.3/bin/nvcc.exe"
+    cat > "$lad_unix/cudamgr/registry.json" <<'REG'
+{"versions":[{"version":"12.6.3","install_path":"C:/cudamgr-test/12.6.3","is_active":false,"install_date":"2026-01-01T00:00:00Z","size_bytes":1}],"active_version":null}
+REG
+    wine reg add 'HKCU\Environment' /v Path /t REG_EXPAND_SZ \
+        /d '%SystemRoot%\system32;%USERPROFILE%\AppData\Local\Microsoft\WindowsApps' /f >/dev/null 2>&1
+    wine_run use 12.6.3 >/dev/null
+    q="$(wine reg query 'HKCU\Environment' /v Path 2>/dev/null | tr -d '\r')"
+    if printf '%s' "$q" | grep -q 'REG_EXPAND_SZ' \
+       && printf '%s' "$q" | grep -q '%SystemRoot%' \
+       && printf '%s' "$q" | grep -q 'cudamgr-test'; then ok=ok; else ok=no; fi
+    detail="type/value: $(printf '%s' "$q" | tail -1 | cut -c1-90)"
+fi
+check "use keeps PATH REG_EXPAND_SZ" "$ok" "$detail"
+
+# The other direction. A PATH that is a plain REG_SZ must stay REG_SZ: promoting it
+# to REG_EXPAND_SZ would start expanding % sequences the user wrote literally, which
+# is the same class of unowned change. Together these two prove the type is read and
+# preserved rather than assumed in one direction.
+wine reg add 'HKCU\Environment' /v Path /t REG_SZ \
+    /d 'C:\plain\bin;C:\100%done' /f >/dev/null 2>&1
+wine_run use 12.6.3 >/dev/null
+q="$(wine reg query 'HKCU\Environment' /v Path 2>/dev/null | tr -d '\r')"
+if printf '%s' "$q" | grep -q 'REG_SZ' \
+   && ! printf '%s' "$q" | grep -q 'REG_EXPAND_SZ' \
+   && printf '%s' "$q" | grep -q 'cudamgr-test' \
+   && printf '%s' "$q" | grep -q '100%done'; then ok=ok; else ok=no; fi
+check "use keeps PATH REG_SZ plain" "$ok" "type/value: $(printf '%s' "$q" | tail -1 | cut -c1-90)"
+
 if [ "$fail" -ne 0 ] && [ -s "$err" ]; then
     echo
     echo "wine stderr (first 10 lines):"
