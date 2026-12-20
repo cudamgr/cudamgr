@@ -6,6 +6,22 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.10] - 2026-12-20
+
+### Fixed
+
+- A `.cuda-version` naming a version this machine does not have now says so in
+  those words, and names the file. It printed `Version not found: CUDA 12.6.3 is
+  not installed` — a non-sequitur for the person actually hitting it, a teammate
+  who cloned a repo with a committed pin and never had that toolkit. The message
+  now names the file, lists what *is* installed, and gives both ways out:
+  `cudamgr install <version>`, or remove the file to fall back to whatever
+  `cudamgr use` selected. The behaviour is unchanged — a stale pin still fails
+  rather than silently compiling against a toolkit the project did not ask for —
+  because the shell hook reruns the resolution on every `cd` into the tree, and
+  silence there would be worse than noise. See
+  [docs/kb/invariants.md](docs/kb/invariants.md).
+
 ## [0.5.9] - 2026-12-20
 
 ### Changed
