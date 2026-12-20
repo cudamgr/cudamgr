@@ -116,7 +116,16 @@ jobs:
               exit 1
             fi
           fi
-          # Also ship a tarball: cargo-binstall and package managers prefer one.
+          # Also ship a tarball: package managers and mirrors prefer one archive
+          # to a bare binary.
+          #
+          # Note for whoever wants `cargo binstall cudamgr` to work: it cannot yet,
+          # for two reasons that are both outside this file. The crate is not
+          # published on crates.io (binstall resolves through crates.io metadata),
+          # and the archive member is named after the asset rather than `cudamgr`,
+          # which is the name binstall looks for. Publishing the crate and adding
+          # `[package.metadata.binstall] pkg-fmt` would fix both; until then this
+          # tarball is for humans and package managers, not for binstall.
           if [ "${name%.exe}" != "$name" ]; then
             (cd dist && 7z a "${name%.exe}.zip" "$name" >/dev/null)
           else
