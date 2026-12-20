@@ -5,9 +5,11 @@ anything else. Product Hunt's own guidance treats a missing maker comment as a
 gap, and it is the only place on the page where a visitor hears from a person
 instead of a tagline.
 
-Rewritten for **0.4.0**, which is what the listing should ship with. The version
+Rewritten for **0.5.4**, which is what the listing should ship with. The version
 in this comment and the version `install.sh` resolves must be the same number —
-see the gate in the notes.
+see the gate in the notes. It is also the one place the **setup action** gets
+explained, because the listing description is at its character limit and the
+action is the thing a working engineer will act on fastest.
 
 ---
 
@@ -30,19 +32,34 @@ checks every SHA256 against NVIDIA's manifest, and unpacks them under
 cudnn install 9.5 --cuda 12.6` merges it into the toolkit you already have, so
 the same `eval` finds it.
 
-New in 0.4: `cudamgr doctor --json` prints one JSON document and nothing else, so
-CI can refuse to download 700 MB on a driver that cannot run it. A dropped
-transfer now resumes instead of starting over — proven by killing a real 710 MB
-download at 205 MB.
+**New in 0.5 — it works in CI now.** `cudamgr env --shell github` writes bare
+`KEY=value` lines, so `cudamgr env --shell github >> "$GITHUB_ENV"` is the whole
+integration for any runner. There is also a composite action,
+`cudamgr/setup-cudamgr@v1`, which installs a toolkit without root, exports
+`CUDA_HOME` and `LD_LIBRARY_PATH`, and hands you `version`, `cuda-version` and
+`cuda-home` as outputs. Five jobs test it on real GitHub runners, Windows
+included.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/cudamgr/cudamgr/main/install.sh | sh
 ```
 
-**Honest about 0.4.** x86_64 only — aarch64 is refused rather than downloading
+**Two things I got wrong, and how I found out.** `doctor --json` promised one
+JSON document on stdout — then printed a second one whenever the verdict was
+"incompatible", which is exactly the machine you most want a report from.
+`jq .` rejected it and my own CI job caught it, because that job had been red for
+an unrelated reason until I fixed the reason. And `doctor` used to suggest
+`-allow-unsupported-compiler` for a too-new GCC; I measured it and it does not
+work, it just fails later inside libstdc++. It now names the recipe that does:
+install `g++-13` and pass `-ccbin g++-13`. Both fixes are in today's build.
+
+**Honest about 0.5.** x86_64 only — aarch64 is refused rather than downloading
 binaries that cannot run. No TensorRT yet. cuDNN is verified on Linux x86_64
 only, for both the cuda11 and cuda12 builds; the Windows cuDNN path is written
-but unverified. macOS is out of scope because CUDA left macOS after 10.2.
+but unverified. Nothing here has run a kernel on a GPU *in CI* — hosted runners
+have none, so the action's test compiles and links a program and asserts the
+driverless path instead. macOS is out of scope because CUDA left macOS after
+10.2.
 
 Tell me what breaks first — that is worth more to me today than an upvote.
 
@@ -62,9 +79,19 @@ conda, or Docker? Genuinely curious which one I should support best.
 - **The install command is in the comment body.** Most visitors will not scroll
   back up to a link field. If the command is not here, a fraction of them leave
   without it.
-- **`0.4.0`, not `0.1.1` — and this is a hard gate.** The comment names a version
-  and the script resolves one; if they disagree, the comment promises something
-  the install will not deliver. That actually happened: with `v0.1.1` tagged but
+- **The "two things I got wrong" paragraph is the strongest block on the page,
+  and it should stay.** Every launch page claims quality; almost none shows a
+  bug it shipped, how it was found, and what changed. It is also the only claim
+  here that a competitor cannot copy without doing the same work. Do not let
+  anyone soften it into "we're always improving".
+- **The CI paragraph exists because the description cannot hold it.** The listing
+  description sits at 479 characters and is at its limit; the action is the
+  fastest path from "I have a workflow" to "nvcc works", so it gets a paragraph
+  here instead of a bullet there. Do not add it to the description by deleting a
+  platform from the coverage line.
+- **The version in this comment is a hard gate.** The comment names a version and
+  `install.sh` resolves one; if they disagree, the comment promises something the
+  install will not deliver. That actually happened: with `v0.1.1` tagged but
   unpublished, `install.sh` resolved `v0.1.0`, the version whose read-only
   `LICENSE` bug aborted `cudamgr install 11.8` (`CHANGELOG.md:13-21`).
 
@@ -73,20 +100,19 @@ conda, or Docker? Genuinely curious which one I should support best.
   curl -s https://api.github.com/repos/cudamgr/cudamgr/releases/latest \
     | grep -o '"tag_name": *"[^"]*"'
   ```
-  It must print `v0.4.0`. If it prints anything older, either publish `v0.4.0`
-  first or rename the version in this comment to whatever it does print — and if
-  it is older than `v0.3.0`, drop the cuDNN and resume paragraphs too, because
-  neither of those shipped before it.
-- **The "New in 0.4" paragraph earns its lines.** `--json` and resumable
-  downloads are the two things a working engineer can act on today; both are
-  specific and measurable, which is the opposite of a changelog dump. Do not let
-  it grow into one.
+  It must print `v0.5.4`. If it prints anything older, either publish that
+  release first or rename the version in this comment to whatever it does print.
+  If what it prints is older than `v0.5.0`, delete the CI paragraph as well —
+  `env --shell github` did not exist before it.
 - **The limits paragraph stays.** It is the single most credibility-generating
   block on the page, and it pre-empts the replies that would otherwise be
   gotchas. Do not let anyone edit it out for being "negative". cuDNN and
   resumable downloads moved *out* of it because they shipped; nothing was added
   back to replace them, and the Windows cuDNN line is new because that path is
-  genuinely unverified. If a limit stops being true, delete it — but only then.
+  genuinely unverified. The "no GPU in CI" line is there for the same reason: a
+  reader who assumes a green badge means a tested kernel will find out
+  otherwise, and it is better they read it here. If a limit stops being true,
+  delete it — but only then.
 - **The closing question is the same one from the plan.** It is concrete, it has
   three named answers, and each answer tells you which competitor to
   differentiate against next.
@@ -106,10 +132,14 @@ conda, or Docker? Genuinely curious which one I should support best.
 5. **Have these three ready to paste:** the `install.sh` output on a clean
    machine, `assets/gallery/01-doctor.png`, and a one-line `uninstall` cleanup
    answer.
-6. **When someone asks "does it work in CI"**, that is the `--json` question.
-   Answer with the command, not a promise:
-   `cudamgr doctor --json | jq -e '.ok'`. It is the highest-signal reply you can
-   give on this page, because it is the one thing no competitor in this space
-   does.
+6. **When someone asks "does it work in CI"**, that is the action question now.
+   Answer with the two lines, not a promise:
+   ```
+   - uses: cudamgr/setup-cudamgr@v1
+     with: { cuda: 12.6 }
+   ```
+   and, if they do not want an action, `cudamgr doctor --json | jq -e '.ok'`.
+   It is the highest-signal reply you can give on this page, because it is the
+   one thing no competitor in this space does.
 7. **Never ask for upvotes, and never mention this file.** Both are terms
    violations, and the comments notice.
