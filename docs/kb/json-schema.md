@@ -100,8 +100,11 @@ compilation on its own:
 {"version":"2.44","major":2,"minor":44,"can_compile_cuda12":false}
 ```
 
-It is absent off glibc (musl, Windows, macOS), so treat "missing" as "not
-applicable" rather than "fine". `can_compile_cuda12: false` means CUDA 12.x's
+It is absent on a musl host, on Windows and on macOS, and absent when a machine
+has no `ldd` to ask — so treat "missing" as "not applicable" rather than "fine".
+Note that this is about the *host*, not the binary: `install.sh` hands out the
+static musl build by default, and that build reads the host's glibc by asking
+`ldd`, so an Ubuntu machine reports its glibc whichever binary it runs. `can_compile_cuda12: false` means CUDA 12.x's
 `math_functions.h` and this glibc's `bits/mathcalls.h` disagree about `noexcept`,
 which no host compiler and no flag can fix — build in a container with an older
 libc. Measured boundary and the table are in [ci.md](ci.md).

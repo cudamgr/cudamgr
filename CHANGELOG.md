@@ -6,6 +6,23 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.6] - 2026-12-20
+
+### Fixed
+
+- `doctor` reports glibc on the build `install.sh` actually installs. `0.5.5`
+  read it through `gnu_get_libc_version`, which only exists in the glibc build —
+  and `install.sh` defaults to the static **musl** build for portability, so the
+  field was absent for almost everyone. The musl build now asks the host's `ldd`
+  (and treats a "musl libc" banner as "no glibc to report"), so an Ubuntu machine
+  gets its glibc whichever binary it runs.
+
+  The distinction that matters is host versus binary: a musl binary on a glibc
+  host still compiles CUDA through that host's headers, so it still needs the
+  warning. The gnu build keeps using the symbol, which cannot describe a
+  different libc than the one it runs on.
+
+
 ## [0.5.5] - 2026-12-20
 
 ### Added

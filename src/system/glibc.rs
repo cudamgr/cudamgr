@@ -54,6 +54,8 @@ impl GlibcInfo {
     /// than the one we are linked against. musl has no equivalent call and no
     /// `mathcalls.h` conflict, so the answer there is "nothing to say".
     pub fn detect() -> Option<Self> {
+        // Exact answer when we are linked against glibc: no subprocess, and it
+        // cannot describe a different libc than the one we run on.
         #[cfg(all(target_os = "linux", target_env = "gnu"))]
         {
             // SAFETY: `gnu_get_libc_version` returns a pointer to a static,
@@ -70,10 +72,52 @@ impl GlibcInfo {
             Self::from_version_str(&text)
         }
 
-        #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
+        // The musl build has no such symbol - and that build is what `install.sh`
+        // hands out by default, because it runs on any Linux. So ask the host.
+        #[cfg(all(target_os = "linux", not(target_env = "gnu")))]
+        {
+            return Self::detect_from_ldd();
+        }
+
+        #[cfg(not(target_os = "linux"))]
         {
             None
         }
+    }
+
+    /// Read the *host's* libc by asking `ldd`, for builds that are not linked
+    /// against it (the static musl binary on a glibc machine).
+    ///
+    /// Best effort on purpose: a machine without `ldd` gets `None`, which reads as
+    /// "not applicable" rather than "fine". Nothing here is used for security.
+    #[cfg(all(target_os = "linux", not(target_env = "gnu")))]
+    fn detect_from_ldd() -> Option<Self> {
+        let output = std::process::Command::new("ldd")
+            .arg("--version")
+            .output()
+            .ok()?;
+        let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
+        text.push_str(&String::from_utf8_lossy(&output.stderr));
+        Self::from_ldd_output(&text)
+    }
+
+    /// Parse the banner `ldd --version` prints. Pure, so the shapes are testable.
+    pub fn from_ldd_output(text: &str) -> Option<Self> {
+        // A musl host prints "musl libc (x86_64)" and a version like 1.2.5. There
+        // is no glibc to reason about, and no mathcalls conflict either.
+        if text.to_ascii_lowercase().contains("musl") {
+            return None;
+        }
+
+        // glibc prints, depending on the build:
+        //   ldd (Ubuntu GLIBC 2.39-0ubuntu8.13) 2.39
+        //   ldd (GNU libc) 2.44
+        // The first token that starts with a digit is the version in both, and the
+        // vendor suffix is tolerated by the parser.
+        let line = text.lines().next().unwrap_or_default();
+        line.split_whitespace()
+            .find(|token| token.starts_with(|c: char| c.is_ascii_digit()))
+            .and_then(Self::from_version_str)
     }
 
     /// Build from a version string, or `None` when it cannot be parsed.
@@ -164,13 +208,11 @@ mod tests {
     }
 
     #[test]
-    fn detection_runs_and_agrees_with_its_own_version() {
+    fn detection_agrees_with_its_own_version() {
         // The value differs between this machine and CI, so the assertion is
-        // about internal consistency rather than a number: whatever version is
+        // internal consistency rather than a number: whatever version is
         // reported, the verdict must follow from it.
-        #[cfg(all(target_os = "linux", target_env = "gnu"))]
-        {
-            let info = GlibcInfo::detect().expect("a gnu target has a glibc to report");
+        if let Some(info) = GlibcInfo::detect() {
             assert_eq!(
                 info.can_compile_cuda12,
                 !blocks_cuda12(info.major, info.minor),
@@ -183,12 +225,37 @@ mod tests {
                 "the reported version must round-trip through the parser"
             );
         }
+    }
 
-        #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
-        {
-            // musl has no `gnu_get_libc_version` and no mathcalls conflict, so
-            // the answer is deliberately "nothing to say" rather than "fine".
-            assert!(GlibcInfo::detect().is_none());
-        }
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    #[test]
+    fn a_gnu_build_always_reports_the_libc_it_is_linked_against() {
+        // Not a constant assertion: this runs against whatever the build machine
+        // actually has. Silently returning None here would hide the feature.
+        assert!(
+            GlibcInfo::detect().is_some(),
+            "a gnu build must read its own libc"
+        );
+    }
+
+    #[test]
+    fn parses_the_ldd_banners_that_actually_appear() {
+        // Ubuntu appends its own build suffix, then repeats the clean version.
+        let ubuntu = "ldd (Ubuntu GLIBC 2.39-0ubuntu8.13) 2.39\n";
+        assert_eq!(
+            GlibcInfo::from_ldd_output(ubuntu).map(|i| (i.major, i.minor)),
+            Some((2, 39))
+        );
+
+        let plain = "ldd (GNU libc) 2.44\n";
+        assert_eq!(
+            GlibcInfo::from_ldd_output(plain).map(|i| (i.major, i.minor)),
+            Some((2, 44))
+        );
+
+        // The static musl binary, run on a musl host: nothing to say about glibc.
+        assert!(GlibcInfo::from_ldd_output("musl libc (x86_64)\nVersion 1.2.5\n").is_none());
+        assert!(GlibcInfo::from_ldd_output("").is_none());
+        assert!(GlibcInfo::from_ldd_output("not a version banner").is_none());
     }
 }
