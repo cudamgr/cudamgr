@@ -101,8 +101,14 @@ upvotes (`launch/producthunt-playbook.md` has the numbers and sources).
 - **Windows registry round-trip.** `REG_EXPAND_SZ` writes are modelled, not
   exercised against a live hive; a Windows VM with a GPU is the only fix, and it
   is priced in `LAUNCH.md`.
-- **The cuDNN install itself on ARM.** The plan resolves the right archive; the
-  744 MB install has not been run there.
+- ~~**The cuDNN install itself on ARM.**~~ **Verified under emulation, 20 December.**
+  The released aarch64 binary, in an isolated `HOME`, resolved
+  `cudnn-linux-aarch64-9.5.1.17_cuda12-archive.tar.xz` (780,854,928 bytes — the
+  `linux-aarch64` archive, not `sbsa`), installed it in 10m03s under
+  `qemu-aarch64`, and `cudnn list` then reported `9.5.1.17 cuda12 2024-10-25`.
+  `lib/libcudnn.so.9.5.1` is `ELF 64-bit LSB shared object, ARM aarch64`, with the
+  `.so` → `.so.9` → `.so.9.5.1` chain intact. Still emulation: a Jetson would make
+  it real, and that caveat is unchanged.
 
 ## One operational note
 
