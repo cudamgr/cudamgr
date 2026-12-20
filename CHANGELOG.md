@@ -6,6 +6,26 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.5] - 2026-12-20
+
+### Added
+
+- `doctor` reports **glibc**, and refuses to call a system ready to build when
+  glibc makes that impossible. At glibc 2.41 and newer, CUDA 12.x cannot compile
+  anything: its `math_functions.h` and glibc's `bits/mathcalls.h` both declare
+  `rsqrt`, `cospif` and `sinpif` and disagree about `noexcept`. No host compiler
+  and no flag fixes it - GCC 13, 14 and 15 all fail, and so does `nvcc -ptx`,
+  because the host preprocessor runs even for device-only output. Measured
+  boundary: 2.39 (`ubuntu:24.04`) compiles, links and runs; 2.41 (`25.04`) fails
+  with four of these errors; 2.42 (`25.10`) with six.
+
+  This is a second, separate wall from the too-new-GCC one, and it needs a
+  different answer: the compiler can be installed, the libc has to be worked
+  around by building in a container. `doctor` now says which one you hit.
+  `--json` carries it as `system_info.glibc` (`can_compile_cuda12`), absent off
+  glibc rather than `false`, because musl and Windows have no such conflict.
+
+
 ## [0.5.4] - 2026-12-20
 
 ### Fixed

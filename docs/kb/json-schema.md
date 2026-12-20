@@ -93,6 +93,19 @@ Rules the tests enforce:
 
 ### `doctor`
 
+`data.system_info.glibc` is new in 0.5.5 and is the one field that can veto
+compilation on its own:
+
+```
+{"version":"2.44","major":2,"minor":44,"can_compile_cuda12":false}
+```
+
+It is absent off glibc (musl, Windows, macOS), so treat "missing" as "not
+applicable" rather than "fine". `can_compile_cuda12: false` means CUDA 12.x's
+`math_functions.h` and this glibc's `bits/mathcalls.h` disagree about `noexcept`,
+which no host compiler and no flag can fix — build in a container with an older
+libc. Measured boundary and the table are in [ci.md](ci.md).
+
 `data` is the `SystemReport` that the text view is built from — the same
 `Serialize` type, not a parallel DTO that can drift (`src/system/report.rs`).
 

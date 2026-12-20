@@ -75,6 +75,12 @@ jobs:
           echo "$out" | jq -e '.data.system_info.compiler.is_compatible == false'
           echo "$out" | jq -e '.data.system_info.compiler.version != null'
 
+          # ...and the other wall, which needs a different answer. Present on every
+          # gnu host; absent (not false) on musl and Windows, so assert presence
+          # rather than a verdict that depends on the image.
+          echo "$out" | jq -e '.data.system_info.glibc.version != null'
+          echo "$out" | jq -c '.data.system_info.glibc'
+
           # Exit code and verdict have to agree, whichever way this image goes.
           case "$rc" in
             0) echo "$out" | jq -e '.data.compatibility_status != "Incompatible"' ;;

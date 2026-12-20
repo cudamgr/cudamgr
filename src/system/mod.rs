@@ -4,6 +4,7 @@ pub mod cuda;
 pub mod distro;
 pub mod driver;
 pub mod executable;
+pub mod glibc;
 pub mod gpu;
 pub mod report;
 pub mod security;
@@ -16,6 +17,7 @@ pub use compiler::*;
 pub use cuda::*;
 pub use distro::*;
 pub use driver::*;
+pub use glibc::*;
 pub use gpu::*;
 pub use report::*;
 pub use security::*;
@@ -38,6 +40,10 @@ pub struct SystemInfo {
     pub gpu: Option<gpu::GpuInfo>,
     pub driver: Option<driver::DriverInfo>,
     pub compiler: Option<compiler::CompilerInfo>,
+    /// Absent off glibc, and absent when the version cannot be read. Present on
+    /// Linux/gnu, where it decides whether CUDA 12.x can compile at all.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub glibc: Option<glibc::GlibcInfo>,
     pub distro: distro::DistroInfo,
     /// Free-space probe for the default CUDA location. Never absent: a failed
     /// probe is carried as [`storage::StorageInfo::unknown_reason`] so the rest
@@ -70,6 +76,10 @@ impl SystemChecker for DefaultSystemChecker {
             .ok()
             .and_then(|compilers| compilers.into_iter().find(|c| c.is_compatible));
 
+        // Detect glibc. Cheap, and the only warning that tells a user their
+        // distro cannot compile CUDA 12.x at all.
+        let glibc = glibc::GlibcInfo::detect();
+
         // Detect distribution information
         let distro = distro::DistroInfo::detect()?;
 
@@ -91,6 +101,7 @@ impl SystemChecker for DefaultSystemChecker {
             gpu,
             driver,
             compiler,
+            glibc,
             distro,
             storage,
             security,

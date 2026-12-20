@@ -73,6 +73,7 @@ impl SystemReportGenerator {
             gpu,
             driver,
             compiler,
+            glibc: super::glibc::GlibcInfo::detect(),
             distro,
             storage,
             security,
@@ -193,6 +194,18 @@ impl SystemReportGenerator {
                 errors.push("No NVIDIA driver detected".to_string());
                 recommendations.push("Install NVIDIA drivers before installing CUDA".to_string());
                 has_errors = true;
+            }
+        }
+
+        // Check glibc, which can veto compilation entirely - and does so before
+        // any compiler gets a say.
+        if let Some(glibc) = &system_info.glibc {
+            if !glibc.can_compile_cuda12 {
+                warnings.push(format!(
+                    "glibc {} cannot parse CUDA 12.x headers: math_functions.h and bits/mathcalls.h disagree about noexcept, for every host compiler and with no working flag. Build inside a container whose libc CUDA understands (ubuntu:24.04 has glibc 2.39), or use a CUDA release that supports this glibc.",
+                    glibc.version
+                ));
+                has_warnings = true;
             }
         }
 
@@ -586,6 +599,7 @@ mod tests {
 
     fn system_info(storage: StorageInfo) -> SystemInfo {
         SystemInfo {
+            glibc: Some(crate::system::glibc::GlibcInfo::from_version_str("2.39").expect("parses")),
             gpu: Some(GpuInfo {
                 name: "NVIDIA GeForce RTX 4090".to_string(),
                 vendor: GpuVendor::Nvidia,

@@ -229,6 +229,7 @@ fn test_system_report_display() {
         gpu: None,
         driver: None,
         compiler: None,
+        glibc: None,
         distro: DistroInfo {
             os_type: OsType::Linux(LinuxDistro::Generic("Test".to_string())),
             name: "Test OS".to_string(),

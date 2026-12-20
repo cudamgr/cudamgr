@@ -154,11 +154,12 @@ still fails the job, which is the point of the check.
 
 ### What the no-root tool can and cannot do about it
 
-`doctor` answers the GCC half before the download: `--json` reports
-`system_info.compiler.is_compatible: false` on such a host. It does not yet report
-the glibc half, which is the next thing to add — the check is
-`gnu_get_libc_version()` against 2.41, and the advice is the same one this file
-gives: compile in a container whose libc CUDA understands.
+`doctor` answers both halves before the download. `--json` reports
+`system_info.compiler.is_compatible: false` for the GCC wall, and since `0.5.5`
+it also reports `system_info.glibc` (`src/system/glibc.rs`), whose
+`can_compile_cuda12` is the glibc wall as a boolean. The text view names the fix
+for each, because the two fixes are different: a compiler is something you
+install, a libc is something you work around.
 
 `-allow-unsupported-compiler` is **not** an alternative to any of this. It
 silences wall 1 and then fails inside libstdc++ on GCC 14 and 15:
