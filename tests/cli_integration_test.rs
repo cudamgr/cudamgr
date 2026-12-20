@@ -276,3 +276,43 @@ fn offline_commands_emit_exactly_one_json_document() {
         );
     }
 }
+
+/// A proxy that cannot connect must be named in the fallback message, with its
+/// password removed.
+///
+/// This is the one path where the message is the whole feature: without it a user
+/// behind a corporate proxy sees "offline" on a machine whose network is fine. The
+/// test does not need NVIDIA to be reachable, because a connection to port 9 fails
+/// in every environment, so it is safe to run in CI.
+#[test]
+fn a_dead_proxy_is_named_without_its_password() {
+    let output = cudamgr()
+        .args(["list", "--available"])
+        // The runner may set these, and NO_PROXY=* would bypass the dead proxy and
+        // make the command succeed, which is the opposite of what is being tested.
+        .env_remove("NO_PROXY")
+        .env_remove("no_proxy")
+        .env_remove("ALL_PROXY")
+        .env_remove("all_proxy")
+        .env("HTTPS_PROXY", "http://alice:s3cret@127.0.0.1:9")
+        .output()
+        .expect("run cudamgr list --available");
+
+    let text = format!("{}{}", stdout_of(&output), stderr_of(&output));
+    assert!(
+        text.contains("built-in registry (offline)"),
+        "a refused proxy connection must fall back to the built-in list:\n{text}"
+    );
+    assert!(
+        text.contains("Proxy: http://127.0.0.1:9 (credentials hidden) from HTTPS_PROXY"),
+        "the fallback must name the proxy and the variable it came from:\n{text}"
+    );
+    assert!(
+        text.contains("Cause: "),
+        "the fallback must say what failed, not only that it went offline:\n{text}"
+    );
+    assert!(
+        !text.contains("s3cret") && !text.contains("alice"),
+        "the proxy password and user must never be printed:\n{text}"
+    );
+}
