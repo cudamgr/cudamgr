@@ -2,9 +2,24 @@
 
 Tag → CI → assets → installers. The two rules at the bottom are here because breaking
 them cost a launch ([invariants.md](invariants.md) carries the same two as invariants).
-Current version `0.1.1` (`Cargo.toml:3`), tag `v0.1.1`.
+The tag is `v` + the crate version in `Cargo.toml:3`; this file names no number, because
+one written here rots the next time a release is cut.
 
 ## Version and tag
+
+**Two files move, not one.** Bumping `Cargo.toml` without refreshing `Cargo.lock` fails the
+release at `verify`, which runs `cargo clippy --locked` and `cargo test --locked`:
+
+```
+error: cannot update the lock file …/Cargo.lock because --locked was passed to prevent this
+```
+
+`cargo build` (or `cargo test`) rewrites the lock silently, so a plain local test run hides the
+problem — only the `--locked` flag reveals it. After every bump:
+
+```sh
+cargo build --locked   # must succeed before you tag
+```
 
 `Cargo.toml:3` is the crate version, and the only number a release has to agree with. clap
 prints it because `Cli` derives `#[command(version)]` (`cli/mod.rs:28`), and a test asserts
@@ -134,7 +149,7 @@ curl -fsSL https://raw.githubusercontent.com/cudamgr/cudamgr/main/install.sh | s
 #         "Verifying checksum..."
 #         "Installed cudamgr v0.1.1 to /var/tmp/cm-verify/home/.local/bin/cudamgr"
 
-cudamgr --version            # Expect: cudamgr 0.1.1
+cudamgr --version            # Expect: cudamgr <the version you just cut>
 readelf -d ~/.local/bin/cudamgr | grep NEEDED   # Expect: nothing (musl build only)
 cudamgr install 11.8 --minimal --dry-run        # Expect: "Download   71.3 MB across 6 components"  [measured]
 cudamgr install 11.8 --minimal -y               # Expect: six "[n/6] Verifying and extracting" lines,
