@@ -126,8 +126,10 @@ from `cudamgr`.
 Read it off `doctor`: if the `Driver:` line says "supports CUDA up to 12.4" and the installed
 version is 12.6, that is the whole report — the fix is a newer driver or an older toolkit. Two
 related non-bugs: a compute capability below what the toolkit supports (`commands.rs:480-482`),
-and a compiler newer than the toolkit accepts, which `doctor` reports as a warning mentioning
-`-allow-unsupported-compiler` (`docs/audits/release-v0.1.1.md` §3c has a GCC 16 example).
+and a compiler newer than the toolkit accepts, which `doctor` reports as a warning that names the
+fix (`sudo apt-get install -y g++-13`, then `nvcc -ccbin g++-13`; `docs/audits/release-v0.1.1.md`
+§3c has a GCC 16 example). Do not suggest `-allow-unsupported-compiler`: it fails inside
+libstdc++ on `__bf16` instead, measured on GCC 14 and 15 ([ci.md](ci.md)).
 
 ## Before you reproduce
 

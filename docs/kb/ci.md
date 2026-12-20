@@ -112,6 +112,21 @@ tool. What matters is that `doctor` answers the question *before* the download:
 on this machine for GCC 16.2.1 as well. The action's step summary prints the
 compiler and the verdict, so a user sees the reason instead of a wall at the end.
 
-The compile check in `setup-action.yml` passes `-allow-unsupported-compiler` and
-says why: pinning an older GCC needs `sudo`, and the action's whole point is that
-it does not take `sudo`.
+The compile check in `setup-action.yml` installs `g++-13` in its own step and
+passes `-ccbin g++-13` to `nvcc`. That is the one recipe that reaches a linked
+binary, and it is what a user on a new distro does. The `sudo` is in the
+workflow's step, not in the action: the action still installs a toolkit without
+root, and a job that needs to compile brings its own host compiler.
+
+`-allow-unsupported-compiler` is **not** an alternative. It silences the version
+check and then fails inside libstdc++, on GCC 14 and GCC 15 alike:
+
+```
+/usr/include/x86_64-linux-gnu/c++/14/bits/c++config.h(827): error:
+    user-defined literal operator not found
+    typedef __decltype(0.0bf16) __bfloat16_t;
+```
+
+CUDA 12.6 cannot parse the `__bf16` type newer libstdc++ uses. Measured by
+compiling and linking the same program with GCC 13 (works, and the binary runs),
+GCC 14 on `ubuntu:24.04` (fails), and GCC 15 on `ubuntu:25.10` (fails).

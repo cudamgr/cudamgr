@@ -226,8 +226,14 @@ impl SystemReportGenerator {
                     // Actionable: the usual cause is a newer distro shipping a
                     // GCC release nvcc refuses. Tell people the fix, not just
                     // that something is wrong.
+                    //
+                    // `-allow-unsupported-compiler` is deliberately absent. It
+                    // silences the version check and then fails inside libstdc++
+                    // on the `__bf16` type CUDA's parser does not know, which was
+                    // measured on GCC 14 and GCC 15; recommending it would send
+                    // people to a worse error message.
                     warnings.push(format!(
-                        "GCC {} is newer than CUDA 12.x supports (max GCC 13). Install gcc-13 and point nvcc at it, or pass -allow-unsupported-compiler at your own risk.",
+                        "GCC {} is newer than CUDA 12.x supports (max GCC 13). Install a GCC 13 and point nvcc at it: `sudo apt-get install -y g++-13` then `nvcc -ccbin g++-13 ...`.",
                         compiler.version
                     ));
                     has_warnings = true;

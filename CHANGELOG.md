@@ -6,6 +6,20 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.4] - 2026-12-20
+
+### Fixed
+
+- `doctor` no longer tells a user on Ubuntu 24.04 to pass
+  `-allow-unsupported-compiler`. That flag silences the version check and then
+  fails inside libstdc++ on the `__bf16` type CUDA 12.6 cannot parse, so it
+  trades a clear error for a confusing one. The warning now names the recipe that
+  works: install `g++-13` and pass `-ccbin g++-13`. Measured by compiling and
+  linking one program three ways - GCC 13 succeeds and the binary runs, GCC 14 on
+  `ubuntu:24.04` and GCC 15 on `ubuntu:25.10` both stop at `__bf16`. The same
+  correction is in `docs/kb/ci.md`, `docs/kb/triage.md` and the action's README,
+  because all three repeated it.
+
 ## [0.5.3] - 2026-12-20
 
 ### Fixed

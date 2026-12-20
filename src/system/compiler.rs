@@ -353,7 +353,7 @@ impl CompilerInfo {
     ///
     /// Mirrors [`Self::is_gcc_newer_than_tested`]: "install a supported compiler"
     /// is the wrong advice for a machine that already has one, so the report says
-    /// "newer than tested" and mentions `-allow-unsupported-compiler`.
+    /// "newer than tested" and names the version to install.
     pub fn is_msvc_newer_than_tested(version: &str) -> bool {
         match Self::msvc_band(version) {
             Some((major, _)) if major > 19 => true,
