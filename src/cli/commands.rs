@@ -1828,16 +1828,21 @@ impl ListHandler {
         OutputFormatter::section("Available CUDA versions (installable)");
 
         let client = crate::install::downloader::build_client()?;
-        let (versions, source) = match redist::fetch_available_versions(&client).await {
-            Ok(versions) => (versions, "NVIDIA release index"),
-            Err(e) => {
-                tracing::debug!("Falling back to the built-in registry: {}", e);
-                (
-                    REGISTRY.available_cuda_versions(),
-                    "built-in registry (offline)",
-                )
-            }
-        };
+        let (versions, source, fallback_cause) =
+            match redist::fetch_available_versions(&client).await {
+                Ok(versions) => (versions, "NVIDIA release index", None),
+                Err(e) => {
+                    tracing::debug!("Falling back to the built-in registry: {}", e);
+                    (
+                        REGISTRY.available_cuda_versions(),
+                        "built-in registry (offline)",
+                        // "offline" alone is a dead end for anyone whose network is fine
+                        // and whose proxy is not. The cause is printed, then the proxy
+                        // that was in play, if there is one.
+                        Some(Self::first_line(&e.to_string(), 160)),
+                    )
+                }
+            };
 
         if versions.is_empty() {
             println!("  No version data available.");
@@ -1866,8 +1871,30 @@ impl ListHandler {
         }
 
         println!("\n  Version list: {}", source);
+        if let Some(cause) = fallback_cause {
+            println!("  Cause: {}", cause);
+            if let Some(hint) = crate::install::downloader::proxy_hint_line() {
+                println!("  {}", hint);
+            }
+        }
         println!("  Run 'cudamgr install <version>' to install.");
         Ok(())
+    }
+
+    /// The first line of a message, capped, for printing inside an indented block.
+    ///
+    /// reqwest builds multi-paragraph source chains and a raw `to_string()` breaks
+    /// the indentation of every line after the first.
+    fn first_line(text: &str, cap: usize) -> String {
+        let line = text.lines().next().unwrap_or("").trim();
+        if line.chars().count() <= cap {
+            return line.to_string();
+        }
+        // Cut on a character boundary: a proxied hostname can be non-ASCII, and
+        // slicing a String by bytes would panic on it.
+        let mut out: String = line.chars().take(cap).collect();
+        out.push_str("...");
+        out
     }
 
     /// List CUDA versions currently installed (cudamgr registry + system-detected).

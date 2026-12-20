@@ -144,12 +144,25 @@ RUST_LOG=debug cargo test -- --nocapture
 
 ### Not covered yet
 
-Proxy support, TensorRT installation, and the Windows PATH registry code path (it
-needs a Windows runner to exercise). Resumable downloads have unit coverage on a
+TensorRT installation (`docs/kb/tensorrt-plan.md` explains why it cannot be done
+by copying the cuDNN plan). Resumable downloads have unit coverage on a
 network-free transfer core and were verified by killing a real 710 MB download at
 205 MB and resuming it; the interruption itself is not in CI. cuDNN installation
 has unit coverage and was verified end to end by hand against the real archives;
 it is not in CI because the smallest archive is 700 MB.
+
+Two things used to be listed here and no longer are, because the claim had gone
+stale rather than the gap being closed quietly:
+
+- Proxy support needed no code at all: `reqwest` reads `HTTPS_PROXY`, `ALL_PROXY`
+  and `NO_PROXY` itself. What was missing was evidence and documentation, so
+  `docs/kb/network.md` now records what was measured against the released binary,
+  including the trap that `HTTP_PROXY` alone does nothing for an https URL. The
+  precedence and the credential redaction have unit tests.
+- The Windows PATH registry code path is exercised by the Wine job against the
+  shipped `.exe`, which checks the `REG_EXPAND_SZ` round trip in both directions.
+  It needs a Windows-shaped registry, not a Windows kernel, so a real runner is
+  not required.
 
 ## 🏗️ Development Workflow
 

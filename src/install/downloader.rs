@@ -81,6 +81,107 @@ pub fn build_client() -> CudaMgrResult<reqwest::Client> {
         })
 }
 
+/// A proxy that will be used for `https://` requests, described in a form that is
+/// safe to print.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProxySetting {
+    /// The environment variable the value came from, e.g. `HTTPS_PROXY`.
+    pub source: &'static str,
+    /// Scheme and authority, with any `user:password@` removed.
+    pub shown: String,
+    /// True when the original value carried credentials. The caller says so
+    /// instead of printing them: a proxy URL with a password ends up pasted into
+    /// bug reports and screenshots.
+    pub had_credentials: bool,
+}
+
+/// Strip credentials and any path from a proxy URL, and say whether there were any.
+///
+/// Total by construction: it never fails and never panics, because it runs while
+/// formatting an error message that is already the "something went wrong" path.
+fn redact_proxy_url(value: &str) -> (String, bool) {
+    let trimmed = value.trim();
+
+    // Split off the path: everything from the first `/` after the authority.
+    let (scheme, rest) = match trimmed.find("://") {
+        Some(index) => (&trimmed[..index + 3], &trimmed[index + 3..]),
+        None => ("", trimmed),
+    };
+    let authority_end = rest.find('/').unwrap_or(rest.len());
+    let authority = &rest[..authority_end];
+
+    // `user:password@host` hides the host behind the last `@` (a password may
+    // itself contain one, so the last separator is the one that matters).
+    match authority.rfind('@') {
+        Some(index) => (format!("{}{}", scheme, &authority[index + 1..]), true),
+        None => (format!("{}{}", scheme, authority), false),
+    }
+}
+
+/// Resolve the proxy that applies to `https://` requests from the environment.
+///
+/// reqwest reads these variables itself, with no feature gate, and a probe of the
+/// released binary confirmed the precedence rather than assuming it: `HTTPS_PROXY`
+/// (and `https_proxy`) applies to https, `ALL_PROXY` (and `all_proxy`) is the
+/// fallback, `HTTP_PROXY` does not apply to https at all, and `NO_PROXY` bypasses
+/// any of them. `docs/kb/network.md` records the experiment and its results.
+pub fn https_proxy_setting() -> Option<ProxySetting> {
+    https_proxy_from(|name| std::env::var(name).ok())
+}
+
+/// The lookup is a parameter so the precedence can be tested without mutating the
+/// process environment, which every test in the binary shares.
+fn https_proxy_from(get: impl Fn(&str) -> Option<String>) -> Option<ProxySetting> {
+    for source in ["HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"] {
+        let Some(value) = get(source) else { continue };
+        if value.trim().is_empty() {
+            continue;
+        }
+        let (shown, had_credentials) = redact_proxy_url(&value);
+        return Some(ProxySetting {
+            source,
+            shown,
+            had_credentials,
+        });
+    }
+    None
+}
+
+/// True when `NO_PROXY`/`no_proxy` is set, which means the proxy above may be
+/// bypassed for some hosts. Reported as "may be bypassed" rather than resolved:
+/// the patterns support domain suffixes, ports and `*`, and guessing which one
+/// matches would be a second implementation of reqwest's matcher.
+pub fn no_proxy_is_set() -> bool {
+    ["NO_PROXY", "no_proxy"]
+        .iter()
+        .any(|name| std::env::var(name).is_ok_and(|value| !value.trim().is_empty()))
+}
+
+/// One line naming the proxy in play, for a message that is already reporting a
+/// failure.
+///
+/// Proxy support needs no code of its own: reqwest reads the environment and does
+/// the tunnelling. What it does not do is tell a user why a download failed when a
+/// proxy is what failed. This is the sentence that turns "error sending request"
+/// into something a person behind a corporate proxy can act on.
+pub fn proxy_hint_line() -> Option<String> {
+    let setting = https_proxy_setting()?;
+    let mut hint = format!(
+        "Proxy: {}{} from {}. If that proxy cannot reach NVIDIA, unset it or add developer.download.nvidia.com to NO_PROXY.",
+        setting.shown,
+        if setting.had_credentials {
+            " (credentials hidden)"
+        } else {
+            ""
+        },
+        setting.source
+    );
+    if no_proxy_is_set() {
+        hint.push_str(" NO_PROXY is also set, so hosts it matches already skip the proxy.");
+    }
+    Some(hint)
+}
+
 /// Package downloader with progress tracking and SHA256 verification.
 pub struct PackageDownloader {
     client: reqwest::Client,
@@ -1671,5 +1772,86 @@ mod resume_tests {
         assert!(!part.exists(), "an impossible prefix is discarded");
         assert_eq!(resumable_bytes(&dir.join("absent.part")), 0);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+    #[test]
+    fn a_proxy_password_never_reaches_the_terminal() {
+        // The value itself is worth printing, the password is not: a proxy URL with
+        // credentials gets pasted into issues and screenshots, and the user has no
+        // idea it was in there.
+        let (shown, had) = redact_proxy_url("http://alice:s3cret@corp-proxy:3128");
+        assert_eq!(shown, "http://corp-proxy:3128");
+        assert!(
+            had,
+            "the caller must be able to say credentials were hidden"
+        );
+        assert!(!shown.contains("s3cret"));
+        assert!(!shown.contains("alice"));
+
+        // A password may contain `@`, so the last separator is the one that counts.
+        let (shown, had) = redact_proxy_url("http://alice:p@ss@corp-proxy:3128");
+        assert_eq!(shown, "http://corp-proxy:3128");
+        assert!(had);
+    }
+
+    #[test]
+    fn a_plain_proxy_url_is_shown_unchanged() {
+        let (shown, had) = redact_proxy_url("http://127.0.0.1:3128");
+        assert_eq!(shown, "http://127.0.0.1:3128");
+        assert!(!had);
+
+        // No scheme, as some environments set these to `host:port`.
+        let (shown, had) = redact_proxy_url("  corp-proxy:3128  ");
+        assert_eq!(shown, "corp-proxy:3128");
+        assert!(!had);
+
+        // A path is not part of the proxy address and only makes the line longer.
+        let (shown, _) = redact_proxy_url("http://corp-proxy:3128/some/path");
+        assert_eq!(shown, "http://corp-proxy:3128");
+    }
+
+    #[test]
+    fn proxy_precedence_matches_what_the_binary_did() {
+        // Measured against the released binary, not assumed: HTTPS_PROXY applies to
+        // https, ALL_PROXY is the fallback, HTTP_PROXY is irrelevant for https.
+        let env = |pairs: Vec<(&'static str, &'static str)>| {
+            move |name: &str| {
+                pairs
+                    .iter()
+                    .find(|(key, _)| *key == name)
+                    .map(|(_, value)| value.to_string())
+            }
+        };
+
+        let setting = https_proxy_from(env(vec![("HTTPS_PROXY", "http://upper:1")]));
+        assert_eq!(setting.expect("https wins").source, "HTTPS_PROXY");
+
+        let setting = https_proxy_from(env(vec![("https_proxy", "http://lower:1")]));
+        assert_eq!(
+            setting.expect("lowercase is honoured").source,
+            "https_proxy"
+        );
+
+        let setting = https_proxy_from(env(vec![("ALL_PROXY", "http://all:1")]));
+        assert_eq!(
+            setting.expect("all_proxy is the fallback").source,
+            "ALL_PROXY"
+        );
+
+        assert!(
+            https_proxy_from(env(vec![("HTTP_PROXY", "http://plain:1")])).is_none(),
+            "HTTP_PROXY does not apply to https, and saying otherwise would send the user to the wrong variable"
+        );
+
+        // Windows CI used to run with `HTTPS_PROXY` present but empty; an empty
+        // value means "not configured", not "proxy at the empty address".
+        assert!(https_proxy_from(env(vec![("HTTPS_PROXY", "   ")])).is_none());
+        assert!(https_proxy_from(env(vec![])).is_none());
+
+        // Precedence, not merely presence: both set, the https one is used.
+        let setting = https_proxy_from(env(vec![
+            ("ALL_PROXY", "http://all:1"),
+            ("HTTPS_PROXY", "http://upper:1"),
+        ]));
+        assert_eq!(setting.expect("configured").shown, "http://upper:1");
     }
 }

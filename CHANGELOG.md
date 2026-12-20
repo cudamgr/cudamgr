@@ -6,6 +6,33 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.6.11] - 2026-12-21
+
+### Added
+
+- `list --available` says why it fell back to the built-in version list, and names
+  the proxy when one is configured:
+  `Version list: built-in registry (offline)`, then `Cause: ...`, then
+  `Proxy: http://corp-proxy:3128 from HTTPS_PROXY. If that proxy cannot reach
+  NVIDIA, unset it or add developer.download.nvidia.com to NO_PROXY.` The same
+  proxy line is printed for transport failures, so a download that dies part way
+  through does not end on `error sending request` with no next step. Credentials
+  in a proxy URL are never printed, only `(credentials hidden)`.
+- `docs/kb/network.md`: what the client does about proxies, certificates and being
+  offline, with the proxy behaviour measured against the released binary rather
+  than assumed. Two results are worth knowing: `HTTP_PROXY` alone has no effect on
+  an https URL, and `NO_PROXY` bypasses as expected. A minimal local `CONNECT`
+  proxy logged `CONNECT developer.download.nvidia.com:443` while
+  `list --available` reached the live index, so the positive case is covered too.
+
+### Changed
+
+- `DEVELOPER.md` no longer lists "proxy support" and the "Windows PATH registry
+  code path" as uncovered. Neither was closed by this release: the proxy claim was
+  never checked, and the Wine job has been exercising the `REG_EXPAND_SZ` round
+  trip against the shipped `.exe`. A stale gap list costs the same trust as a
+  stale test.
+
 ## [0.6.10] - 2026-12-21
 
 ### Fixed

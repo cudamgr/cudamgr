@@ -65,4 +65,22 @@ fn report(error: &CudaMgrError) {
         }
         source = cause.source();
     }
+
+    // A transport failure is the one place where knowing a proxy is configured
+    // changes what the user does next. reqwest honours the proxy variables but
+    // says nothing about them, so an hour into a 4 GB download the error would
+    // otherwise be a bare "error sending request".
+    if is_transport_failure(error) {
+        if let Some(hint) = cudamgr::install::downloader::proxy_hint_line() {
+            eprintln!("  {}", hint);
+        }
+    }
+}
+
+/// Failures that a proxy or a blocked network can explain.
+fn is_transport_failure(error: &CudaMgrError) -> bool {
+    matches!(
+        error,
+        CudaMgrError::Network(_) | CudaMgrError::Install(cudamgr::error::InstallError::Download(_))
+    )
 }
