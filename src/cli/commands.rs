@@ -940,6 +940,43 @@ impl CudnnHandler {
         // A second install replaces the first; say so before spending 700 MB.
         let previous = cudnn::read_metadata(&target.install_path)?;
 
+        // Same contract as `install --dry-run --json`: the flag is accepted after
+        // any subcommand, so a dry run has to be one document a parser can read.
+        // It printed prose until 0.6.3.
+        if args.dry_run && crate::cli::json::enabled() {
+            #[derive(serde::Serialize)]
+            struct CudnnDryRunData {
+                dry_run: bool,
+                cudnn_version: String,
+                variant: String,
+                release_date: String,
+                cuda_version: String,
+                location: String,
+                archive: String,
+                download_bytes: u64,
+                download_human: String,
+                replaces: Option<String>,
+            }
+            crate::cli::json::emit(
+                "cudnn",
+                CudnnDryRunData {
+                    dry_run: true,
+                    cudnn_version: plan.cudnn_version.clone(),
+                    variant: plan.variant.clone(),
+                    release_date: plan.release_date.clone(),
+                    cuda_version: plan.cuda_version.clone(),
+                    location: plan.cuda_dir.display().to_string(),
+                    archive: file_name.clone(),
+                    download_bytes: plan.artifact.size,
+                    download_human: plan.artifact.size_label(),
+                    replaces: previous
+                        .as_ref()
+                        .map(|p| format!("{} ({})", p.cudnn_version, p.variant)),
+                },
+            )?;
+            return Ok(());
+        }
+
         OutputFormatter::section("cuDNN install plan");
         println!("  cuDNN      {} ({})", plan.cudnn_version, plan.variant);
         println!(

@@ -155,6 +155,30 @@ so `current` carries both separately — `on_path` is the PATH answer. Prose out
 marks the selected one `(selected)` and the on-PATH system toolkit
 `(active in PATH)` for the same reason.
 
+### `cudnn install` (dry run only)
+
+Same rule as `install`: the envelope exists only with `--dry-run`. It was prose-only
+until `0.6.3`, so `--json` was accepted and ignored — the second command to make
+that mistake, which is why both now build the document before printing anything.
+
+```
+data:
+  dry_run: true
+  cudnn_version: "9.5.1.17"
+  variant: "cuda11" | "cuda12"        # NVIDIA publishes both; they do not mix
+  release_date: "2024-10-25"          # empty string when the manifest omits it
+  cuda_version: "11.8.0"
+  location: "/home/you/.cudamgr/versions/11.8.0"
+  archive: "cudnn-linux-x86_64-9.5.1.17_cuda11-archive.tar.xz"
+  download_bytes: 736935276
+  download_human: "702.8 MB"
+  replaces: null | "9.4.0.58 (cuda11)"   # what this install would overwrite
+```
+
+`replaces` is the field a CI job should look at before running the real install: a
+second cuDNN install replaces the first inside the same toolkit, so it is worth
+knowing whether you are adding one or swapping one.
+
 ### `install` (dry run only)
 
 `install` emits an envelope only with `--dry-run`; without it the command streams

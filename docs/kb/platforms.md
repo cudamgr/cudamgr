@@ -40,6 +40,11 @@ artifacts for an architecture nobody checked is how you ship a toolkit that cann
   container, printed `Cuda compilation tools, release 12.6, V12.6.85`. It cannot run
   directly on the x86 host — `/lib/ld-linux-aarch64.so.1` does not exist here — which is
   the host's limit, not the toolkit's.
+- `cudnn install 9.5 --cuda 12.6.3 --dry-run` on the ARM binary resolves
+  `cudnn-linux-aarch64-9.5.1.17_cuda12-archive.tar.xz` (744.7 MB), so the cuDNN
+  candidates list reaches ARM too. Only the *plan* is verified for ARM — the 744 MB
+  install itself has not been run, so the x86_64-only caveat on the completed cuDNN
+  path still stands.
 
 The release job builds it in `messense/rust-musl-cross:aarch64-musl` rather than with the
 runner's `gcc-aarch64-linux-gnu`, because the latter links against the builder's glibc

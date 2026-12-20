@@ -6,6 +6,25 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.6.3] - 2026-12-20
+
+### Fixed
+
+- `cudamgr cudnn install --dry-run --json` printed the prose plan and ignored
+  `--json`, the same mistake `install` made until `0.5.11`. It now emits one
+  document with `cudnn_version`, `variant`, `release_date`, `cuda_version`,
+  `location`, `archive`, `download_bytes`, `download_human` and `replaces`.
+  `replaces` is the one to read before a real run: a second cuDNN install
+  overwrites the first inside the same toolkit. Failure keeps one document and
+  exit 1. See [docs/kb/json-schema.md](docs/kb/json-schema.md).
+
+### Changed
+
+- `docs/kb/platforms.md` records that the ARM binary's cuDNN *plan* resolves
+  `cudnn-linux-aarch64-…` under emulation. The install itself has not been run on
+  ARM, so the x86_64-only caveat on the completed path is unchanged rather than
+  quietly dropped.
+
 ## [0.6.2] - 2026-12-20
 
 ### Fixed
