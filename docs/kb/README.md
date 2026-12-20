@@ -16,6 +16,7 @@ environment renderer, because both have already shipped a bug that broke users.
 | [json-schema.md](json-schema.md) | `--json` envelope, per-command payloads, and the one rule that keeps stdout parsable |
 | [invariants.md](invariants.md) | The properties that must hold across every change, and the bugs that taught us |
 | [install-pipeline.md](install-pipeline.md) | Redist manifest → plan → download → verify → extract → merge → registry |
+| [network.md](network.md) | Proxies, certificates and offline behaviour, with the proxy matrix measured against a released binary |
 | [shell-activation.md](shell-activation.md) | `env`, `init`, `use`, `pin`, the hook, and per-shell rendering |
 | [toolchain-compatibility.md](toolchain-compatibility.md) | The three gates between an install and a working `nvcc`: driver, GCC, glibc, with the measurements |
 | [platforms.md](platforms.md) | What differs on Windows, and what is still unverified |
@@ -38,3 +39,8 @@ Not a KB page but the one to read before a launch:
   [invariants.md](invariants.md) rather than deleting the note. The next person
   will otherwise reintroduce it, twice already, the same class of bug arrived
   through a different file.
+- When a fix closes one instance of a class of bug, the same turn names the other
+  instances and either closes them or says why not. The concurrency bugs of
+  21 December arrived that way twice: a lost registry update, then a shared `.part`
+  file, then two more writers on the same tree that only a grep for the primitive
+  would have found.
