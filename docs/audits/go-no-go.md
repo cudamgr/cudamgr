@@ -59,7 +59,9 @@ Run after `0.6.4` shipped, from the published artifacts:
 - Re-running `install` refuses with the path and the way out (`Use --force`).
 
 - **ARM re-checked against the release that ships:** `install.sh` picks the
-  aarch64 asset from `v0.6.4` (`Installed cudamgr v0.6.4`), the file is
+  aarch64 asset from the newest release (`Installed cudamgr v0.6.6` at the 20 Dec
+  run; `v0.6.4` before it — re-run this against whatever is newest on the day), the
+  file is
   `ELF 64-bit LSB … ARM aarch64, statically linked`, `cudamgr 0.6.4` runs under
   `qemu-aarch64`, the installed `nvcc` is an ARM executable, and
   `download_bytes=80784272` is the `linux-aarch64` sum the job asserts
