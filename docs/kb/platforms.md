@@ -169,7 +169,7 @@ isolated `HOME` and ran `doctor`, `install 11.8 --minimal` to 6/6, `use`,
 symbol before a user on 22.04 hits it.
 
 **Backed by a real run on Windows:** `CI` runs `cargo test` on `windows-latest`,
-which executes **222 tests** there (212 lib + 8 + 2 as of `0.5.6`) and passes.
+which executes **224 tests** there (214 lib + 8 + 2 as of `0.5.7`) and passes.
 This section used to say "compiled but not executed", and that was wrong — the
 `cfg(windows)` code paths are executed, on real Windows, on every push. The
 distinction that remains is between *a test process* and *a user's machine*:
