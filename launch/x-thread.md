@@ -1,6 +1,6 @@
 # X / Twitter thread — CudaMgr
 
-Eleven posts. Every claim verified against the repo. Text is plain: X does not
+Twelve posts. Every claim verified against the repo. Text is plain: X does not
 render markdown, so nothing here needs backticks stripped before pasting.
 
 No hashtag is used; if you want one, see the notes. Post 1 stands alone, because
@@ -12,7 +12,7 @@ are under 280.
 
 ---
 
-**1/11 — 246 chars**
+**1/12 — 246 chars**
 
 Your machine has one nvcc. Your repos want different ones.
 
@@ -22,7 +22,7 @@ One binary. Linux and Windows.
 
 ---
 
-**2/11 — 248 chars**
+**2/12 — 248 chars**
 
 The failure mode is quiet.
 
@@ -30,7 +30,7 @@ Two toolkits installed, one nvcc on PATH, and nothing tells you which one won un
 
 ---
 
-**3/11 — 252 chars**
+**3/12 — 252 chars**
 
 nvidia-smi says "CUDA Version: 12.4".
 
@@ -40,7 +40,7 @@ Two different numbers that get confused constantly. cudamgr doctor prints the se
 
 ---
 
-**4/11 — 209 chars**
+**4/12 — 209 chars**
 
 No sudo, nothing system-wide.
 
@@ -48,7 +48,7 @@ Toolkits unpack under ~/.cudamgr/versions. Locked-down work laptop, no Docker, n
 
 ---
 
-**5/11 — 269 chars**
+**5/12 — 269 chars**
 
 A tool that downloads archives and unpacks them into your home directory should show its work.
 
@@ -56,13 +56,13 @@ Every artifact is checked against the SHA256 NVIDIA publishes in its redist mani
 
 ---
 
-**6/11 — 250 chars**
+**6/12 — 250 chars**
 
 It is machine-readable now, which is the part CI needs.
 
 cudamgr doctor --json prints one JSON document and nothing else. Gate on the GPU and driver before spending 700 MB on a toolkit your machine cannot run. Failures keep the same shape and exit 1.
 
-**7/11 — 175 chars**
+**7/12 — 175 chars**
 
 .nvmrc, but for CUDA.
 
@@ -72,7 +72,7 @@ Two repos, two toolkits, one shell, no export, no restart.
 
 ---
 
-**8/11 — 194 chars**
+**8/12 — 194 chars**
 
 Every other CUDA switcher is a bash script.
 
@@ -80,7 +80,7 @@ On Windows you get a 3 GB .exe per version and PATH archaeology in the registry.
 
 ---
 
-**9/11 — 272 chars**
+**9/12 — 272 chars**
 
 Install profiles, because 3.3 GB is a lot to find out you did not want.
 
@@ -90,7 +90,7 @@ install --dry-run prints the plan and downloads nothing. A dropped transfer resu
 
 ---
 
-**10/11 — 216 chars**
+**10/12 — 216 chars**
 
 cuDNN now installs. cudamgr cudnn install 9.5 --cuda 12.6 drops it into the toolkit you already have, so the same eval finds it.
 
@@ -102,7 +102,19 @@ What it still does not do:
 
 ---
 
-**11/11 — 274 chars (X counts each URL as 23, so this posts far shorter)**
+**11/12 — 264 chars**
+
+The wall nobody warns you about:
+
+glibc 2.41+ cannot parse CUDA 12.x headers. Not a GCC problem - GCC 13, 14 and 15 all fail - and no flag fixes it. nvcc -ptx fails too.
+
+Measured: 2.39 compiles. 2.41 fails. 2.42 fails.
+
+cudamgr doctor says so before the download.
+
+---
+
+**12/12 — 274 chars (X counts each URL as 23, so this posts far shorter)**
 
 Install:
 
