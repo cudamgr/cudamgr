@@ -148,3 +148,21 @@ on the previous build while the changelog says otherwise.
 
 **Why:** `v0.1.1` fixed a bug that made `install 11.8` fail, and sat unpublished
 behind that fix because the workflow created a draft.
+
+## A stale pin is loud, and names the file
+
+When a `.cuda-version` names a version this machine does not have, `env`,
+`current` and the shell hook fail rather than silently falling back to another
+toolkit. The error names the file, lists what is installed, and gives both ways
+out (`cudamgr install <v>`, or delete the file to fall back to `cudamgr use`).
+
+**Why:** the pin is committed to repositories, so this is hit by a teammate who
+never installed that version, or by the same developer on a second machine — not
+by someone who typed the version. Falling back silently would compile against a
+toolkit the project did not ask for, which is the failure mode the whole tool
+exists to prevent; but an error that does not name the file is a non-sequitur,
+because nothing they typed mentioned that version.
+
+It is also retriggered by the shell hook on every `cd`, so the message has to be
+worth reading every time. Regression test:
+`pinned_missing_tests` in `src/cli/commands.rs`.

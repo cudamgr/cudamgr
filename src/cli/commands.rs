@@ -1211,7 +1211,21 @@ pub async fn resolve_active_version(
 
     let cwd = std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
     if let Some((version, file)) = crate::config::session::read_pinned_version(&cwd)? {
-        let info = pick_version(&registry, &version)?;
+        // The pin is committed to repositories, so the person at this branch is
+        // routinely someone who never installed that version — a teammate
+        // cloning, or the same developer on a second machine. "CUDA 12.6.3 is
+        // not installed" then reads as a non-sequitur, because nothing they
+        // typed mentioned 12.6.3. Name the file that asked, and the way out.
+        let installed: Vec<&str> = registry
+            .versions
+            .iter()
+            .map(|v| v.version.as_str())
+            .collect();
+        let info = pick_version(&registry, &version).map_err(|_| {
+            CudaMgrError::Version(crate::error::VersionError::NotFound(
+                pinned_missing_message(&file, &version, &installed),
+            ))
+        })?;
         return Ok(Some(ResolvedVersion {
             info,
             source: VersionSource::Pinned(file),
@@ -2128,5 +2142,65 @@ impl CommandHandler for LogsHandler {
         Err(CudaMgrError::Cli(
             "Logs command not yet implemented".to_string(),
         ))
+    }
+}
+
+/// The error shown when a `.cuda-version` file names a version this machine does
+/// not have.
+///
+/// A pin is committed to repositories, so the person who hits this is usually a
+/// teammate who never installed that version, or the same developer on a second
+/// machine — and every `cd` into the directory retriggers it through the shell
+/// hook. It therefore has to name the file that asked, say what *is* available,
+/// and give both ways out.
+pub(crate) fn pinned_missing_message(
+    file: &std::path::Path,
+    version: &str,
+    installed: &[&str],
+) -> String {
+    let installed = if installed.is_empty() {
+        "Nothing is installed.".to_string()
+    } else {
+        format!("Installed: {}.", installed.join(", "))
+    };
+    format!(
+        "{} asks for CUDA {version}, which is not installed. {installed} Run `cudamgr install {version}` to add it, or remove that file to fall back to whatever `cudamgr use` selected.",
+        file.display()
+    )
+}
+
+#[cfg(test)]
+mod pinned_missing_tests {
+    use super::pinned_missing_message;
+    use std::path::Path;
+
+    #[test]
+    fn names_the_file_that_asked() {
+        let msg = pinned_missing_message(Path::new("/repo/.cuda-version"), "12.6", &["11.8.0"]);
+        assert!(
+            msg.starts_with("/repo/.cuda-version asks for CUDA 12.6"),
+            "{msg}"
+        );
+    }
+
+    #[test]
+    fn says_what_is_installed_instead() {
+        let msg =
+            pinned_missing_message(Path::new("/r/.cuda-version"), "12.6", &["11.8.0", "12.6.3"]);
+        assert!(msg.contains("Installed: 11.8.0, 12.6.3."), "{msg}");
+    }
+
+    #[test]
+    fn handles_the_nothing_installed_case_without_dangling_punctuation() {
+        let msg = pinned_missing_message(Path::new("/r/.cuda-version"), "12.6", &[]);
+        assert!(msg.contains("Nothing is installed."), "{msg}");
+        assert!(!msg.contains("Installed: ."), "{msg}");
+    }
+
+    #[test]
+    fn offers_both_ways_out() {
+        let msg = pinned_missing_message(Path::new("/r/.cuda-version"), "12.6", &[]);
+        assert!(msg.contains("cudamgr install 12.6"), "{msg}");
+        assert!(msg.contains("remove that file"), "{msg}");
     }
 }
