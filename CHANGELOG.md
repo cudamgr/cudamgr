@@ -6,6 +6,20 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.6.8] - 2026-12-20
+
+### Fixed
+
+- **`uninstall --json` ignored `--json` entirely.** It prompted even with no TTY,
+  printed prose, and exited **0** when the prompt was declined — so a script saw a
+  successful uninstall while the 550 MB tree was still on disk. It now emits one
+  document on both outcomes, and `--json` requires `--yes`, because a machine mode
+  has nobody to answer a prompt. Third time this class has appeared (`install
+  --dry-run` in 0.5.11, `cudnn install --dry-run` in 0.6.3); the old guard test only
+  held argument-free commands, which is why it missed this one, so it now also
+  covers `uninstall` with a fake install and asserts the refusal exits non-zero and
+  leaves the tree alone.
+
 ### Added
 
 - `tests/shells/run.sh` now also checks that the hook fires: with two versions

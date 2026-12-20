@@ -2240,9 +2240,18 @@ impl CommandHandler for UninstallHandler {
         let version_str = version_info.version.clone();
         let install_path = version_info.install_path.clone();
         let was_active = version_info.is_active;
+        let size_bytes = version_info.size_bytes;
         let bin_path = install_path.join("bin");
 
+        // Machine mode has nobody to answer a prompt. Prompting anyway wrote prose
+        // to stdout and exited 0 after cancelling, so a script saw a success. Both
+        // halves were wrong: no JSON document, and an exit code that lied.
         if !self.args.yes {
+            if crate::cli::json::enabled() {
+                return Err(CudaMgrError::Cli(format!(
+                    "Refusing to uninstall CUDA {version_str} without --yes: --json is non-interactive, so there is nobody to answer the confirmation prompt. Re-run with --yes to confirm."
+                )));
+            }
             let msg = format!(
                 "Uninstall CUDA {} from {}?",
                 version_str,
@@ -2278,6 +2287,28 @@ impl CommandHandler for UninstallHandler {
 
         registry.remove_version(&version_str)?;
         registry.save().await?;
+
+        if crate::cli::json::enabled() {
+            #[derive(serde::Serialize)]
+            struct Uninstalled<'a> {
+                version: &'a str,
+                path: String,
+                removed: bool,
+                was_active: bool,
+                freed_bytes: u64,
+            }
+            crate::cli::json::emit(
+                "uninstall",
+                Uninstalled {
+                    version: &version_str,
+                    path: install_path.display().to_string(),
+                    removed: true,
+                    was_active,
+                    freed_bytes: size_bytes,
+                },
+            )?;
+            return Ok(());
+        }
 
         OutputFormatter::success(&format!("Uninstalled CUDA {}.", version_str));
         if was_active {

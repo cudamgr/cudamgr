@@ -170,6 +170,71 @@ fn test_doctor_command_execution() {
 /// These are the commands that can answer without a network fetch, so they run
 /// inside `cargo test`. The two dry runs are covered by `arm64.yml`, which has
 /// network and asserts the same property on a real plan.
+/// `uninstall` ignored `--json` in both directions until 0.6.8: it prompted, wrote
+/// prose, and exited **0** when the prompt was declined — so a script that ran
+/// `uninstall --json` without a TTY saw success and kept the toolkit. The guard
+/// above could not catch it, because that test only holds argument-free commands;
+/// this one builds a home with a fake install and checks both outcomes.
+#[test]
+fn uninstall_json_is_one_document_and_kind_to_scripts() {
+    let root = std::env::temp_dir().join(format!("cudamgr-uninstall-{}", std::process::id()));
+    let home = root.join("home");
+    let version_dir = home.join(".cudamgr/versions/9.9.9");
+    let xdg = root.join("xdg");
+    std::fs::create_dir_all(version_dir.join("bin")).expect("fake tree");
+    std::fs::create_dir_all(xdg.join("cudamgr")).expect("xdg dir");
+    std::fs::write(version_dir.join("bin/nvcc"), b"").expect("fake nvcc");
+    std::fs::write(
+        xdg.join("cudamgr/registry.json"),
+        format!(
+            r#"{{"versions":[{{"version":"9.9.9","install_path":"{}","is_active":true,"install_date":"2026-01-01T00:00:00Z","size_bytes":1}}],"active_version":"9.9.9"}}"#,
+            version_dir.display()
+        ),
+    )
+    .expect("registry");
+
+    let env = |args: &[&str]| {
+        cudamgr()
+            .args(args)
+            // XDG_DATA_HOME decides where the registry lives; HOME alone is not
+            // enough (docs/kb/testing.md).
+            .env("HOME", &home)
+            .env("XDG_DATA_HOME", &xdg)
+            .output()
+            .unwrap_or_else(|e| panic!("failed to run cudamgr {args:?}: {e}"))
+    };
+
+    // Declined by default: no prompt in machine mode, a document, a failing status.
+    let declined = env(&["uninstall", "9.9.9", "--json"]);
+    assert!(
+        !declined.status.success(),
+        "declining must not look like success\nstdout: {}",
+        stdout_of(&declined)
+    );
+    let doc: serde_json::Value =
+        serde_json::from_str(stdout_of(&declined).trim()).expect("one JSON document");
+    assert_eq!(doc["ok"], serde_json::Value::Bool(false));
+    assert!(
+        version_dir.exists(),
+        "a refused uninstall must leave the tree alone"
+    );
+
+    // Accepted: one success document, and the tree is gone.
+    let accepted = env(&["uninstall", "9.9.9", "--json", "--yes"]);
+    assert!(accepted.status.success());
+    let doc: serde_json::Value =
+        serde_json::from_str(stdout_of(&accepted).trim()).expect("one JSON document");
+    assert_eq!(doc["ok"], serde_json::Value::Bool(true));
+    assert_eq!(
+        doc["command"],
+        serde_json::Value::String("uninstall".into())
+    );
+    assert_eq!(doc["data"]["freed_bytes"], serde_json::Value::from(1));
+    assert!(!version_dir.exists(), "the tree must be removed");
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 #[test]
 fn offline_commands_emit_exactly_one_json_document() {
     for args in [

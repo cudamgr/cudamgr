@@ -162,6 +162,20 @@ so `current` carries both separately — `on_path` is the PATH answer. Prose out
 marks the selected one `(selected)` and the on-PATH system toolkit
 `(active in PATH)` for the same reason.
 
+### `uninstall`
+
+```json
+data: { version, path, removed: true, was_active, freed_bytes }
+```
+
+**`--json` is non-interactive, so it requires `--yes`.** Without it the command does
+not prompt (there is nobody to answer) and emits an `ok: false` document with
+`error.kind = "cli"`, exiting non-zero. That is deliberate: until `0.6.8` this command
+prompted anyway, printed prose, and exited **0** when the prompt was declined — a
+script running `uninstall --json` without a TTY saw a success and kept the toolkit.
+`removed` is always `true` in a success document, because a document is only emitted
+after the tree is gone; `freed_bytes` is the registry's recorded size.
+
 ### `cudnn install` (dry run only)
 
 Same rule as `install`: the envelope exists only with `--dry-run`. It was prose-only
