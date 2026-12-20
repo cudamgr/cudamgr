@@ -6,6 +6,27 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.6.4] - 2026-12-20
+
+### Fixed
+
+- `doctor`'s "Next Steps" listed confirmations instead of steps. On a healthy
+  machine all three visible slots were filled by "GPU … detected", "NVIDIA driver
+  … detected", "Sufficient disk space …", "Compatible compiler … detected" and
+  "1 existing CUDA installation(s) detected" — each repeating a line printed a
+  few lines earlier in the summary — so the genuine advice was what got
+  truncated to "... and N more". A healthy host now ends with no step list at
+  all, because there is nothing to do.
+
+### Added
+
+- `scripts/gpu-smoke.sh` compiles and runs a kernel with an installed toolkit on
+  a real GPU, and fails unless the result matches the CPU-computed answer. This
+  is what closes the "a real GPU compile" gap in `docs/audits/go-no-go.md`;
+  verified with 12.6.3 and 11.8.0 on a GTX 1650. It picks a host compiler the
+  toolkit line accepts (CUDA 11.x stops at gcc 11), which is the failure a naive
+  `apt-get install g++` in `ubuntu:24.04` produces.
+
 ## [0.6.3] - 2026-12-20
 
 ### Fixed

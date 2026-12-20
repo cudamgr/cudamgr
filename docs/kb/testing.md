@@ -99,8 +99,17 @@ directories, so deleting them is a complete cleanup.
 
 1. **A GPU, a driver, or a working `nvcc`.** Hosted CI runners have none, so `doctor` is tested
    for producing a report and an exit code, not for being right about your card
-   (`tests/cli_integration_test.rs:144-161` accepts either outcome). `LAUNCH.md:221-224` prices
-   a GPU runner as the fix.
+   (`tests/cli_integration_test.rs:144-161` accepts either outcome), and `LAUNCH.md` prices a
+   GPU runner as the fix for CI.
+
+   **What changed:** that gap is now closable on any machine with a card in it.
+   `scripts/gpu-smoke.sh [version]` compiles a kernel with an installed toolkit and runs it,
+   failing unless the result matches a CPU-computed sum. Because a CUDA 12.x install cannot
+   compile on a glibc 2.41+ host at all (see `src/system/glibc.rs`), the script borrows a
+   container's libc and GPU while testing the toolkit CudaMgr actually installed. Both 12.6.3
+   and 11.8.0 were verified this way on a GTX 1650; it picks a host compiler the toolkit line
+   accepts, because `apt-get install g++` in `ubuntu:24.04` gives gcc 13 and CUDA 11.8 refuses
+   anything past gcc 11.
 2. **Real Windows and registry semantics.** The in-crate PowerShell tests are Rust models of
    `-like` and of the filter (`session.rs:563-604`); `write_user_path` has no unit test at all —
    `path.rs:227-247` tests only `has_expansion_reference`. CI runs `cargo test` on

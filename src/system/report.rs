@@ -159,19 +159,21 @@ impl SystemReportGenerator {
             }
         }
 
-        // Check GPU compatibility
+        // Check GPU compatibility.
+        //
+        // A supported GPU used to be pushed here as "GPU X detected". That is a
+        // confirmation, not advice: the summary already prints
+        // "GPU: X (Compute 8.9)", so the entry repeated a line from ten lines
+        // earlier and, worse, occupied one of the three slots `doctor` shows
+        // before it truncates to "... and N more". On a healthy machine all
+        // three slots were confirmations, so genuine advice was the text that
+        // got cut. Confirmations now live only in the summary block; this list
+        // is for things the reader can act on.
         match &system_info.gpu {
             Some(gpu) => {
                 if !gpu.supports_cuda() {
                     errors.push("No CUDA-compatible GPU detected".to_string());
                     has_errors = true;
-                } else if let Some((major, minor)) = gpu.compute_capability {
-                    recommendations.push(format!(
-                        "GPU {} detected with compute capability {}.{}",
-                        gpu.name, major, minor
-                    ));
-                } else {
-                    recommendations.push(format!("GPU {} detected", gpu.name));
                 }
             }
             None => {
@@ -186,9 +188,9 @@ impl SystemReportGenerator {
                 if driver.version.is_empty() {
                     warnings.push("NVIDIA driver version could not be determined".to_string());
                     has_warnings = true;
-                } else {
-                    recommendations.push(format!("NVIDIA driver {} detected", driver.version));
                 }
+                // A detected driver is printed as "Driver: NVIDIA <version> — supports
+                // CUDA up to <x>", so it is not repeated here. See the GPU note above.
             }
             None => {
                 errors.push("No NVIDIA driver detected".to_string());
@@ -213,11 +215,11 @@ impl SystemReportGenerator {
         match &system_info.compiler {
             Some(compiler) => {
                 if compiler.is_compatible {
-                    recommendations.push(format!(
-                        "Compatible compiler {} {} detected",
-                        compiler.name, compiler.version
-                    ));
-
+                    // "Compatible compiler GCC 12.3.0 detected" is the same
+                    // confirmation as the "Compiler: ✅ GCC 12.3.0" line above,
+                    // so it is only reported when it is not in PATH - which is
+                    // the part a reader may have to act on.
+                    //
                     // Check if compiler is in PATH
                     if !compiler.is_in_path {
                         if let Some(path) = &compiler.path {
@@ -298,12 +300,9 @@ impl SystemReportGenerator {
                 system_info.storage.available_space_gb
             ));
             has_errors = true;
-        } else {
-            recommendations.push(format!(
-                "Sufficient disk space available: {} GB",
-                system_info.storage.available_space_gb
-            ));
         }
+        // Sufficient space is printed as "Storage: N GB available"; it is not a
+        // step, and repeating it here evicted actionable advice from the list.
 
         // Check security settings
         let security_issues = system_info.security.get_security_issues();
@@ -337,13 +336,12 @@ impl SystemReportGenerator {
             has_warnings = true;
         }
 
-        // Check existing CUDA installations
+        // Check existing CUDA installations. Their count and paths are printed
+        // under "Existing CUDA Installations:", so the count is not repeated as a
+        // next step - "1. 1 existing CUDA installation(s) detected" was both a
+        // non-step and a duplicate. Only a broken installation, which needs
+        // attention, is reported below.
         if !cuda_detection.installations.is_empty() {
-            recommendations.push(format!(
-                "{} existing CUDA installation(s) detected",
-                cuda_detection.installations.len()
-            ));
-
             for installation in &cuda_detection.installations {
                 if !installation.is_valid() {
                     warnings.push(format!(
@@ -693,6 +691,63 @@ mod tests {
             installations: Vec::new(),
             conflicts: Vec::new(),
             system_cuda: None,
+        }
+    }
+
+    /// The list `doctor` renders as "Next Steps" must hold steps. A healthy
+    /// machine used to fill all three visible slots with confirmations ("GPU …
+    /// detected", "NVIDIA driver … detected", "Sufficient disk space …"), each
+    /// repeating a line already in the summary, and the genuine advice was what
+    /// got truncated to "... and N more".
+    #[test]
+    fn a_healthy_system_offers_no_confirmation_as_a_next_step() {
+        let mut recommendations = Vec::new();
+        let (mut warnings, mut errors) = (Vec::new(), Vec::new());
+        let status = SystemReportGenerator::analyze_compatibility(
+            &system_info(StorageInfo::new(54, 100, "~/.cudamgr".to_string(), 15)),
+            &detection(),
+            &mut recommendations,
+            &mut warnings,
+            &mut errors,
+        );
+
+        assert!(
+            errors.is_empty(),
+            "the fixture is meant to be healthy: {errors:?}"
+        );
+        assert!(
+            matches!(status, CompatibilityStatus::Compatible),
+            "the fixture is meant to be healthy, got {status:?}"
+        );
+        // The first run of this test only had the GPU/driver/disk/compiler cases,
+        // because the fixture had no installation; "1 existing CUDA
+        // installation(s) detected" then turned up in a real `doctor` run.
+        let mut with_cuda = detection();
+        with_cuda.installations = vec![CudaInstallation {
+            version: "12.6".to_string(),
+            install_path: std::path::PathBuf::from("/opt/cuda"),
+            toolkit_path: std::path::PathBuf::from("/opt/cuda"),
+            runtime_version: Some("12.6".to_string()),
+            driver_version: Some("576.52".to_string()),
+            install_date: chrono::Utc::now(),
+            size_bytes: 0,
+            is_active: true,
+            components: Vec::new(),
+        }];
+        SystemReportGenerator::analyze_compatibility(
+            &system_info(StorageInfo::new(54, 100, "~/.cudamgr".to_string(), 15)),
+            &with_cuda,
+            &mut recommendations,
+            &mut warnings,
+            &mut errors,
+        );
+
+        for entry in &recommendations {
+            let lower = entry.to_lowercase();
+            assert!(
+                !lower.contains("detected") && !lower.contains("available:"),
+                "a confirmation is not a next step: {entry:?}"
+            );
         }
     }
 

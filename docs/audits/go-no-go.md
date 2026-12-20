@@ -53,9 +53,13 @@ upvotes (`launch/producthunt-playbook.md` has the numbers and sources).
 
 ## What is not verified, stated plainly
 
-- **A real GPU compile.** The host has GCC 16 and glibc 2.44, both of which CUDA
-  12.x refuses; the compile path is proven inside `ubuntu:24.04` and on runners,
-  not on this machine.
+- ~~**A real GPU compile.**~~ **Verified, 20 December.** A GTX 1650 (compute 7.5)
+  compiled and ran a kernel with CudaMgr's own installed 12.6.3 and 11.8.0, and
+  the result was checked against the CPU-computed sum
+  (`1649265868800`, `verdict: CORRECT` for both). Reproduce with
+  `scripts/gpu-smoke.sh [version]`. The toolkit is the one under test; only the
+  container lends its libc and its GPU, because this host's GCC 16 and glibc 2.44
+  are refused by CUDA 12.x — the reason `doctor` names.
 - **ARM on real ARM hardware.** Everything above ran under emulation. A Jetson or
   Grace box would turn that into a real result.
 - **Windows registry round-trip.** `REG_EXPAND_SZ` writes are modelled, not
