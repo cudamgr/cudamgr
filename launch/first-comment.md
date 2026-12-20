@@ -1,13 +1,17 @@
-# Product Hunt — first comment
+# Product Hunt — the long-form maker comment
+
+> **For the paste slot, use [`first-comment-short.md`](first-comment-short.md).**
+> That one is 784 characters, which is what the launch practitioners converge on.
+> This document is 2,904 characters and is the source for the blog announcement
+> and the X thread — the "reuse your first comment as a launch post" advice.
+> Keep it for those; do not paste it into Product Hunt.
 
 Post this **immediately** after the listing goes live, before you reply to
 anything else. Product Hunt's own guidance treats a missing maker comment as a
 gap, and it is the only place on the page where a visitor hears from a person
 instead of a tagline.
 
-Written against **0.5.9** (released 20 Dec), and phrased so the version number is
-the only thing that dates it: re-read it against whatever `releases/latest`
-reports on launch morning and change the number, not the argument. The version in
+Written against **0.6.0**, which is what the listing ships with. The version in
 this comment and the version `install.sh` resolves must be the same number — see
 the gate in the notes. It is also the one place the **setup action** gets
 explained, because the listing description is at its character limit and the
@@ -55,8 +59,9 @@ an unrelated reason until I fixed the reason. And `doctor` used to suggest
 work, it just fails later inside libstdc++. It now names the recipe that does:
 install `g++-13` and pass `-ccbin g++-13`. Both fixes are in today's build.
 
-**Honest about 0.5.** x86_64 only — aarch64 is refused rather than downloading
-binaries that cannot run. No TensorRT yet. cuDNN is verified on Linux x86_64
+**Honest about what is still missing.** aarch64 ships as of 0.6.0 — one static
+binary, resolving `linux-aarch64` (Jetson) or `linux-sbsa` (Grace/Hopper) per
+component — verified end to end under emulation, not on real ARM hardware yet. No TensorRT yet. cuDNN is verified on Linux x86_64
 only, for both the cuda11 and cuda12 builds; the Windows cuDNN path is written
 but unverified. Nothing here has run a kernel on a GPU *in CI* — hosted runners
 have none, so the action's test compiles and links a program and asserts the

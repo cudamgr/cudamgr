@@ -31,7 +31,7 @@
 <meta name="twitter:image:alt" content="A terminal running cudamgr use 11.8, then nvcc reporting CUDA 11.8.">
 
 <script type="application/ld+json">
-{"@context":"https://schema.org","@type":"SoftwareApplication","name":"CudaMgr","applicationCategory":"DeveloperApplication","operatingSystem":"Windows x86_64, Linux x86_64","description":"Install and switch CUDA toolkit versions without root or system-wide changes.","license":"https://www.apache.org/licenses/LICENSE-2.0","codeRepository":"https://github.com/cudamgr/cudamgr"}
+{"@context":"https://schema.org","@type":"SoftwareApplication","name":"CudaMgr","applicationCategory":"DeveloperApplication","operatingSystem":"Windows x86_64, Linux x86_64, Linux aarch64","description":"Install and switch CUDA toolkit versions without root or system-wide changes.","license":"https://www.apache.org/licenses/LICENSE-2.0","codeRepository":"https://github.com/cudamgr/cudamgr"}
 </script>
 
 <style>
@@ -479,7 +479,7 @@
         </a>
         <a class="btn btn--ghost" href="https://github.com/cudamgr/cudamgr">View on GitHub</a>
       </div>
-      <p class="meta"><span>0.4</span><span>Windows + Linux</span><span>No root</span></p>
+      <p class="meta"><span>0.6</span><span>Windows + Linux</span><span>No root</span></p>
 
       <div class="cmdbox" role="group" aria-label="Install CudaMgr">
         <div class="cmdrow">
@@ -513,7 +513,7 @@
         <li>SHA256 verified</li>
         <li>No root</li>
         <li>~4 MB binary</li>
-        <li>Windows + Linux</li>
+        <li>Windows + Linux + ARM</li>
         <li>Driver untouched</li>
         <li>cuDNN 9.5</li>
       </ul>
@@ -766,7 +766,7 @@
 
       <figure class="shot">
         <img src="../assets/gallery/04-install.png" width="1270" height="760" loading="lazy" decoding="async"
-             alt="A terminal running the install.sh one-liner: it downloads cudamgr v0.1.0 for x86_64-unknown-linux-gnu, verifies the checksum and installs to ~/.local/bin, then cudamgr install 12.6 --minimal -y downloads 82.5 MB across 6 components and reports CUDA 12.6.3 installed.">
+             alt="A terminal running the install.sh one-liner: it downloads cudamgr v0.6.0 for x86_64-unknown-linux-musl, verifies the checksum and installs to ~/.local/bin, then cudamgr install 12.6 --minimal -y downloads 82.5 MB across 6 components and reports CUDA 12.6.3 installed.">
         <figcaption>
           <span>install.sh → cudamgr install 12.6 --minimal</span>
           <a href="../assets/gallery/04-install.png" aria-label="Open the install screenshot at full size">Full size</a>
@@ -778,14 +778,14 @@
   <section class="section" id="limits" aria-labelledby="limits-title">
     <div class="wrap">
       <p class="kicker"><span class="dot" aria-hidden="true"></span>Honest limits</p>
-      <h2 id="limits-title"><span class="line">What 0.4</span> <span class="line">does not do yet</span></h2>
+      <h2 id="limits-title"><span class="line">What 0.6</span> <span class="line">does not do yet</span></h2>
       <p class="section-sub">The edges of the current release, stated plainly.</p>
 
       <div class="limits">
         <div class="limit">
           <span class="num">01</span>
-          <h3>x86_64 only</h3>
-          <p>NVIDIA resolves its redistributables for x86_64. Linux aarch64 is refused with a clear message instead of downloading binaries that cannot run.</p>
+          <h3>ARM is verified under emulation</h3>
+          <p>aarch64 ships, and resolves NVIDIA's <code>linux-aarch64</code> (Jetson) or <code>linux-sbsa</code> (Grace/Hopper) builds per component. It was tested end to end under emulation, not on a Jetson or a Grace machine we own — so a real ARM bug would be a first, not a surprise.</p>
         </div>
         <div class="limit">
           <span class="num">02</span>

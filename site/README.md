@@ -125,3 +125,19 @@ python3 -m http.server 8000
 `README.md`, `LAUNCH.md`, `assets/gallery/README.md`, `assets/demo/README.md` and
 `./target/release/cudamgr --help`. No invented benchmarks, logos, testimonials or user
 counts. If a version, size or command changes in the repo, change it here too.
+
+## Building the published page
+
+`index.html` here is the source. The live site is a copy with two path rewrites,
+because it is served from the repository root while these assets sit beside the
+page:
+
+```sh
+./site/build.sh /path/to/cudamgr.github.io          # write it
+./site/build.sh /path/to/cudamgr.github.io --check  # is it stale?
+```
+
+That rewrite used to be manual, and it drifted: the deployed page carried an
+alt-text fix the source never received, so rebuilding from source would have
+silently reverted it. Change the page here, run the build, then deploy — do not
+edit the deployed copy.
