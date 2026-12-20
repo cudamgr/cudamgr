@@ -1,4 +1,4 @@
-# Show HN — CudaMgr
+# Show HN. CudaMgr
 
 Post on **24 December 2026**, the day after the Product Hunt listing. Never the
 same day. HN punishes anything that reads like a launch announcement.
@@ -56,7 +56,7 @@ not stack.
 use.** `--minimal` is the compiler, runtime and headers (~85 MB). The default
 toolkit profile adds cuBLAS, cuFFT, cuSOLVER, cuSPARSE and friends (~1.1 GB).
 `--full` is everything except the driver libraries, Nsight, docs and demos. GPU
-driver libraries are never installed into a user prefix — shadowing the system
+driver libraries are never installed into a user prefix, shadowing the system
 driver with a second copy on `LD_LIBRARY_PATH` is a good way to break a working
 desktop.
 
@@ -77,7 +77,7 @@ extracted bytes. Downloads are HTTPS-only with a bounded redirect policy that
 will not downgrade to plain HTTP, and they stream into a `.part` file that is
 renamed into place only once the digest matches.
 
-What it does **not** do: no TensorRT yet — its SDK downloads are login-gated.
+What it does **not** do: no TensorRT yet, its SDK downloads are login-gated.
 Linux aarch64 works as of 0.6, resolving NVIDIA's `linux-aarch64` (Jetson) or
 `linux-sbsa` (Grace/Hopper) build per component, but it has only been tested under
 emulation, not on a Jetson or a Grace box. cuDNN installs on Windows but has only
@@ -117,20 +117,20 @@ Happy to answer anything about the extraction path or the manifest handling.
 - **Flair/format:** plain text, no headings, no bold. The code blocks are fine;
   triple-backtick fences render on HN.
 - **Do not put a link in the title.** It gets the post flagged as promotional.
-  The link is already in the body and in the `url` field — leave the `url` field
+  The link is already in the body and in the `url` field, leave the `url` field
   **empty** and put the link in the body, which is the convention for `Show HN`
   text posts and keeps the discussion on-site.
 - **First 30 minutes decide it.** Have the `doctor` gallery image
   (`assets/gallery/01-doctor.png`) ready, and be at the keyboard.
 - **The three comments to expect, and the honest answers:**
-  1. *"Why not just use conda / apt / Docker?"* — For Linux + Python + Docker,
+  1. *"Why not just use conda / apt / Docker?"*. For Linux + Python + Docker,
      those are fine and the body says so. The people with nothing are Windows
      devs and anyone without root. Do not overclaim.
   2. *"Why not just extract the redist tarballs yourself? It is four lines of
-     curl."* — True, and it is about four lines until you want SHA256
+     curl."*. True, and it is about four lines until you want SHA256
      verification, safe extraction, per-project resolution, and Windows. Agree
      with the premise.
-  3. *"Stale compatibility data."* — Already disclosed in the body. Say yes,
+  3. *"Stale compatibility data."*. Already disclosed in the body. Say yes,
      give the date, and say when it will be fixed.
 - **Never** argue about downvotes or ask for upvotes. Both are instant
   thread-killers.

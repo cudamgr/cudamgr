@@ -2,7 +2,7 @@
 
 The one-page site for CudaMgr: light paper page, black sticky header, condensed display
 type, one blueprint-grid section and an install ledger. Still a static build with no
-dependencies — one HTML file, inline CSS, and a little vanilla JS for the copy buttons,
+dependencies, one HTML file, inline CSS, and a little vanilla JS for the copy buttons,
 the mobile menu and pausing the demo.
 
 | File | What it is |
@@ -15,8 +15,8 @@ the mobile menu and pausing the demo.
 
 The screenshots and the demo are **not copied here**. The page references:
 
-- `../assets/demo/switch.gif` (1280×720, 20.6 s loop) — the hero product shot, not lazy-loaded
-- `../assets/gallery/01-doctor.png` … `04-install.png` (1270×760) — the four gallery frames
+- `../assets/demo/switch.gif` (1280×720, 20.6 s loop), the hero product shot, not lazy-loaded
+- `../assets/gallery/01-doctor.png` … `04-install.png` (1270×760), the four gallery frames
 
 so the page must be served from a directory whose sibling is `assets/`.
 
@@ -35,7 +35,7 @@ screenshot 404, because `../assets/` points outside the server root.
 
 ## Deploy
 
-### Option 1 — GitHub Pages, branch deploy
+### Option 1. GitHub Pages, branch deploy
 
 1. Push the repository with `site/` and `assets/` in the same tree.
 2. Repository **Settings → Pages → Build and deployment**:
@@ -52,7 +52,7 @@ this does publish the whole repository.
 exist. To put the page at the Pages root, stage `assets/demo` and `assets/gallery` under
 `/assets/` as in Option 2.
 
-### Option 2 — Cloudflare Pages (site at the domain root)
+### Option 2. Cloudflare Pages (site at the domain root)
 
 Cloudflare serves the build output directory at `/`. Stage the page at the root and the
 media under `/assets/` so the relative paths still resolve:
@@ -86,7 +86,7 @@ The font is embedded, so `site/fonts/` does not need to be copied to `dist/`.
   `<link rel="canonical" href="https://…/">`. A 1200×630 crop works better than the
   1270×760 frames, which most cards crop.
 - **Check the install commands** still match `install.sh` / `install.ps1` in the repo root.
-- **Weight.** `wc -c site/index.html` — about 68 KB including the embedded font. The
+- **Weight.** `wc -c site/index.html`, about 68 KB including the embedded font. The
   referenced media adds ~104 KB for the GIF and ~318 KB for the four PNGs; those are
   lazy-loaded except the hero GIF.
 
@@ -139,5 +139,5 @@ page:
 
 That rewrite used to be manual, and it drifted: the deployed page carried an
 alt-text fix the source never received, so rebuilding from source would have
-silently reverted it. Change the page here, run the build, then deploy — do not
+silently reverted it. Change the page here, run the build, then deploy, do not
 edit the deployed copy.

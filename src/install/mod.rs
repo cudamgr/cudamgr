@@ -97,7 +97,7 @@ impl Installer for DefaultInstaller {
         // install, and an unregistered leftover directory from an interrupted
         // run. Extraction only overwrites the files an archive contains, so
         // without this a `--full` tree followed by `--minimal --force` keeps the
-        // full components on disk while claiming to be minimal — `list` would
+        // full components on disk while claiming to be minimal. `list` would
         // report a toolkit that does not match what was asked for. Removing it
         // first is the same promise InstallGuard makes for failures: a prefix
         // that exists is a prefix this run produced.
@@ -363,8 +363,8 @@ fn extract_and_merge(archive_path: &Path, target: &Path) -> CudaMgrResult<()> {
 /// Unpack `archive_path` into `dest`, choosing the decoder by extension.
 ///
 /// Both the CUDA and the cuDNN install paths go through here so they share one
-/// set of guards — [`safe_relative_path`], symlink skipping and
-/// [`MAX_EXTRACTED_BYTES`] — instead of each reimplementing them.
+/// set of guards. [`safe_relative_path`], symlink skipping and
+/// [`MAX_EXTRACTED_BYTES`], instead of each reimplementing them.
 pub(crate) fn extract_archive(archive_path: &Path, dest: &Path) -> CudaMgrResult<()> {
     let ext = archive_path
         .extension()
@@ -593,8 +593,8 @@ fn merge_dir_into(src: &Path, target: &Path) -> CudaMgrResult<()> {
 /// Removes a partially installed toolkit unless the install completed.
 ///
 /// Dropping an armed guard deletes the install directory, which turns every
-/// early return — a checksum mismatch, a dropped connection, a failed
-/// extraction — into a clean slate for the next attempt.
+/// early return, a checksum mismatch, a dropped connection, a failed
+/// extraction, into a clean slate for the next attempt.
 struct InstallGuard {
     path: PathBuf,
     armed: bool,
@@ -607,7 +607,7 @@ impl Drop for InstallGuard {
             // still-open file, so the cleanup this guard promises can fail while
             // the install error is already on its way out; discarding the error
             // leaves the user with a prefix that `list` does not mention and the
-            // next attempt silently merges into — exactly the state the guard
+            // next attempt silently merges into, exactly the state the guard
             // exists to prevent.
             if let Err(error) = std::fs::remove_dir_all(&self.path) {
                 if self.path.exists() {
@@ -642,7 +642,7 @@ const REMOVE_DELAY: std::time::Duration = std::time::Duration::from_millis(20);
 ///
 /// Windows needs two further steps, because unlinking there is not the POSIX
 /// operation the paragraph above describes: `DeleteFileW` refuses a file with
-/// `FILE_ATTRIBUTE_READONLY` set (`ERROR_ACCESS_DENIED` — why `del` needs `/f`),
+/// `FILE_ATTRIBUTE_READONLY` set (`ERROR_ACCESS_DENIED`, why `del` needs `/f`),
 /// and fails with `ERROR_SHARING_VIOLATION` while Defender, an indexer or a
 /// build still holds the previous install's DLL open.
 fn clear_existing(path: &Path) -> CudaMgrResult<()> {
@@ -701,7 +701,7 @@ where
 /// file unlinks as long as the directory is writable.
 #[cfg(windows)]
 // `clippy::permissions_set_readonly_false` exists because on Unix
-// `set_readonly(false)` does not restore the old mode — it grants write to
+// `set_readonly(false)` does not restore the old mode, it grants write to
 // everyone, which is a privilege bug. This function is `#[cfg(windows)]`, where
 // the bit means exactly one thing: `FILE_ATTRIBUTE_READONLY`. Clearing it is the
 // whole point, and there is no `std` alternative short of `SetFileAttributesW`.
@@ -865,8 +865,8 @@ mod extraction_tests {
         let previous = dest.join("LICENSE");
         std::fs::write(&previous, b"old licence").unwrap();
         // `set_readonly(true)` is `FILE_ATTRIBUTE_READONLY` on Windows and the
-        // absence of every write bit on Unix, so this runs — and means something
-        // — on both CI hosts. Gating it to Unix is how the Windows failure
+        // absence of every write bit on Unix, so this runs, and means something
+        //, on both CI hosts. Gating it to Unix is how the Windows failure
         // (`ERROR_ACCESS_DENIED`, because `DeleteFileW` refuses a read-only file)
         // went unnoticed.
         let mut permissions = std::fs::metadata(&previous).unwrap().permissions();

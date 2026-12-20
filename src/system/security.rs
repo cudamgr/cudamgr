@@ -161,7 +161,7 @@ impl SecurityInfo {
     /// A one-line answer to the question people actually ask when they read
     /// `Admin` in `doctor`: "does this machine stop me from doing the install?"
     ///
-    /// It does not — a CudaMgr install is user-scoped by design — so the three
+    /// It does not, a CudaMgr install is user-scoped by design, so the three
     /// states are reported separately instead of collapsing to a single ❌.
     pub fn privilege_summary(&self) -> &'static str {
         if self.has_admin_privileges {
@@ -463,13 +463,13 @@ mod tests {
     /// described PATH from `detect_path_configuration`, which split
     /// `std::env::var("PATH")` by hand. On Windows the user PATH lives in
     /// `HKCU\Environment`, so the registry write `use` had just made was
-    /// invisible to that reader — the two commands contradicted each other in
+    /// invisible to that reader, the two commands contradicted each other in
     /// the same second, from the same shell. Asserting the lists are equal is
     /// what keeps them welded together.
     ///
     /// Windows-only on purpose. Off Windows, `get_current_path` *is* the process
     /// environment, so both readers produce the same list and this assertion
-    /// cannot fail — a green tick here would be a lie about what was tested. On
+    /// cannot fail, a green tick here would be a lie about what was tested. On
     /// `windows-latest` the registry union is what makes the lists differ, so
     /// that is the only place the test has teeth.
     #[cfg(windows)]
@@ -587,7 +587,7 @@ fn current_username() -> String {
 ///
 /// Unix-only: it exists to feed the `/etc/group` lookup, and Windows has no such
 /// file. Leaving it compiled on Windows made it dead code there, which `-D
-/// warnings` turns into a CI failure — the windows-latest job found that, not a
+/// warnings` turns into a CI failure, the windows-latest job found that, not a
 /// local run, because the local target is the one that uses it.
 #[cfg(unix)]
 pub(crate) fn pick_username(from_env: Option<String>, from_passwd: Option<String>) -> String {

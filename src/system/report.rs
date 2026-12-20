@@ -189,7 +189,7 @@ impl SystemReportGenerator {
                     warnings.push("NVIDIA driver version could not be determined".to_string());
                     has_warnings = true;
                 }
-                // A detected driver is printed as "Driver: NVIDIA <version> — supports
+                // A detected driver is printed as "Driver: NVIDIA <version>, supports
                 // CUDA up to <x>", so it is not repeated here. See the GPU note above.
             }
             None => {
@@ -752,7 +752,7 @@ mod tests {
     }
 
     /// A probe that could not read the volume is a warning that names the reason,
-    /// never "0 GB free" and never an error — `doctor` has to keep going.
+    /// never "0 GB free" and never an error. `doctor` has to keep going.
     #[test]
     fn unknown_storage_is_a_warning_not_an_error() {
         let reason = "Get-Volume -DriveLetter C returned nothing usable";

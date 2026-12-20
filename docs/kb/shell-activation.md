@@ -32,7 +32,7 @@ root, and `read_pinned_version` (`:109-129`) takes the first line that is neithe
 default (`:123-127`, `empty_version_file_is_an_error_not_a_silent_default` at `:413`). `pin`
 resolves through `pick_version` first (`commands.rs:1064-1066`): a pin naming an uninstalled
 version would break every `cd` into that tree. When resolution fails, `env` prints nothing and
-exits 1 (`commands.rs:967-972`) — the hook's `eval` of an empty string leaves the previous
+exits 1 (`commands.rs:967-972`), the hook's `eval` of an empty string leaves the previous
 environment intact instead of half-destroying it.
 
 ## `render_env(cuda_home, versions_root, shell)`
@@ -56,7 +56,7 @@ _cudamgr_rest="$( { _cudamgr_path "${PATH-}" '<versions_root>'; } )"
 if [ -n "$_cudamgr_rest" ]; then export PATH='<home>/bin':$_cudamgr_rest; else export PATH='<home>/bin'; fi
 ```
 
-The filter drops any entry containing `versions_root` as a substring (`grep -vF`, `:247`) — and
+The filter drops any entry containing `versions_root` as a substring (`grep -vF`, `:247`), and
 that is the sharp edge: an unrelated entry containing the string `~/.cudamgr/versions` would go
 too. The helper is unset before the snippet ends (`:252-253`).
 
@@ -65,7 +65,7 @@ too. The helper is unset before the snippet ends (`:252-253`).
 `LD_LIBRARY_PATH`, with the root glob-escaped and wrapped in wildcards.
 
 **The wildcards are load-bearing.** `string match` takes a *glob*, and a glob with no
-wildcards matches only the whole string — so the pattern `<root>/` removed nothing and
+wildcards matches only the whole string, so the pattern `<root>/` removed nothing and
 the filter silently did nothing. bash used `grep -vF` (a substring match) and stayed
 idempotent, which hid the bug: in fish, every `cd` ran the hook and appended another
 `PATH` and `LD_LIBRARY_PATH` entry. Sourcing the rendered `env` twice in real fish
@@ -73,8 +73,8 @@ idempotent, which hid the bug: in fish, every `cd` ran the hook and appended ano
 0.6.7; the unit test now asserts the literal `'*<root>/*'` rather than the mere
 presence of `string match -v`, which is how it passed while broken.
 
-**PowerShell** (`:277-306`) keeps native separators — it builds `cuda_home.join("bin")`
-directly (`:281`) — and emits three complete statements:
+**PowerShell** (`:277-306`) keeps native separators, it builds `cuda_home.join("bin")`
+directly (`:281`), and emits three complete statements:
 
 ```powershell
 $env:CUDA_HOME = '<home>'
@@ -111,22 +111,22 @@ and prepends itself to `PROMPT_COMMAND` (`:324`); **zsh** installs the same func
 
 `2>/dev/null` is load-bearing in every POSIX hook: diagnostics go to stderr, the hook evaluates
 stdout, so a failure must not become shell code. On PowerShell the spelling is `2>$null`
-(`:350`) — `2>/dev/null` is a *file path* there and the hook errors on every `cd` (audit W-07,
+(`:350`). `2>/dev/null` is a *file path* there and the hook errors on every `cd` (audit W-07,
 `powershell_hook_has_no_posix_redirection` at `:722`).
 
 ## Why it must be safe to evaluate twice
 
 `PROMPT_COMMAND` runs before every prompt, `chpwd` on every change, and users paste
-`eval "$(cudamgr env)"` by hand — the same output is applied repeatedly, sometimes for a
+`eval "$(cudamgr env)"` by hand, the same output is applied repeatedly, sometimes for a
 different version. Every arm therefore strips before prepending: `grep -vF` (`:247-251`),
 `string match -v` (`:267-268`), two `-notlike` patterns (`:298`).
-`powershell_double_activation_keeps_one_entry` (`:690-718`) models the PowerShell expression —
-a `-like` matcher at `:563-585`, the filter at `:590-604` — and asserts twice equals once, one
+`powershell_double_activation_keeps_one_entry` (`:690-718`) models the PowerShell expression,
+a `-like` matcher at `:563-585`, the filter at `:590-604`, and asserts twice equals once, one
 entry, or just the one entry from an empty PATH, and that switching replaces rather than
 stacks. The release audit measured the same on Linux for bash: two `eval`s left one entry in
 `PATH` and one in `LD_LIBRARY_PATH` (`docs/audits/release-v0.1.1.md` §3c-3g, Arch x86_64,
 2026-12-19). Without it, one entry is added per `cd` and `PATH` eventually exceeds the Windows
-limit — the user-visible form of audit W-03.
+limit, the user-visible form of audit W-03.
 
 ## Tests that pin each behaviour
 
@@ -155,7 +155,7 @@ each path instead of guessing.
 Two implementation notes that are easy to get wrong:
 
 - **`clap_complete::generate` cannot fail.** It writes through a closure that
-  discards the `io::Result`, so handing it a real pipe turns EPIPE into a panic —
+  discards the `io::Result`, so handing it a real pipe turns EPIPE into a panic,
   and the shell panics it produced (`cudamgr completions bash | head`) looked like
   a crash in our code. `CompletionsHandler::execute` renders into a `Vec<u8>` first
   and treats `BrokenPipe` from the real write as success.
@@ -166,7 +166,7 @@ Two implementation notes that are easy to get wrong:
 
 Version arguments (`install 12.6`, `use 11.8`) are intentionally *not* completed.
 The candidate list would either be hardcoded and stale, or require a network call
-from inside Tab completion — which blocks the user's shell.
+from inside Tab completion, which blocks the user's shell.
 
 Adding a subcommand means `Command::name()` and the `ARGV` table in
 `src/cli/tests.rs` both need a line. The second one fails the build if you forget,
@@ -181,7 +181,7 @@ values:
 | | shell dialect | `$GITHUB_ENV` |
 |---|---|---|
 | syntax | `export CUDA_HOME='/opt/cuda'` | `CUDA_HOME=/opt/cuda` |
-| quoting | required, single quotes | **fatal** — the runner takes the quotes literally |
+| quoting | required, single quotes | **fatal**, the runner takes the quotes literally |
 | expansion | `"$CUDA_HOME"` expands | nothing expands; `$` stays a `$` |
 | `PATH` | exported | **ignored**; use `$GITHUB_PATH` |
 
@@ -215,8 +215,8 @@ quoter from a lucky one.
 ## The rendered script must survive the caller's `set -e`
 
 `eval "$(cudamgr env)"` is the documented way to activate, and it is evaluated
-*inside* the caller's shell. If that shell has `set -e` and `pipefail` — every CI
-job, and most scripts written by careful people — then any command in the emitted
+*inside* the caller's shell. If that shell has `set -e` and `pipefail`, every CI
+job, and most scripts written by careful people, then any command in the emitted
 script that returns non-zero kills the caller.
 
 The emitted script had two such commands:
@@ -227,7 +227,7 @@ _cudamgr_libs="$({ _cudamgr_path "${LD_LIBRARY_PATH-}" "$root"; })"
 ```
 
 `grep -vF` exits **1** when it filters every line out. That happens whenever
-`LD_LIBRARY_PATH` consists entirely of cudamgr's own entries — which is exactly the
+`LD_LIBRARY_PATH` consists entirely of cudamgr's own entries, which is exactly the
 state the *previous* activation leaves behind. So the first `eval` worked and the
 second one aborted the caller's script, with no message, right after
 `✅ Active CUDA version is now …`. It looked like a crash in the switching code and

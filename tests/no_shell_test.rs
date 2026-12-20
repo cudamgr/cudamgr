@@ -3,15 +3,15 @@
 //! This exists because a security-review email pointed at
 //! `std::process::Command::new("bash").arg("-c").arg(format!(…))` in
 //! `src/config/session.rs` and called it an injection risk. The finding was a
-//! false positive — that line lives inside `mod tests` and is not compiled into
-//! the shipped binary — but "we looked and it is fine" ages badly. A test that
+//! false positive, that line lives inside `mod tests` and is not compiled into
+//! the shipped binary, but "we looked and it is fine" ages badly. A test that
 //! scans the production half of every source file keeps the answer current, and
 //! gives the next reviewer something to run instead of something to trust.
 //!
 //! What it checks: in code *before* the first `#[cfg(test)]` in each file, no
 //! `Command::new` names a shell, and no `.arg("-c")` appears. Scanning the prefix
-//! is a heuristic — it assumes test modules live at the end of a file, which is
-//! true for every file here today — and it deliberately errs toward flagging.
+//! is a heuristic, it assumes test modules live at the end of a file, which is
+//! true for every file here today, and it deliberately errs toward flagging.
 
 use std::path::{Path, PathBuf};
 
@@ -81,7 +81,7 @@ fn no_production_code_runs_a_command_through_a_shell() {
         // Walk the file tracking whether the current line is inside a
         // `#[cfg(test)]` item, rather than assuming test code is a trailing block.
         // The first version cut everything after the first `#[cfg(test)]`, which
-        // meant a shell spawn appended *below* a test module passed the guard —
+        // meant a shell spawn appended *below* a test module passed the guard,
         // the mutation check that injected exactly that proved it.
         let mut in_test = false;
         let mut pending_test = false;
@@ -135,7 +135,7 @@ fn no_production_code_runs_a_command_through_a_shell() {
 
     assert!(
         offenders.is_empty(),
-        "production code must not run a command through a shell — pass arguments to \
+        "production code must not run a command through a shell: pass arguments to \
          Command::new instead, so no shell parses them:\n{}",
         offenders.join("\n")
     );

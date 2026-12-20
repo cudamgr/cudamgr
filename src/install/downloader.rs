@@ -2,7 +2,7 @@
 //!
 //! Every transfer writes to `<destination>.part` and renames it over
 //! `destination` only after the published SHA256 matches, so a file at the final
-//! path is always complete — a half-written archive can never be mistaken for an
+//! path is always complete, a half-written archive can never be mistaken for an
 //! artifact.
 //!
 //! A non-empty `.part` is resumed with `Range: bytes=<len>-`. The prefix already
@@ -128,8 +128,8 @@ impl PackageDownloader {
     /// transfer fails rather than silently truncating.
     ///
     /// On a transient failure the `.part` is kept and the request is retried,
-    /// resuming from the bytes already on disk. A permanent failure — 404,
-    /// checksum mismatch, size violation — returns immediately, and bytes that
+    /// resuming from the bytes already on disk. A permanent failure, 404,
+    /// checksum mismatch, size violation, returns immediately, and bytes that
     /// failed verification are removed rather than left for a later run to
     /// resume from.
     pub async fn download_with_progress<F>(
@@ -719,7 +719,7 @@ impl<'a> Transfer<'a> {
 
         let mut part = PartFile::open_for(&self.part, offset).map_err(Failure::transient)?;
         if part.offset() != offset {
-            // Something grew the `.part` between measuring it and opening it —
+            // Something grew the `.part` between measuring it and opening it,
             // another cudamgr on the same cache, say. The body was ranged from
             // `offset`, so appending it to a longer file would place every byte
             // at the wrong offset. Discard, then start over.
@@ -760,7 +760,7 @@ impl<'a> Transfer<'a> {
         let (length, digest) = part.seal().map_err(Failure::transient)?;
 
         // A body shorter than the length these headers promised is a truncation,
-        // and a truncation is exactly what a resume fixes — so this is transient,
+        // and a truncation is exactly what a resume fixes, so this is transient,
         // and the error only surfaces once the attempts run out.
         match (self.expected_size, self.expected_size.or(total)) {
             (Some(expected), _) if length != expected => {

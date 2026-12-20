@@ -6,7 +6,7 @@ statement goes stale, the file:line reference is what tells you to re-check it.
 
 Start with [architecture.md](architecture.md) for the shape of the program, then
 the subsystem you are touching. [invariants.md](invariants.md) is the short list
-of things that must stay true — read it before changing the installer or the
+of things that must stay true, read it before changing the installer or the
 environment renderer, because both have already shipped a bug that broke users.
 
 | File | Covers |
@@ -17,14 +17,14 @@ environment renderer, because both have already shipped a bug that broke users.
 | [invariants.md](invariants.md) | The properties that must hold across every change, and the bugs that taught us |
 | [install-pipeline.md](install-pipeline.md) | Redist manifest → plan → download → verify → extract → merge → registry |
 | [shell-activation.md](shell-activation.md) | `env`, `init`, `use`, `pin`, the hook, and per-shell rendering |
-| [toolchain-compatibility.md](toolchain-compatibility.md) | The three gates between an install and a working `nvcc`: driver, GCC, glibc — with the measurements |
+| [toolchain-compatibility.md](toolchain-compatibility.md) | The three gates between an install and a working `nvcc`: driver, GCC, glibc, with the measurements |
 | [platforms.md](platforms.md) | What differs on Windows, and what is still unverified |
 | [releasing.md](releasing.md) | Tag → CI → release → installer resolution, and the two rules that bit us |
 | [testing.md](testing.md) | What the suite covers, what it deliberately does not, how to reproduce a real install |
 | [triage.md](triage.md) | How to read a bug report, what to ask for, which logs answer which question |
 
 Not a KB page but the one to read before a launch:
-[`docs/audits/first-run.md`](../audits/first-run.md) — the install → `doctor` →
+[`docs/audits/first-run.md`](../audits/first-run.md), the install → `doctor` →
 `install` → `use` → `env` path run against the *published* release with an empty
 `HOME`, which is the only test that sees what a stranger sees.
 
@@ -36,5 +36,5 @@ Not a KB page but the one to read before a launch:
   **unverified** and points at `docs/audits/windows.md`.
 - When you fix something, add the reason it broke to
   [invariants.md](invariants.md) rather than deleting the note. The next person
-  will otherwise reintroduce it — twice already, the same class of bug arrived
+  will otherwise reintroduce it, twice already, the same class of bug arrived
   through a different file.

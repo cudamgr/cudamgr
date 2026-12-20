@@ -108,7 +108,7 @@ pub struct CudnnManifest {
     pub cuda_variant: Vec<String>,
     /// platform key -> variant key (`cuda12`) -> artifact.
     ///
-    /// A `BTreeMap` so iteration — and therefore every error message — is in a
+    /// A `BTreeMap` so iteration, and therefore every error message, is in a
     /// stable, sorted order.
     pub platforms: BTreeMap<String, BTreeMap<String, CudnnArtifact>>,
 }
@@ -251,7 +251,7 @@ pub struct CudnnMetadata {
 ///
 /// `linux-sbsa` is NVIDIA's server-ARM platform. A build cannot tell an SBSA
 /// machine from a generic aarch64 one, so `linux-aarch64` wins and `linux-sbsa`
-/// is the fallback — otherwise an aarch64 server whose manifest only ships
+/// is the fallback, otherwise an aarch64 server whose manifest only ships
 /// `linux-sbsa` would fail for no reason.
 pub fn platform_candidates() -> Vec<&'static str> {
     match (std::env::consts::OS, std::env::consts::ARCH) {
@@ -463,7 +463,7 @@ fn parse_artifact(
 
 /// Parse the published size.
 ///
-/// cuDNN publishes `"size": "733945140"` — a string — so `as_u64()` alone yields
+/// cuDNN publishes `"size": "733945140"`, a string, so `as_u64()` alone yields
 /// `None`. A number is accepted too because it is still the same JSON field, but
 /// anything unparsable fails here: reporting `0` would print a nonsense download
 /// size and size the free-space check from it.
@@ -590,7 +590,7 @@ pub async fn create_plan(
 /// Order matters, and it is the whole failure contract:
 ///
 /// 1. the archive is downloaded into the cache and checked against the
-///    published SHA256 — a mismatch or a dropped connection leaves the CUDA tree
+///    published SHA256, a mismatch or a dropped connection leaves the CUDA tree
 ///    untouched, because nothing inside it has been opened;
 /// 2. it is extracted into a staging directory in the cache, still outside the
 ///    CUDA tree, so a broken archive cannot half-fill a toolkit;
@@ -731,7 +731,7 @@ pub fn read_metadata(cuda_dir: &Path) -> CudaMgrResult<Option<CudnnMetadata>> {
 /// Pick the CUDA installation to merge cuDNN into.
 ///
 /// Precedence: an explicit `--cuda`, then the active version, then the single
-/// installed version. Anything else is an error that names the candidates — a
+/// installed version. Anything else is an error that names the candidates, a
 /// cuDNN merge into the wrong toolkit is silent and expensive to diagnose.
 pub fn select_cuda_target<'a>(
     versions: &'a [VersionInfo],
@@ -859,8 +859,8 @@ impl Drop for StagingDir {
 /// Merge `source_root` into `cuda_dir`, record the metadata, and prove the
 /// result looks like a cuDNN install.
 ///
-/// Everything is journaled: if any step fails — a copy error, a full disk, or the
-/// sanity check at the end — the files this call created are removed and the
+/// Everything is journaled: if any step fails, a copy error, a full disk, or the
+/// sanity check at the end, the files this call created are removed and the
 /// files it replaced are put back, so the toolkit is exactly as it was.
 pub(crate) fn merge_into_cuda_dir(
     source_root: &Path,
@@ -887,8 +887,8 @@ pub(crate) fn merge_into_cuda_dir(
 /// [`super::merge_dir_into`] cannot be reused here: it resolves symlinks through
 /// `std::fs::copy` and `Path::is_dir`, so cuDNN's versioned aliases
 /// (`libcudnn.so -> libcudnn.so.9`) would each become a full second copy of a
-/// several-hundred-megabyte library. The guards that matter — archive entries
-/// never choose where they land — already ran during extraction, and every
+/// several-hundred-megabyte library. The guards that matter, archive entries
+/// never choose where they land, already ran during extraction, and every
 /// destination here is a parent directory plus a single file name from that
 /// verified tree.
 fn merge_tree(src: &Path, dest: &Path, journal: &mut MergeJournal) -> CudaMgrResult<()> {
@@ -1157,7 +1157,7 @@ impl MergeJournal {
 
     /// Move an existing non-directory aside. Returns whether anything moved.
     ///
-    /// A directory is never replaced — it is merged into, exactly like
+    /// A directory is never replaced, it is merged into, exactly like
     /// [`super::clear_existing`] treats one.
     fn stash(&mut self, dest: &Path) -> CudaMgrResult<bool> {
         let exists = match std::fs::symlink_metadata(dest) {

@@ -751,7 +751,7 @@ impl CommandHandler for InstallHandler {
                 // installed" in any sense the caller cares about: an interrupted
                 // install, a deleted file or a half-extracted tree leaves exactly
                 // this state, and `list` already flags it. Refusing here sent
-                // people to `--force` — or worse, made them believe they were
+                // people to `--force`, or worse, made them believe they were
                 // fine. Repair it instead, and say so.
                 if has_nvcc(&existing.install_path) {
                     return Err(CudaMgrError::Cli(format!(
@@ -1293,7 +1293,7 @@ pub async fn resolve_active_version(
     let cwd = std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
     if let Some((version, file)) = crate::config::session::read_pinned_version(&cwd)? {
         // The pin is committed to repositories, so the person at this branch is
-        // routinely someone who never installed that version — a teammate
+        // routinely someone who never installed that version, a teammate
         // cloning, or the same developer on a second machine. "CUDA 12.6.3 is
         // not installed" then reads as a non-sequitur, because nothing they
         // typed mentioned 12.6.3. Name the file that asked, and the way out.
@@ -1589,12 +1589,12 @@ impl CommandHandler for CompletionsHandler {
     /// Note this one deliberately ignores `--json`.
     ///
     /// Every other command has a structured form worth serialising; a completion
-    /// script *is* the output, and wrapping it in a JSON string would help nobody —
+    /// script *is* the output, and wrapping it in a JSON string would help nobody,
     /// `cudamgr completions bash > f` is the only way anyone uses it.
     async fn execute(&self) -> CudaMgrResult<()> {
         // Render into memory first. `clap_complete::generate` writes through a
         // closure it cannot fail, so handing it a real pipe turns EPIPE into a
-        // panic — `cudamgr completions bash | head` crashed with a broken-pipe
+        // panic. `cudamgr completions bash | head` crashed with a broken-pipe
         // backtrace before this buffer existed.
         let mut script = Vec::new();
         Self::render(self.args.shell, &mut script);
@@ -1678,7 +1678,7 @@ impl CommandHandler for ListHandler {
 /// The machine-readable view of `list`.
 ///
 /// It follows the same sources as the text view rather than re-deriving them, and
-/// it always carries every key the schema documents — an editor plugin should not
+/// it always carries every key the schema documents, an editor plugin should not
 /// have to guess whether a field is missing because it is empty or because the
 /// flag was not passed. `available` is the one exception: it is omitted unless
 /// asked for, because producing it can hit the network.
@@ -2347,7 +2347,7 @@ impl CommandHandler for LogsHandler {
 ///
 /// A pin is committed to repositories, so the person who hits this is usually a
 /// teammate who never installed that version, or the same developer on a second
-/// machine — and every `cd` into the directory retriggers it through the shell
+/// machine, and every `cd` into the directory retriggers it through the shell
 /// hook. It therefore has to name the file that asked, say what *is* available,
 /// and give both ways out.
 pub(crate) fn pinned_missing_message(

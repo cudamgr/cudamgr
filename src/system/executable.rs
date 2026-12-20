@@ -4,7 +4,7 @@
 //! `CreateProcessW` performs its own search: the directory of the running image,
 //! then **the current working directory**, then `System32`, then `PATH`. For a
 //! CLI that people run inside freshly cloned repositories that is an untrusted
-//! search path — a file called `nvidia-smi.exe` sitting next to the project would
+//! search path, a file called `nvidia-smi.exe` sitting next to the project would
 //! be executed with the user's privileges and its output parsed as GPU data.
 //!
 //! Everything here therefore resolves to an absolute path first, searching fixed
@@ -105,7 +105,7 @@ pub fn resolve(name: &str) -> Option<PathBuf> {
 ///
 /// Returns the reason instead of falling back to the bare name: a fallback would
 /// hand the decision back to `CreateProcessW`, which searches the working
-/// directory first — the one thing this module exists to prevent.
+/// directory first, the one thing this module exists to prevent.
 pub fn require(name: &str) -> Result<Command, String> {
     match resolve(name) {
         Some(path) => Ok(Command::new(path)),

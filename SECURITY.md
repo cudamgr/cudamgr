@@ -39,7 +39,7 @@ Out of scope:
 
 - Anything requiring an attacker to already control the user's account or their
   `~/.cudamgr` directory.
-- Vulnerabilities in the CUDA toolkit or GPU driver themselves — report those to
+- Vulnerabilities in the CUDA toolkit or GPU driver themselves, report those to
   NVIDIA.
 - The fact that installing a toolkit downloads code from NVIDIA; that is the
   product, and every download is checksum-verified against NVIDIA's published

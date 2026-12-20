@@ -1,6 +1,6 @@
 # Platforms
 
-What differs between the platforms CudaMgr builds for, and — more importantly — which
+What differs between the platforms CudaMgr builds for, and, more importantly, which
 claims are actually backed by a run. The short version: **Linux x86_64 has been run;
 Windows has not.** Everything about Windows here comes from reading the code and from
 `docs/audits/windows.md`, which was itself written on a Linux host
@@ -38,17 +38,17 @@ artifacts for an architecture nobody checked is how you ship a toolkit that cann
   each checksum, and left `bin/nvcc` as `ELF 64-bit LSB executable, ARM aarch64`.
 - That installed `nvcc`, bind-mounted into an `ubuntu:24.04` `--platform linux/arm64`
   container, printed `Cuda compilation tools, release 12.6, V12.6.85`. It cannot run
-  directly on the x86 host — `/lib/ld-linux-aarch64.so.1` does not exist here — which is
+  directly on the x86 host. `/lib/ld-linux-aarch64.so.1` does not exist here, which is
   the host's limit, not the toolkit's.
 - `cudnn install 9.5 --cuda 12.6.3 --dry-run` on the ARM binary resolves
   `cudnn-linux-aarch64-9.5.1.17_cuda12-archive.tar.xz` (744.7 MB), so the cuDNN
-  candidates list reaches ARM too. Only the *plan* is verified for ARM — the 744 MB
+  candidates list reaches ARM too. Only the *plan* is verified for ARM, the 744 MB
   install itself has not been run, so the x86_64-only caveat on the completed cuDNN
   path still stands.
 
 The release job builds it in `messense/rust-musl-cross:aarch64-musl` rather than with the
 runner's `gcc-aarch64-linux-gnu`, because the latter links against the builder's glibc
-(2.39 on `ubuntu-latest`) and would not start on an older ARM distro — the same reason the
+(2.39 on `ubuntu-latest`) and would not start on an older ARM distro, the same reason the
 x86_64 build is musl.
 
 Before `0.5.12`, `install.sh` refused aarch64 and said NVIDIA ships x86_64 only. That was
@@ -80,7 +80,7 @@ artifacts (`.github/workflows/release.yml:60-68`).
 for it", there is no macOS target in the release matrix
 (`.github/workflows/release.yml:59-71`), and the README platform table says ❌
 (`README.md:143`). Nothing in `src/` special-cases macOS. Do not describe it as
-"unsupported for now" — there is no path to support it.
+"unsupported for now", there is no path to support it.
 
 ## What Windows does differently
 
@@ -98,7 +98,7 @@ for it", there is no macOS target in the release matrix
 The `PATH` write is the delicate one: `write_user_path` (`path.rs:42-64`) rebuilds the
 value as `REG_EXPAND_SZ` by hand when the original was expandable or carries a `%VAR%`
 reference, because `winreg`'s `set_value` always stamps `REG_SZ` (see "PATH is rewritten
-without changing its registry type" in [invariants.md](invariants.md) — the old
+without changing its registry type" in [invariants.md](invariants.md), the old
 line-number citation here pointed at the driver rule). `is_cuda_in_path` and `doctor`'s security probe both go
 through `PathManager::get_current_path`, which on Windows returns the **union** of
 `HKCU\Environment` and the running process's copy (`path.rs`, `path_configuration_from` in
@@ -112,7 +112,7 @@ is the only answer that is true for both questions.
 
 Rust's `x86_64-pc-windows-msvc` target links the C runtime **dynamically** by
 default, so a plain `cargo build --release` produces an exe whose import table
-names `VCRUNTIME140.dll`. That file is not part of a fresh Windows install — it
+names `VCRUNTIME140.dll`. That file is not part of a fresh Windows install, it
 arrives with the Visual C++ Redistributable, which is common but not guaranteed.
 On a machine without it the process dies before `main` with
 
@@ -134,10 +134,10 @@ $ objdump -p cudamgr-x86_64-pc-windows-msvc.exe | grep 'DLL Name'
 The fix is one flag, `-C target-feature=+crt-static`, which links the runtime in
 and drops the whole `api-ms-win-crt-*` set with it. `release.yml` sets it in the
 matrix entry for the Windows target only, and the packaging step asserts the name
-is gone before the asset is uploaded — a byte-level `grep -a`, because the import
+is gone before the asset is uploaded, a byte-level `grep -a`, because the import
 table is plain strings and the runners do not all put `dumpbin` on `PATH`.
 
-Confirmed on the `0.5.7` artifact — the import table is now Windows system DLLs
+Confirmed on the `0.5.7` artifact, the import table is now Windows system DLLs
 only:
 
 ```
@@ -146,7 +146,7 @@ crypt32, kernel32, ntdll, ole32, shell32, ws2_32
 ```
 
 `VCRUNTIME140` and the `api-ms-win-crt-*` set are both gone. The exe still has
-not been *executed* under Windows, so this is not proof that it works — it is
+not been *executed* under Windows, so this is not proof that it works, it is
 proof that it can no longer fail for the most likely reason on a clean machine,
 which is the difference between a bug report on launch day and none.
 
@@ -176,10 +176,10 @@ cargo check  --target x86_64-pc-windows-gnu
 cargo clippy --target x86_64-pc-windows-gnu --all-targets -- -D warnings
 ```
 
-This compiles every `#[cfg(windows)]` path — the registry reads, the
+This compiles every `#[cfg(windows)]` path, the registry reads, the
 `FILE_ATTRIBUTE_READONLY` handling, the `winreg` calls, the `wmic`/CIM parsers. It
 does **not** run them: a passing cross-check means the code built, never that it
-behaved. Proved useful immediately — it reproduces the exact
+behaved. Proved useful immediately, it reproduces the exact
 `permissions_set_readonly_false` error that failed CI, in about 30 seconds.
 
 Two limits worth knowing:
@@ -202,7 +202,7 @@ symbol before a user on 22.04 hits it.
 
 **Backed by a real run on Windows:** `CI` runs `cargo test` on `windows-latest`,
 which executes **224 tests** there (214 lib + 8 + 2 as of `0.5.7`) and passes.
-This section used to say "compiled but not executed", and that was wrong — the
+This section used to say "compiled but not executed", and that was wrong, the
 `cfg(windows)` code paths are executed, on real Windows, on every push. The
 distinction that remains is between *a test process* and *a user's machine*:
 nothing in CI has a GPU, a CUDA toolkit, or an interactive PowerShell profile, so
@@ -213,12 +213,12 @@ tests rather than by a person installing the product.
 on an Ubuntu runner by `tests/install-ps1/run.sh` against the current release's
 asset and `SHA256SUMS`. It installs, it verifies the hash, it reaches the
 `ExpandString` branch, and it refuses a corrupt asset, a missing `SHA256SUMS` and
-a sums file with no entry for the asset — leaving no binary behind in each case.
+a sums file with no entry for the asset, leaving no binary behind in each case.
 
 **Executed, but under Wine:** the published `.exe`, by
 `tests/windows-wine/run.sh` (`windows-binary`, weekly and on demand). It starts,
 prints its version, emits one valid `--json` envelope, recognises a Windows host,
-and — the assertion that matters — `init` renders a **PowerShell** hook, so the
+and, the assertion that matters. `init` renders a **PowerShell** hook, so the
 `cfg(windows)` branch in `src/config/session.rs` is the one that runs. Before
 `0.5.7` this binary would not have started at all on a machine without the VC++
 redistributable.
@@ -238,7 +238,7 @@ models: a small `-like` matcher (`:563-585`) and a reimplementation of the filte
 (`:590-604`) applied to the string the emitter produced. They prove the *text* is
 right-shaped and idempotent; they do not prove PowerShell accepts it.
 `write_user_path` and `user_path_is_expandable` (`path.rs:29-64`) have **no test at all**
-— the module's only test covers `has_expansion_reference` (`path.rs:227-247`). Windows CI
+, the module's only test covers `has_expansion_reference` (`path.rs:227-247`). Windows CI
 runs `cargo test` on `windows-latest` (`.github/workflows/ci.yml:29`, `:59-60`), so those
 `cfg(windows)` branches compile and any test that reaches them runs; nothing calls them
 from a test.
@@ -246,7 +246,7 @@ from a test.
 ## The Windows audit, by ID
 
 `docs/audits/windows.md` rates 25 findings, W-01…W-25, against v0.1.1. Its line numbers
-describe that revision, not this tree — re-anchor by ID. Status as read here:
+describe that revision, not this tree, re-anchor by ID. Status as read here:
 
 - **Fix visible in the tree, with a test:** W-01 (single-statement PowerShell payload,
   `session.rs:290-306`, test `:614`), W-03 (`powershell_wildcard_escape`,

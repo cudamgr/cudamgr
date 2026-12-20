@@ -498,7 +498,7 @@ impl std::fmt::Display for CudaVersion {
 ///
 /// Windows spells these `ProgramFiles` and `CUDA_PATH_V12_6`, but the process
 /// block may hold any casing, and an uninstalled toolkit leaves its variable
-/// present with an empty value — which is not a candidate directory.
+/// present with an empty value, which is not a candidate directory.
 fn env_value(environment: &[(String, String)], name: &str) -> Option<String> {
     environment
         .iter()

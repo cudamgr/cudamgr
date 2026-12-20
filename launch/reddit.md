@@ -1,4 +1,4 @@
-# Reddit — four posts, four different arguments
+# Reddit, four posts, four different arguments
 
 Four subreddits, and none of them is the same post with the name changed. Each
 one leads with the thing that subreddit actually cares about and treats the tool
@@ -22,7 +22,7 @@ permanent ban.
 
 ## 1. r/LocalLLaMA
 
-**Title:** `Most of you don't need the CUDA toolkit at all — here's how to tell if you do`
+**Title:** `Most of you don't need the CUDA toolkit at all, here's how to tell if you do`
 
 **Flair:** `Tutorial | Guide` (fall back to `Discussion`)
 
@@ -58,13 +58,13 @@ https://developer.download.nvidia.com/compute/cuda/redist/redistrib_12.6.3.json
 ```
 
 Each entry has a `relative_path` and a `sha256`. You can pull down just
-`cuda_nvcc`, `cuda_cudart` and `cuda_cccl` — about 85 MB — instead of the full
+`cuda_nvcc`, `cuda_cudart` and `cuda_cccl`, about 85 MB, instead of the full
 3.3 GB installer, unpack them into a directory you own, and `export CUDA_HOME` at
 it. No root, no system state, and no reinstall of the driver.
 
 I wrote a small Rust binary that automates exactly that (`cudamgr`, Apache-2.0),
 mostly because I was tired of doing it by hand on three machines. I'm not going
-to drop the link in the post body given the sub's rules — say the word in the
+to drop the link in the post body given the sub's rules, say the word in the
 comments and I'll put it there. But the tarball approach above works with `curl`
 and `tar` and no tool at all, which is the point I actually want to make in this
 post.
@@ -76,7 +76,7 @@ toolkit versions.
 
 ## 2. r/MachineLearning
 
-**Title:** `[P] "We used CUDA 12.1" is not a reproducible statement — a .cuda-version file next to requirements.txt`
+**Title:** `[P] "We used CUDA 12.1" is not a reproducible statement, a .cuda-version file next to requirements.txt`
 
 **Flair:** `[P]` (required)
 
@@ -129,7 +129,7 @@ not a rhetorical one.
 
 ## 3. r/cuda
 
-**Title:** `The 4 GB CUDA installer is mostly things you never link against — a tour of the redist manifest`
+**Title:** `The 4 GB CUDA installer is mostly things you never link against, a tour of the redist manifest`
 
 **Flair:** `Discussion` (or `Tool` where available)
 
@@ -161,15 +161,15 @@ per-platform object with `relative_path` and a `sha256`:
 ```
 
 (Shape shown; exact filenames vary per release. The `sha256` is the one to trust
-— it is what any installer should be checking.)
+, it is what any installer should be checking.)
 
 Which means the `.run` installer's 4 GB is not one monolith. On 12.6.3 it breaks
 down roughly as:
 
 | Group | Why it's there | Needed to compile? |
 |---|---|---|
-| `cuda_nvcc`, `cuda_cudart`, `cuda_cccl`, `cuda_nvrtc`, `cuda_nvtx`, `cuda_profiler_api` | compiler, runtime, headers | yes — ~85 MB |
-| `libcublas`, `libcufft`, `libcusolver`, `libcusparse`, `libcurand`, `libnvjitlink`, `libnpp`, `libnvjpeg`, `libnvfatbin`, `cuda_cupti`, `cuda_sanitizer_api` | maths and codegen | usually — ~1.1 GB total |
+| `cuda_nvcc`, `cuda_cudart`, `cuda_cccl`, `cuda_nvrtc`, `cuda_nvtx`, `cuda_profiler_api` | compiler, runtime, headers | yes, ~85 MB |
+| `libcublas`, `libcufft`, `libcusolver`, `libcusparse`, `libcurand`, `libnvjitlink`, `libnpp`, `libnvjpeg`, `libnvfatbin`, `cuda_cupti`, `cuda_sanitizer_api` | maths and codegen | usually, ~1.1 GB total |
 | `nsight_compute`, `nsight_systems`, `cuda_gdb`, `cuda_nvprof`, `cuda_nvvp` | profilers, debuggers | no |
 | `cuda_documentation`, `cuda_demo_suite` | docs, sample binaries | no |
 | `nvidia_driver`, `nvidia_fs`, `fabricmanager`, `imex` | the driver itself | **never** |
@@ -177,28 +177,28 @@ down roughly as:
 That last row is the interesting one. `nvidia_driver` ships GL/EGL driver
 libraries. Installing it into a user prefix and putting that prefix on
 `LD_LIBRARY_PATH` shadows the system driver, which is how you get a black
-desktop and a confused `nvidia-smi`. If you extract a redist by hand, skip it —
+desktop and a confused `nvidia-smi`. If you extract a redist by hand, skip it,
 the driver belongs to your kernel module, not your toolkit.
 
 Two other things I hit building this:
 
 **The `0444` collision.** NVIDIA ships `LICENSE` at mode `0444` in more than one
 component. Two archives containing the same read-only path means the second
-extraction fails with `Permission denied` — an owner cannot reopen a read-only
+extraction fails with `Permission denied`, an owner cannot reopen a read-only
 file for writing. The fix is to replace the file rather than overwrite in place,
 and it is easy to miss because it only reproduces on versions whose components
 share a path (`11.8` does; several others don't).
 
 **Driver forward compatibility.** A newer driver runs older toolkits, never the
 reverse. The mapping people want before a download is "newest toolkit this
-driver supports", and it is not in `nvidia-smi` output — you have to derive it
+driver supports", and it is not in `nvidia-smi` output, you have to derive it
 from the release notes.
 
 I packaged all of the above into `cudamgr`, a Rust binary that does the minimal
 profile in ~85 MB and never touches the driver libraries. Apache-2.0, source
 here: https://github.com/cudamgr/cudamgr
 
-Corrections on the component grouping especially welcome — that table is my
+Corrections on the component grouping especially welcome, that table is my
 judgement, not NVIDIA's.
 
 ---
@@ -250,8 +250,8 @@ that ships, and it is now a regression test.
 **Finding two: `Drop` is the cleanest way to make "failed install leaves nothing
 behind" true.**
 
-Every early return in the install path — checksum mismatch, dropped connection,
-failed extraction — should delete the partial tree. Rather than remembering to
+Every early return in the install path, checksum mismatch, dropped connection,
+failed extraction, should delete the partial tree. Rather than remembering to
 call a cleanup function at eleven return sites, an armed guard does it:
 
 ```rust
@@ -270,7 +270,7 @@ Disarm it on success. Every other path unwinds and cleans up for free.
 
 The build broke on a machine with OpenSSL 4.1, because `reqwest`'s default
 `native-tls` path pulls `openssl-sys`, which rejects versions it does not know.
-Switching to `rustls` removed the system dependency entirely — which also means a
+Switching to `rustls` removed the system dependency entirely, which also means a
 `curl | sh` binary does not need matching system TLS libraries on the target.
 
 ```toml
@@ -280,14 +280,14 @@ reqwest = { version = "0.12", default-features = false,
 
 **The part I'd actually like review on: extraction.** Archives from a CDN are
 still untrusted input. `safe_relative_path` rewrites `\` to `/` before splitting
-into `Component`s — so a Windows-authored archive cannot smuggle `..\..\x` past a
-`/`-only check — then rejects `ParentDir`, `RootDir` and `Prefix(_)` before
+into `Component`s, so a Windows-authored archive cannot smuggle `..\..\x` past a
+`/`-only check, then rejects `ParentDir`, `RootDir` and `Prefix(_)` before
 joining, and re-checks `joined.starts_with(dest)` afterwards as belt and braces.
 Symlink entries are skipped with a warning rather than resolved. There are
 ceilings: 16 GiB per downloaded artifact, 32 GiB extracted per archive.
 
 Skipping symlinks outright is the conservative call and I am genuinely unsure it
-is right — legitimate toolchains do use them, and this one recreates `lib64 ->
+is right, legitimate toolchains do use them, and this one recreates `lib64 ->
 lib` itself because `.run` installers do.
 
 Smaller choices: SHA256 is hashed incrementally as chunks arrive rather than in a

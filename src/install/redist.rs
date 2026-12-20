@@ -18,8 +18,8 @@ pub const REDIST_INDEX_URL: &str = "https://developer.download.nvidia.com/comput
 /// `linux-sbsa` since cuDNN support landed: NVIDIA publishes two different ARM
 /// builds and neither name covers both. `linux-aarch64` is the Tegra/Jetson
 /// line; `linux-sbsa` is server-class ARM (Grace, GH200). They are not
-/// interchangeable — for 12.6.3 the nvcc archive is 45.54 MB in one and 43.94 MB
-/// in the other — so the order matters and is the same one cuDNN already uses.
+/// interchangeable, for 12.6.3 the nvcc archive is 45.54 MB in one and 43.94 MB
+/// in the other, so the order matters and is the same one cuDNN already uses.
 ///
 /// An unknown host gets an empty list rather than a guess: fetching x86_64
 /// binaries for an architecture nobody checked would produce a toolkit that
@@ -195,7 +195,7 @@ pub enum InstallProfile {
 
 /// Components that are never installed into a user prefix, in any profile.
 ///
-/// `nvidia_driver` ships the GL/EGL driver libraries themselves — writing those
+/// `nvidia_driver` ships the GL/EGL driver libraries themselves, writing those
 /// under `~/.cudamgr` and putting them on `LD_LIBRARY_PATH` would shadow the
 /// system driver and can break the desktop. The rest are GUIs, debuggers, docs
 /// and demo binaries that only cost gigabytes.
@@ -271,7 +271,7 @@ impl InstallProfile {
 /// Match a manifest key against a component list.
 ///
 /// Manifest keys are exact component names, optionally followed by a variant
-/// suffix (`_12_6`), so match on the name or a `_`/`-` continuation — never a
+/// suffix (`_12_6`), so match on the name or a `_`/`-` continuation, never a
 /// substring, which would make `cuda_cudart` match an unrelated longer key.
 fn component_in(component: &str, allowed: &[&str]) -> bool {
     allowed.iter().any(|candidate| {

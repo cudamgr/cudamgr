@@ -12,7 +12,7 @@ comparison passes. If `SHA256SUMS` cannot be fetched, `install.sh` refuses to
 install rather than falling back to an unverified binary.
 
 Verification used to re-open the finished archive and hash it a second time, which
-read up to 3.3 GB twice for no benefit — the streamed digest was computed and then
+read up to 3.3 GB twice for no benefit, the streamed digest was computed and then
 thrown away. The digest is now returned from the streaming function and compared
 directly. A resumed transfer hashes the prefix already on disk into that same
 hasher first, so the digest still covers the whole file exactly once.
@@ -37,7 +37,7 @@ The finding was wrong; "we checked once" is what ages badly.
 
 **How it is checked:** `tests/no_shell_test.rs` scans the production half of every
 source file for `Command::new("<shell>")` and `.arg("-c")`, tracking `#[cfg(test)]`
-blocks by brace depth. One line is exempt with its reason — `cmd /C ver` in
+blocks by brace depth. One line is exempt with its reason. `cmd /C ver` in
 `distro.rs`, where `ver` is a shell built-in and the argument is a literal. Both
 placements were mutation-tested: a spawn appended *below* a test module was caught
 after the first version of the guard missed it, which is why the scan tracks blocks
@@ -52,13 +52,13 @@ always a whole artifact, and a reader never has to ask whether one is finished.
 A non-empty `.part` is resumed with `Range: bytes=<len>-`, and the response must
 name exactly that offset: a 200, or a `Content-Range` starting anywhere we did
 not ask for, means the bytes on disk are discarded rather than appended to. A
-digest mismatch deletes the `.part` **and** the destination — bytes that failed
+digest mismatch deletes the `.part` **and** the destination, bytes that failed
 verification must never be left for a later run to resume from. Transient
 failures keep the `.part` and retry; a 404, a checksum mismatch or a size
 violation does not retry at all.
 
 **Why it is written down:** appending a body whose origin is unproven is silent
-corruption — the file extracts, the digest is never re-checked, and the toolkit
+corruption, the file extracts, the digest is never re-checked, and the toolkit
 in the user's path is not the one NVIDIA built. And a partial file at the final
 path is worse than no file: the next attempt resumes into it.
 
@@ -85,7 +85,7 @@ would silently merge into.
 
 `clear_existing` removes an existing non-directory before writing. NVIDIA ships
 `LICENSE` as mode `0444`, and an owner cannot reopen a read-only file for
-writing — not even themselves. `std::fs::copy` and `File::create` both fail with
+writing, not even themselves. `std::fs::copy` and `File::create` both fail with
 `EACCES`, which aborted `install 11.8` at component 2 of 6.
 
 **Why:** this is not a permissions bug in the user's home, it is a property of
@@ -113,7 +113,7 @@ the one mistake a version manager cannot recover from cleanly.
 PowerShell arm builds `bin` with `join` rather than through `posix()`.
 
 **Why:** a Windows user running Git Bash received `C:\...` inside a bash
-function, where backslash is an escape — so the PATH entry was mangled and the
+function, where backslash is an escape, so the PATH entry was mangled and the
 toolkit never activated. The host was right and the shell was wrong.
 
 ## A PowerShell payload is one complete statement per line
@@ -137,7 +137,7 @@ outside this tool's own state.
 **How it is checked:** `tests/windows-wine/run.sh` seeds `HKCU\Environment\Path` as
 `REG_EXPAND_SZ`, runs `use` with the published `.exe`, and requires the type and its
 `%VAR%` entries to survive; then repeats with a plain `REG_SZ` PATH carrying a literal
-`100%done`, which must stay unexpanded. Both directions matter — promoting a plain
+`100%done`, which must stay unexpanded. Both directions matter, promoting a plain
 value is the same class of unowned change. Wine implements the registry API, so these
 are the real calls; a live Windows hive would be stronger still.
 
@@ -165,7 +165,7 @@ and it is a single small JSON file that is cheap to replace safely.
 
 `install.sh` serves the static musl build on Linux, not the gnu one. The gnu build
 needs glibc 2.39 and `liblzma`, so it cannot start on Ubuntu 22.04, Debian 12 or
-RHEL 9 — most of the machines people actually run. `CUDAMGR_LIBC=gnu` opts in.
+RHEL 9, most of the machines people actually run. `CUDAMGR_LIBC=gnu` opts in.
 
 **Why:** the binary that builds is not the binary that runs. Checking
 `readelf -d` on the artifact, not on the build machine, is what catches it.
@@ -186,7 +186,7 @@ toolkit. The error names the file, lists what is installed, and gives both ways
 out (`cudamgr install <v>`, or delete the file to fall back to `cudamgr use`).
 
 **Why:** the pin is committed to repositories, so this is hit by a teammate who
-never installed that version, or by the same developer on a second machine — not
+never installed that version, or by the same developer on a second machine, not
 by someone who typed the version. Falling back silently would compile against a
 toolkit the project did not ask for, which is the failure mode the whole tool
 exists to prevent; but an error that does not name the file is a non-sequitur,
@@ -205,7 +205,7 @@ not exist.
 
 **Why:** extraction only overwrites the files an archive contains. Without the
 clear, `install 12.6 --full` followed by `install 12.6 --minimal --force` leaves
-the full components on disk while the profile says `minimal` — a toolkit that does
+the full components on disk while the profile says `minimal`, a toolkit that does
 not match what was asked for, which is the one thing a version manager must never
 produce. Verified by planting a file in `versions/12.6.3/bin/` and installing over
 it: the file is gone afterwards.
@@ -222,7 +222,7 @@ process that was still running.)
 **What that means in practice:** an interrupted install leaves an unregistered
 tree, and the next `install` of that version clears and rebuilds it, because of the
 invariant above. A *registered* tree that loses `bin/nvcc` is repaired rather than
-skipped — `install` prints a warning and proceeds instead of answering "already
+skipped. `install` prints a warning and proceeds instead of answering "already
 installed" about something that cannot compile (`has_nvcc` in
 `cli/commands.rs`, shared with the `[no nvcc]` marker in `list` so the two cannot
 disagree).

@@ -243,7 +243,7 @@ impl DriverInfo {
 ///
 /// The registry reports `31.0.15.3623` (and `NVTweak` reports the same shape);
 /// the CUDA compatibility table is keyed on `536.23`. The marketing version is
-/// the last five digits, so the conversion has to happen before any lookup — the
+/// the last five digits, so the conversion has to happen before any lookup, the
 /// `NVTweak` fallback skipped it, `compare_versions` then compared `31` against
 /// `12.6`, and every toolkit on that machine was declared unsupported.
 ///

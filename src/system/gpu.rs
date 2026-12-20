@@ -165,7 +165,7 @@ impl DefaultGpuDetector {
     }
 
     /// Detect NVIDIA GPUs using nvidia-smi (synchronous version)
-    /// Queries compute_cap directly from the hardware — no hardcoded mapping needed
+    /// Queries compute_cap directly from the hardware, no hardcoded mapping needed
     pub fn detect_nvidia_smi_sync(&self) -> CudaMgrResult<Vec<GpuInfo>> {
         // Resolved to an absolute path first: on Windows a bare name lets
         // CreateProcessW search the working directory for `nvidia-smi.exe`
@@ -672,8 +672,8 @@ impl GpuDetector for DefaultGpuDetector {
 ///
 /// `Win32_VideoController.AdapterRAM` is declared `uint32` in the WMI schema, so
 /// a 24 GiB card arrives as `0` (the size wraps to a multiple of 2³²) and most
-/// larger cards as `4294967295`. `doctor` printed both verbatim — `(4095 MB)`
-/// for an RTX 4090 — which is worse than saying nothing: the number is wrong and
+/// larger cards as `4294967295`. `doctor` printed both verbatim. `(4095 MB)`
+/// for an RTX 4090, which is worse than saying nothing: the number is wrong and
 /// it is the one a user checks. A value that neither wrapped exactly nor
 /// saturated is still suspect when it wrapped into a plausible range (a 6 GiB
 /// card arrives as 2 GiB), and no comparison of the value can see that; the
@@ -800,8 +800,8 @@ mod tests {
     }
 
     /// W-22: `AdapterRAM` is a `uint32`, so a large card arrives as `0` or as
-    /// `4294967295`. `doctor` printed those verbatim — `(4095 MB)` for a 24 GB
-    /// card — which is exactly the kind of number that makes a user distrust the
+    /// `4294967295`. `doctor` printed those verbatim. `(4095 MB)` for a 24 GB
+    /// card, which is exactly the kind of number that makes a user distrust the
     /// rest of the report.
     #[test]
     fn adapter_ram_that_cannot_fit_a_uint32_is_reported_as_unknown() {

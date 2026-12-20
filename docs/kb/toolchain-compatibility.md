@@ -13,8 +13,8 @@ compiling and linking the same program on the image named in the row.
 | Gate | What decides it | Can you fix it? |
 |---|---|---|
 | 1. Driver | `nvidia-smi`'s "CUDA Version" is the newest toolkit your **driver** can run. Installing a newer toolkit succeeds and fails at run time. | Update the driver, or install an older toolkit |
-| 2. Compiler | CUDA 12.x refuses a host GCC newer than 13 (`crt/host_config.h`) | Yes — install a GCC it accepts, pass `-ccbin` |
-| 3. libc headers | At glibc **2.41+**, CUDA 12.x cannot parse the system's math headers | No — not on that machine. Work around it with a container |
+| 2. Compiler | CUDA 12.x refuses a host GCC newer than 13 (`crt/host_config.h`) | Yes, install a GCC it accepts, pass `-ccbin` |
+| 3. libc headers | At glibc **2.41+**, CUDA 12.x cannot parse the system's math headers | No, not on that machine. Work around it with a container |
 
 Gate 1 is the one people know about, and the only one `cudamgr` can fix for you
 by choosing a different toolkit. Gates 2 and 3 are why a `cudamgr install` can
@@ -37,7 +37,7 @@ sudo apt-get install -y g++-13
 nvcc -ccbin g++-13 hello.cu -o hello
 ```
 
-`-ccbin` is an `nvcc` flag, not a `cudamgr` one — this is the same command you
+`-ccbin` is an `nvcc` flag, not a `cudamgr` one, this is the same command you
 would run at a terminal.
 
 ### `-allow-unsupported-compiler` does not work
@@ -96,7 +96,7 @@ int main() {
 Each of these was tried and none of them helped:
 `-std=c++17`, `--expt-relaxed-constexpr`, `-D__CUDA_NO_MATH_FUNCTIONS__`,
 `-Xcompiler -fno-exceptions`. `nvcc -ptx` fails too, because the host
-preprocessor runs even for device-only output — so a "we only need PTX" build is
+preprocessor runs even for device-only output, so a "we only need PTX" build is
 not an escape hatch.
 
 CUDA 12.6 is what was measured. Whether a later toolkit fixed this was not

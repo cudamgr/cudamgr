@@ -92,7 +92,7 @@ impl CompatibilityRegistry {
             return Err(RegistryError::UnsupportedSchema(registry.schema_version));
         }
 
-        // Basic sanity check — must have at least some data
+        // Basic sanity check, must have at least some data
         if registry.gpu_architectures.is_empty() || registry.driver_cuda_map.is_empty() {
             return Err(RegistryError::Validation(
                 "Registry has empty GPU or driver data".to_string(),

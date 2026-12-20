@@ -57,7 +57,7 @@ GitHub's parser does **not** skip comments: it failed the step with
 A blank line is rejected the same way. Every line must be `KEY=value` or a
 `KEY<<EOF` heredoc opener. There is no room for a helpful header, so the dialect
 emits nothing but variables, and `github_dialect_emits_bare_key_value_lines`
-asserts that no line is a comment or blank — not merely that the good lines are
+asserts that no line is a comment or blank, not merely that the good lines are
 good.
 
 ## Trap: `doctor` exits non-zero on a runner with no GPU
@@ -68,7 +68,7 @@ kills the step, which is the wrong outcome for a step whose job is to *report*.
 Gate on the exit code where you mean to gate (`jq -e '.ok'`), and tolerate it
 where you mean to report.
 
-Exactly *one* document, though — that is the whole contract. `0.5.3` fixed a case
+Exactly *one* document, though, that is the whole contract. `0.5.3` fixed a case
 where the payload was printed and the failure envelope was added on top, putting
 two JSON values on stdout and making `jq .` reject the stream on precisely the
 machines where the report matters most. If you are adding a command that reports
@@ -100,7 +100,7 @@ This found the `use --install` problem and the `&&` problem in one sitting.
 
 `cudamgr/setup-cudamgr` runs five jobs on every push, and all five pass: `linux /
 binary only`, `linux / one toolkit`, `linux / two toolkits`, `windows`, and
-`bad-profile` (a negative test — a missing toolkit must fail the job, not warn).
+`bad-profile` (a negative test, a missing toolkit must fail the job, not warn).
 That covers the real installer download, `actions/checkout`, `$GITHUB_ENV` and
 `$GITHUB_PATH` with a real runner reading the files, the `windows-latest` Git
 Bash, and switching default toolkits inside one job.
@@ -121,9 +121,9 @@ images and exact errors are in
 [toolchain-compatibility.md](toolchain-compatibility.md); what matters here is
 only the consequence for a CI job:
 
-- **Too-new GCC** — `host_config.h` refuses anything past GCC 13. Installing
+- **Too-new GCC**: `host_config.h` refuses anything past GCC 13. Installing
   `g++-13` clears it.
-- **glibc 2.41+** — CUDA 12.x cannot parse the system math headers for *any*
+- **glibc 2.41+**: CUDA 12.x cannot parse the system math headers for *any*
   compiler, and no flag fixes it. `g++-13` does not clear this one.
 
 `ubuntu-latest` is now past 2.41, so a runner cannot compile natively at all.
@@ -154,7 +154,7 @@ shell is bash while windows-latest defaults to PowerShell. A single command work
 either way; the moment the step grows into `set -eu` and `if ... fi`, PowerShell
 fails to parse it and the Windows job dies with `ParserError` while the other
 three pass (run 50625842265, `0.6.0`). Add `shell: bash` when the step stops being
-one command — Git Bash is on the runners.
+one command. Git Bash is on the runners.
 
 **Why it matters:** the failing platform was the one nobody was watching, and the
 change that broke it was meant to be irrelevant to it. Read the job list, not just
@@ -168,7 +168,7 @@ Both Windows targets are installed locally (`rustup target list --installed`), s
 the same analysis the windows-latest job does, in seconds, instead of one CI
 round-trip.
 
-Three failures so far were all this shape — code that is correct on Linux and
+Three failures so far were all this shape, code that is correct on Linux and
 dead, unused or unparseable on Windows:
 
 1. `pick_username` gated behind `#[cfg(unix)]` at the call site but not the

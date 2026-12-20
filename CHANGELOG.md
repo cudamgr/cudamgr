@@ -6,11 +6,23 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Prose in the README, docs, launch material and code comments no longer uses the
+  em dash as punctuation, in line with the project's writing style. Two kinds of
+  dash were deliberately kept: the five program-output strings in
+  `src/cli/commands.rs` (`Driver: NVIDIA 620.85.02 — supports CUDA up to 13.5` and
+  friends), because the launch video and the gallery screenshots already show that
+  wording and changing it would make published artefacts disagree with the binary;
+  and lines that quote that output, because a quotation has to stay verbatim.
+  `docs/audits/` is untouched: those are dated records of specific runs, and
+  rewriting them would be editing evidence.
+
 ### Added
 
 - `tests/no_shell_test.rs`: production code must not run a command through a shell.
   Written after a security-review email flagged a `bash -c` in
-  `src/config/session.rs` — that line is inside `mod tests` and is not in the shipped
+  `src/config/session.rs`, that line is inside `mod tests` and is not in the shipped
   binary, and a hostile `.cuda-version` was tested three ways with no execution
   because the pinned value is only a lookup key. The guard makes the answer to that
   question a test rather than a memory.
@@ -22,7 +34,7 @@ All notable changes to this project are documented here. The format follows
 - The `uninstall --json` test added in `0.6.8` failed on `windows-latest`: it aimed
   the registry at a temporary directory with `HOME`/`XDG_DATA_HOME`, but `dirs`
   resolves `data_local_dir` through the known-folder API on Windows and ignores both
-  — so the fixture pointed at a registry nobody would read. It is now `#[cfg(unix)]`
+  and so the fixture pointed at a registry nobody would read. It is now `#[cfg(unix)]`
   with the reason written down, rather than setting variables that do nothing.
   Windows registry behaviour is covered where it can actually be checked: the Wine
   job, against the shipped `.exe`.
@@ -32,7 +44,7 @@ All notable changes to this project are documented here. The format follows
 ### Fixed
 
 - **`uninstall --json` ignored `--json` entirely.** It prompted even with no TTY,
-  printed prose, and exited **0** when the prompt was declined — so a script saw a
+  printed prose, and exited **0** when the prompt was declined, so a script saw a
   successful uninstall while the 550 MB tree was still on disk. It now emits one
   document on both outcomes, and `--json` requires `--yes`, because a machine mode
   has nobody to answer a prompt. Third time this class has appeared (`install
@@ -57,7 +69,7 @@ All notable changes to this project are documented here. The format follows
 - **fish accumulated a duplicate `PATH` and `LD_LIBRARY_PATH` entry on every
   `cd`.** `cudamgr env --shell fish` filtered with `string match -v -- '<root>/'`,
   but `string match` takes a *glob*, and a glob with no wildcards matches only the
-  whole string — so the pattern removed nothing. bash used `grep -vF`, a substring
+  whole string, so the pattern removed nothing. bash used `grep -vF`, a substring
   match, and stayed idempotent, which is why this survived: the shell hook runs the
   snippet on every directory change, so a fish user's `PATH` grew for as long as
   they kept working. The pattern is now `'*<root>/*'`. Sourcing the rendered snippet
@@ -93,8 +105,8 @@ All notable changes to this project are documented here. The format follows
   lives at `dirs::data_local_dir()/cudamgr/registry.json`, so it follows
   `XDG_DATA_HOME`: install with one value and later run under another (a
   different shell, cron, `sudo`, or an XDG change) and the tree is still on disk
-  while `list` reports nothing. Nothing adopts those directories — that is
-  deliberate — so the least it can do is say they exist and where it looked.
+  while `list` reports nothing. Nothing adopts those directories, that is
+  deliberate, so the least it can do is say they exist and where it looked.
   Found while building an ARM cuDNN verification: an exported `XDG_DATA_HOME`
   meant a `HOME=`-only test still read the real registry.
 
@@ -105,8 +117,8 @@ All notable changes to this project are documented here. The format follows
 - `doctor`'s "Next Steps" listed confirmations instead of steps. On a healthy
   machine all three visible slots were filled by "GPU … detected", "NVIDIA driver
   … detected", "Sufficient disk space …", "Compatible compiler … detected" and
-  "1 existing CUDA installation(s) detected" — each repeating a line printed a
-  few lines earlier in the summary — so the genuine advice was what got
+  "1 existing CUDA installation(s) detected", each repeating a line printed a
+  few lines earlier in the summary, so the genuine advice was what got
   truncated to "... and N more". A healthy host now ends with no step list at
   all, because there is nothing to do.
 
@@ -143,8 +155,8 @@ All notable changes to this project are documented here. The format follows
 ### Fixed
 
 - `install` no longer answers "already installed" about a toolkit that cannot
-  compile. If the registered tree has lost `bin/nvcc` — an interrupted extract, a
-  deleted file, a half-written tree — it now says so and rebuilds instead of
+  compile. If the registered tree has lost `bin/nvcc`, an interrupted extract, a
+  deleted file, a half-written tree, it now says so and rebuilds instead of
   refusing and leaving `--force` as the only way out. The same `has_nvcc` test
   drives the `[no nvcc]` marker in `list`, so the two views cannot disagree.
 - Installing over an existing directory now clears it first. Extraction only
@@ -165,7 +177,7 @@ All notable changes to this project are documented here. The format follows
 ### Fixed
 
 - `doctor` reported `user, no sudo` on accounts that can sudo whenever `$USER`
-  was unset — which is every process started by `env -i`, cron, a systemd unit or
+  was unset, which is every process started by `env -i`, cron, a systemd unit or
   some container runtimes. The group lookup keyed off `$USER` and gave up when it
   was missing instead of asking the kernel who the uid belongs to. It now falls
   back to `getpwuid`, so the answer depends on the account, not on whether the
@@ -178,8 +190,8 @@ All notable changes to this project are documented here. The format follows
 
 - **Linux aarch64.** One static `aarch64-unknown-linux-musl` binary installs
   Jetson and Grace/Hopper toolkits. NVIDIA publishes *two* ARM platform keys and
-  they are not interchangeable — for 12.6.3 `cuda_nvcc` is 45.54 MB under
-  `linux-aarch64` and 43.94 MB under `linux-sbsa` — so the resolver takes an
+  they are not interchangeable, for 12.6.3 `cuda_nvcc` is 45.54 MB under
+  `linux-aarch64` and 43.94 MB under `linux-sbsa`, so the resolver takes an
   ordered candidate list per component, `["linux-aarch64", "linux-sbsa"]`, the
   same order and fallback `install/cudnn.rs` already used. An unrecognised host
   still gets an empty list rather than a guess.
@@ -201,7 +213,7 @@ All notable changes to this project are documented here. The format follows
 ### Fixed
 
 - `install.sh` no longer refuses aarch64, and no longer claims NVIDIA ships
-  x86_64 redistributables only — it does not, and the audit had that recorded as
+  x86_64 redistributables only, it does not, and the audit had that recorded as
   open item M2. An unsupported architecture now gets a message naming what *is*
   supported, from both the installer and the planner.
 
@@ -226,7 +238,7 @@ All notable changes to this project are documented here. The format follows
   works once the crate is on crates.io. It is not the default template: our
   release assets are named `cudamgr-<target>.tar.gz` with no version in the
   filename, and Windows needs `pkg-fmt = "zip"`. Verified against the v0.5.10
-  release — the template resolves for `musl`, `gnu` and `windows-msvc`, the
+  release, the template resolves for `musl`, `gnu` and `windows-msvc`, the
   declared `bin-dir` member exists and runs in each archive, and an unsupported
   target 404s rather than silently building from source. The channel is inert
   until publish, which is why the README does not mention it yet; see
@@ -238,12 +250,12 @@ All notable changes to this project are documented here. The format follows
 
 - A `.cuda-version` naming a version this machine does not have now says so in
   those words, and names the file. It printed `Version not found: CUDA 12.6.3 is
-  not installed` — a non-sequitur for the person actually hitting it, a teammate
+  not installed`, a non-sequitur for the person actually hitting it, a teammate
   who cloned a repo with a committed pin and never had that toolkit. The message
   now names the file, lists what *is* installed, and gives both ways out:
   `cudamgr install <version>`, or remove the file to fall back to whatever
-  `cudamgr use` selected. The behaviour is unchanged — a stale pin still fails
-  rather than silently compiling against a toolkit the project did not ask for —
+  `cudamgr use` selected. The behaviour is unchanged, a stale pin still fails
+  rather than silently compiling against a toolkit the project did not ask for,
   because the shell hook reruns the resolution on every `cd` into the tree, and
   silence there would be worse than noise. See
   [docs/kb/invariants.md](docs/kb/invariants.md).
@@ -254,7 +266,7 @@ All notable changes to this project are documented here. The format follows
 
 - `list` marks the version `cudamgr use` picked as `(selected)`, not `(active)`.
   It printed `(active)` for the selection and `(active in PATH)` for the system
-  toolkit in the same output, so "active" meant two things at once — usually the
+  toolkit in the same output, so "active" meant two things at once, usually the
   moment after `install`, when nothing is on `PATH` yet. `current` already called
   it selected. The JSON `active` field keeps its shape; see
   [docs/kb/json-schema.md](docs/kb/json-schema.md) for exactly which question it
@@ -274,15 +286,15 @@ All notable changes to this project are documented here. The format follows
   root. The field means "this process is root", but it read as "you are not
   allowed", which is doubly wrong for a tool that installs entirely under your
   home directory. It now reports one of `root`, `user, can sudo`, or
-  `user, no sudo`, from `/etc/group` membership of `wheel`/`sudo`/`admin` — no
+  `user, no sudo`, from `/etc/group` membership of `wheel`/`sudo`/`admin`, no
   subprocess, so `doctor` still does not spawn `sudo`. With no root needed, the
-  ordinary case reads `ℹ️  user, can sudo — CudaMgr installs to your home, no
+  ordinary case reads `ℹ️  user, can sudo. CudaMgr installs to your home, no
   root needed`.
 - The advice for a too-new GCC is no longer an `apt-get` command shown to
   everyone. On Arch the message was telling people to run `sudo apt-get install
   -y g++-13` on a machine with no `apt-get`, and the obvious Arch equivalent does
   not exist: the official repos ship `gcc` 16.x and no `gcc13` (checked against
-  the package API). The sentence now follows the detected package manager —
+  the package API). The sentence now follows the detected package manager,
   measured `apt` command on Debian/Ubuntu, an honest "take it from the AUR or a
   container" on Arch, and a distro-neutral form everywhere else.
 
@@ -295,7 +307,7 @@ All notable changes to this project are documented here. The format follows
   not part of a fresh Windows install, so the program died before printing a
   line with "VCRUNTIME140.dll was not found" on exactly the machine a new user
   has. Every release up to `0.5.6` had this, because nobody had executed the
-  `.exe` — it is visible from the artifact's import table without Windows, which
+  `.exe`, it is visible from the artifact's import table without Windows, which
   is how it was found. The release build now links the runtime statically
   (`-C target-feature=+crt-static`) for the Windows target only, and the
   packaging step fails the release if `VCRUNTIME140` comes back.
@@ -313,7 +325,7 @@ All notable changes to this project are documented here. The format follows
 ### Fixed
 
 - `doctor` reports glibc on the build `install.sh` actually installs. `0.5.5`
-  read it through `gnu_get_libc_version`, which only exists in the glibc build —
+  read it through `gnu_get_libc_version`, which only exists in the glibc build,
   and `install.sh` defaults to the static **musl** build for portability, so the
   field was absent for almost everyone. The musl build now asks the host's `ldd`
   (and treats a "musl libc" banner as "no glibc to report"), so an Ubuntu machine
@@ -368,8 +380,8 @@ All notable changes to this project are documented here. The format follows
   `cudamgr doctor --json | jq .` failed with a parse error instead of reporting
   the system. `doctor` is the command that does this by design: it reports the
   machine and only afterwards returns an error when the verdict is
-  `Incompatible`. The payload is now the whole document for that run — it already
-  contains `compatibility_status` and the findings behind it — and the non-zero
+  `Incompatible`. The payload is now the whole document for that run, it already
+  contains `compatibility_status` and the findings behind it, and the non-zero
   exit code plus stderr carry the rest. There is a test asserting that
   concatenating the payload and the error envelope is not valid JSON, so the
   shape cannot come back.
@@ -387,8 +399,8 @@ All notable changes to this project are documented here. The format follows
 
 - `eval "$(cudamgr env)"` no longer aborts a shell that has `set -e` and
   `pipefail`. The emitted script filtered `LD_LIBRARY_PATH` through `grep -v`,
-  which exits 1 when it removes *every* entry — the state the previous activation
-  leaves behind — and under `pipefail` that failed the assignment and killed the
+  which exits 1 when it removes *every* entry, the state the previous activation
+  leaves behind, and under `pipefail` that failed the assignment and killed the
   caller. The first `eval` worked and the second one silently ended the script,
   which is why it survived until a CI job switched toolkits twice. Both the
   pipeline and the script's final status are now guarded.
@@ -405,7 +417,7 @@ of it.
 - `cudamgr env --shell github`, which prints `KEY=value` lines instead of shell
   code, so `cudamgr env --shell github >> "$GITHUB_ENV"` is the whole CI
   integration. Values are emitted unquoted and unexpanded because that is how a
-  runner reads the file — the `bash` dialect's `export X='...'` quoting is wrong
+  runner reads the file, the `bash` dialect's `export X='...'` quoting is wrong
   for it. `PATH` is left out on purpose: GitHub ignores it from `$GITHUB_ENV` and
   provides `$GITHUB_PATH` for directories. `cudamgr init github` refuses with an
   explanation rather than printing a hook that does nothing.
@@ -441,7 +453,7 @@ of it.
 
 - Windows: five defects from the audit, each with a test proven to fail before the
   fix. An install no longer aborts on a read-only file and then deletes the
-  partial prefix — `clear_existing` retries with backoff and clears the attribute
+  partial prefix. `clear_existing` retries with backoff and clears the attribute
   (W-10). CUDA discovery reads `CUDA_PATH_V<x>_<y>` and the
   `GPU Computing Toolkit\CUDA` registry key, so a toolkit installed outside
   `%ProgramFiles%` is found (W-20). The `NVTweak` fallback no longer reports the
@@ -556,7 +568,7 @@ First public release: install, pin and switch CUDA toolkits without root.
   `LD_LIBRARY_PATH`, and removes previously activated versions so they cannot
   stack.
 - `cudamgr pin` writes a `.cuda-version` file, and `cudamgr init` prints a shell
-  hook that applies it automatically on `cd` — per-project toolkits, like
+  hook that applies it automatically on `cd`, per-project toolkits, like
   `.nvmrc`.
 - `cudamgr current` reports the active version, why it was selected, and whether
   `nvcc` is reachable.
@@ -566,8 +578,8 @@ First public release: install, pin and switch CUDA toolkits without root.
   toolkit profile (plus core maths libraries), and `--full`. GPU driver
   libraries, Nsight, docs and demo suites are never installed into a user
   prefix.
-- `install --dry-run` prints the plan — version, location, profile, download
-  size — without downloading anything, and `install` confirms before starting a
+- `install --dry-run` prints the plan, version, location, profile, download
+  size, without downloading anything, and `install` confirms before starting a
   large download and refuses when the target filesystem is too small.
 - `cudamgr doctor` reports GPU, driver, compiler, storage and the newest CUDA
   version your driver supports, with a suggested fix rather than a bare failure.

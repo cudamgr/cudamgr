@@ -1,6 +1,6 @@
 # CudaMgr
 
-**Install and switch between CUDA toolkit versions — no sudo, no 5 GB system installer, nothing installed outside your home directory.**
+**Install and switch between CUDA toolkit versions, no sudo, no 5 GB system installer, nothing installed outside your home directory.**
 
 [![CI](https://github.com/cudamgr/cudamgr/actions/workflows/ci.yml/badge.svg)](https://github.com/cudamgr/cudamgr/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
@@ -8,7 +8,7 @@
 
 Your machine has one `nvcc`. Your projects want different ones. CudaMgr downloads NVIDIA's official
 CUDA redistributables, unpacks them under `~/.cudamgr/versions`, and lets you switch between them
-per shell or per project — in one second, without root, with SHA256 verification on every download.
+per shell or per project, in one second, without root, with SHA256 verification on every download.
 
 <p align="center">
   <img src="assets/demo/switch.gif" alt="Two repositories pinned to different CUDA versions; nvcc reports 11.8 and then 12.6 as you cd between them" width="880">
@@ -17,7 +17,7 @@ per shell or per project — in one second, without root, with SHA256 verificati
 ```console
 $ cudamgr doctor
   GPU: RTX 4090 (Compute 8.9)
-  Driver: ✅ NVIDIA 590.48 — supports CUDA up to 13.1
+  Driver: ✅ NVIDIA 590.48, supports CUDA up to 13.1
   Compiler: ✅ GCC 13.2
   Storage: 412 GB available
 
@@ -84,7 +84,7 @@ eval "$(cudamgr init)"        # add the printed lines to your shell profile
 | `cudamgr install <version>` | Download, verify and unpack a toolkit |
 | `cudamgr use <version>` | Make a version the default |
 | `cudamgr pin [<version>]` | Pin a version for this directory tree (`.cuda-version`) |
-| `cudamgr env [<version>]` | Print shell code that activates a version — `eval "$(cudamgr env)"` |
+| `cudamgr env [<version>]` | Print shell code that activates a version. `eval "$(cudamgr env)"` |
 | `cudamgr env --shell github` | `KEY=value` lines for `$GITHUB_ENV` instead of shell code |
 | `cudamgr current` | Which version is active, where it came from, whether `nvcc` is reachable |
 | `cudamgr init [shell]` | Print the shell hook for bash, zsh, fish or PowerShell |
@@ -99,7 +99,7 @@ eval "$(cudamgr init)"        # add the printed lines to your shell profile
 
 ### Install profiles
 
-`install` defaults to the **toolkit** profile — compiler, runtime and the core maths libraries.
+`install` defaults to the **toolkit** profile: compiler, runtime and the core maths libraries.
 Use `--minimal` when you only need `nvcc` and headers, or `--full` for everything NVIDIA publishes.
 
 | Profile | Approx. download | Contents |
@@ -108,7 +108,7 @@ Use `--minimal` when you only need `nvcc` and headers, or `--full` for everythin
 | *(default)* | ~1.1 GB | Minimal + cuBLAS, cuFFT, cuSOLVER, cuSPARSE, cuRAND, NPP |
 | `--full` | ~3.3 GB | Everything except driver libraries, Nsight, docs and demos |
 
-GPU driver libraries are **never** installed — they belong to your system driver, and putting a
+GPU driver libraries are **never** installed, they belong to your system driver, and putting a
 second copy on `LD_LIBRARY_PATH` is how you break a working desktop.
 
 ### cuDNN
@@ -135,7 +135,7 @@ merge is rolled back rather than leaving a half-copied tree.
 ### Machine-readable output
 
 `--json` (or `CUDAMGR_JSON=1`) prints one JSON document on stdout and nothing
-else — progress lines and traces move to stderr, so a pipe never needs filtering:
+else, progress lines and traces move to stderr, so a pipe never needs filtering:
 
 ```console
 $ cudamgr doctor --json | jq -e '.ok and .data.compatibility_status != "Incompatible"'
@@ -172,7 +172,7 @@ action](https://github.com/cudamgr/setup-cudamgr) does all three lines for you.
 ### Shell completions
 
 `cudamgr completions <shell>` prints a script on stdout. There is no installer
-side effect and no shell-specific magic — redirect it wherever your shell expects:
+side effect and no shell-specific magic, redirect it wherever your shell expects:
 
 ```bash
 # bash, per-user
@@ -187,7 +187,7 @@ cudamgr completions powershell >> $PROFILE
 
 Completes subcommands, flags and the fixed-value arguments (`--shell`,
 `completions <shell>`). Version arguments are free-form, so they are not
-completed — a list would be stale the day NVIDIA ships a release.
+completed, a list would be stale the day NVIDIA ships a release.
 
 ## How switching works
 
@@ -249,14 +249,14 @@ $ cudamgr doctor --json | jq '.data.system_info | {
 
 | Field | Meaning |
 |---|---|
-| `driver` | The newest CUDA this **driver** can run — not the toolkit you installed |
+| `driver` | The newest CUDA this **driver** can run, not the toolkit you installed |
 | `compiler` | `false`: this GCC is too new for CUDA 12.x |
 | `glibc` | `false`: this libc cannot parse CUDA 12.x headers at all |
 
-- **`compiler: false`** — CUDA 12.x accepts GCC 13 or older.
+- **`compiler: false`**: CUDA 12.x accepts GCC 13 or older.
   `sudo apt-get install -y g++-13` and build with `nvcc -ccbin g++-13`. Do not
   use `-allow-unsupported-compiler`; it fails later inside libstdc++.
-- **`glibc: false`** — glibc 2.41 and newer conflict with CUDA 12.x's math
+- **`glibc: false`**: glibc 2.41 and newer conflict with CUDA 12.x's math
   headers for *every* compiler, and no flag fixes it. Compile inside an image
   whose libc CUDA understands, with your toolkit mounted in:
   `docker run --rm -v "$CUDA_HOME:/cuda:ro" -v "$PWD:/src" -w /src ubuntu:24.04 bash -c 'apt-get update -qq && apt-get install -y -qq g++-13 && PATH=/cuda/bin:$PATH nvcc -ccbin g++-13 hello.cu -o hello'`

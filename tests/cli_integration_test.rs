@@ -151,7 +151,7 @@ fn test_doctor_command_execution() {
     let stderr = stderr_of(&output);
 
     // `doctor` is expected to pass on a CUDA-capable machine and to report a
-    // failure with exit code 1 on CI runners without a GPU. Either is fine —
+    // failure with exit code 1 on CI runners without a GPU. Either is fine,
     // what matters is that the report itself is produced.
     let report_ran =
         stdout.contains("System Information") || stdout.contains("Compatibility Summary");
@@ -171,7 +171,7 @@ fn test_doctor_command_execution() {
 /// inside `cargo test`. The two dry runs are covered by `arm64.yml`, which has
 /// network and asserts the same property on a real plan.
 /// `uninstall` ignored `--json` in both directions until 0.6.8: it prompted, wrote
-/// prose, and exited **0** when the prompt was declined — so a script that ran
+/// prose, and exited **0** when the prompt was declined, so a script that ran
 /// `uninstall --json` without a TTY saw success and kept the toolkit. The guard
 /// above could not catch it, because that test only holds argument-free commands;
 /// this one builds a home with a fake install and checks both outcomes.
@@ -180,7 +180,7 @@ fn test_doctor_command_execution() {
 /// `home_dir` through the known-folder API on Windows and ignores `LOCALAPPDATA`
 /// and `USERPROFILE`, so there is no way to aim this fixture at a temporary tree
 /// there. Setting those variables and hoping looked like it worked and failed in
-/// CI instead — the honest answer is to say so and leave Windows coverage to the
+/// CI instead, the honest answer is to say so and leave Windows coverage to the
 /// Wine job, which exercises the shipped `.exe` against real registry calls.
 #[cfg(unix)]
 #[test]

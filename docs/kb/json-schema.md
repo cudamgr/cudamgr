@@ -1,7 +1,7 @@
 # Machine-readable output (`--json`)
 
 `cudamgr --json <command>` prints exactly one JSON document on stdout and
-nothing else. Everything human — progress bars, spinners, `✅` lines, traces —
+nothing else. Everything human, progress bars, spinners, `✅` lines, traces,
 goes to stderr instead. That is the whole contract: **a pipe to `jq` or
 `serde_json` never has to skip a line.**
 
@@ -22,7 +22,7 @@ and `src/cli/tests.rs` (`mod json_contract`).
 
 The flag beats the variable. Resolution happens in `Cli::execute` **before**
 dispatch (`src/cli/mod.rs`), stores into a process-wide `AtomicBool`
-(`json::set_enabled`), and every later reader — including `main`'s error path —
+(`json::set_enabled`), and every later reader, including `main`'s error path,
 sees the same answer. It is a global because there is exactly one process, one
 parse, and one output stream; threading a `bool` through twelve handler
 constructors would buy a testability we do not need.
@@ -44,7 +44,7 @@ Successful:
 }
 ```
 
-Failed — note it keeps every key, so a parser reads one shape and not two:
+Failed, note it keeps every key, so a parser reads one shape and not two:
 
 ```json
 {
@@ -60,7 +60,7 @@ Failed — note it keeps every key, so a parser reads one shape and not two:
 
 Rules the tests enforce:
 
-- `data` and `error` are **absent**, never `null`, when they do not apply — so
+- `data` and `error` are **absent**, never `null`, when they do not apply, so
   `jq -e '.error'` fails on success instead of yielding `null`.
 - `error.kind` is a stable machine token (`system`, `install`, `version`,
   `config`, `network`, `io`, `cli`) mapped exhaustively from `CudaMgrError`
@@ -73,7 +73,7 @@ Rules the tests enforce:
   is the case that matters: it prints the `SystemReport` and *then* returns an
   error when the verdict is `Incompatible`, because it has nothing left to do but
   say so. Emitting an error envelope on top of that payload put two documents on
-  stdout, and `jq .` rejects the stream outright — the one shape a `jq` consumer
+  stdout, and `jq .` rejects the stream outright, the one shape a `jq` consumer
   cannot handle. The payload wins: it already carries the findings that explain
   the failure (`compatibility_status`), the exit code carries the verdict, and
   the human-readable reason goes to stderr. `json::should_emit_error` is the
@@ -101,16 +101,16 @@ compilation on its own:
 ```
 
 It is absent on a musl host, on Windows and on macOS, and absent when a machine
-has no `ldd` to ask — so treat "missing" as "not applicable" rather than "fine".
+has no `ldd` to ask, so treat "missing" as "not applicable" rather than "fine".
 Note that this is about the *host*, not the binary: `install.sh` hands out the
 static musl build by default, and that build reads the host's glibc by asking
 `ldd`, so an Ubuntu machine reports its glibc whichever binary it runs. `can_compile_cuda12: false` means CUDA 12.x's
 `math_functions.h` and this glibc's `bits/mathcalls.h` disagree about `noexcept`,
-which no host compiler and no flag can fix — build in a container with an older
+which no host compiler and no flag can fix, build in a container with an older
 libc. Measured boundary and the table are in
 [toolchain-compatibility.md](toolchain-compatibility.md).
 
-`data` is the `SystemReport` that the text view is built from — the same
+`data` is the `SystemReport` that the text view is built from, the same
 `Serialize` type, not a parallel DTO that can drift (`src/system/report.rs`).
 
 ```
@@ -137,7 +137,7 @@ available"), which the summary already printed. Those live in `system_info` and
 Always carries `active`, `installed[]`, `detected[]`. `available[]` and
 `available_source` appear only with `--available`, because building them can hit
 NVIDIA's release index (`available_source` is `"nvidia-index"` when that
-succeeded and `"builtin-registry"` when we fell back offline — so a CI job can
+succeeded and `"builtin-registry"` when we fell back offline, so a CI job can
 tell a stale list from a fresh one).
 
 ```
@@ -158,7 +158,7 @@ version `cudamgr use` chose, which is active only once `eval "$(cudamgr env)"`
 has run in that shell; for `detected[]` it is true when the toolkit's `bin/nvcc`
 is what `PATH` resolves right now. Two different questions share the word
 because the field predates the distinction and renaming it would break parsers,
-so `current` carries both separately — `on_path` is the PATH answer. Prose output
+so `current` carries both separately. `on_path` is the PATH answer. Prose output
 marks the selected one `(selected)` and the on-PATH system toolkit
 `(active in PATH)` for the same reason.
 
@@ -171,7 +171,7 @@ data: { version, path, removed: true, was_active, freed_bytes }
 **`--json` is non-interactive, so it requires `--yes`.** Without it the command does
 not prompt (there is nobody to answer) and emits an `ok: false` document with
 `error.kind = "cli"`, exiting non-zero. That is deliberate: until `0.6.8` this command
-prompted anyway, printed prose, and exited **0** when the prompt was declined — a
+prompted anyway, printed prose, and exited **0** when the prompt was declined, a
 script running `uninstall --json` without a TTY saw a success and kept the toolkit.
 `removed` is always `true` in a success document, because a document is only emitted
 after the tree is gone; `freed_bytes` is the registry's recorded size.
@@ -179,7 +179,7 @@ after the tree is gone; `freed_bytes` is the registry's recorded size.
 ### `cudnn install` (dry run only)
 
 Same rule as `install`: the envelope exists only with `--dry-run`. It was prose-only
-until `0.6.3`, so `--json` was accepted and ignored — the second command to make
+until `0.6.3`, so `--json` was accepted and ignored, the second command to make
 that mistake, which is why both now build the document before printing anything.
 
 ```
@@ -204,7 +204,7 @@ knowing whether you are adding one or swapping one.
 
 `install` emits an envelope only with `--dry-run`; without it the command streams
 progress and writes to the registry instead, so there is no document to emit.
-This path existed as prose-only until `0.5.11` — `--json` was accepted and then
+This path existed as prose-only until `0.5.11`. `--json` was accepted and then
 ignored, which broke the promise that the flag works after any subcommand and
 handed a CI job a human table to parse.
 
@@ -220,7 +220,7 @@ data:
 ```
 
 `download_bytes` is the number to gate on. `download_human` is for showing to
-people, and it divides by 1024 twice while saying "MB" — NVIDIA's manifest calls
+people, and it divides by 1024 twice while saying "MB". NVIDIA's manifest calls
 the same 86.5 MB, which is the same quantity in decimal units. Use the byte count
 when the two disagree.
 
@@ -231,13 +231,13 @@ and the human sentence on stderr.
 ### `current`
 
 `{ active, path, selected_by, nvcc_present, on_path }`, each nullable.
-`active: null` with `ok: true` is the correct answer when nothing is selected —
+`active: null` with `ok: true` is the correct answer when nothing is selected,
 that is a legitimate state, not a failure, so a CI gate should read
 `data.active` rather than infer from the exit code.
 
 `selected_by` is `VersionSource::describe()` (`src/config/session.rs:83`), the same
-sentence the text view prints — "set by `cudamgr use`", "pinned by
-/path/.cuda-version", or "specified on the command line" — so the two views cannot
+sentence the text view prints. "set by `cudamgr use`", "pinned by
+/path/.cuda-version", or "specified on the command line", so the two views cannot
 disagree about *why* a version won.
 
 ## Commands not yet covered
@@ -254,13 +254,13 @@ schema table above gets extended here**, and add the command to `ARGV` in
 
 Never call `println!` directly in command code. Use `OutputFormatter`, which
 funnels through the `outln!` / `outprint!` macros and therefore respects the
-mode. A raw `println!` is a bug that only shows up in JSON mode — the pipe
+mode. A raw `println!` is a bug that only shows up in JSON mode, the pipe
 breaks, and the bug report says "your JSON is invalid" with no obvious cause.
 `src/cli/output.rs` is the only file allowed to contain a bare `println!`, and
 only inside the macro definitions.
 
 ## History
 
-- **0.4.0** — introduced for `doctor`, `list`, `current`, plus the error
+- **0.4.0**: introduced for `doctor`, `list`, `current`, plus the error
   envelope. Built for CI gating: gate a build on the GPU/driver pair before
   spending 700 MB on a download, and stop parsing `doctor` text with `grep`.

@@ -11,12 +11,12 @@ next person does not repeat the probe. The short version:
   tarballs redirect to `/login`, and the container pulls anonymously but needs a
   container runtime.
 - The pip wheels carry a published `sha256` per file and are plain ZIPs, so a
-  no-root, verified install is possible — **but only of the runtime**, not the
+  no-root, verified install is possible. **but only of the runtime**, not the
   SDK: no C++ headers and no `trtexec`.
 
 ## What was verified
 
-### 1. The manifest hunt — all 404
+### 1. The manifest hunt, all 404
 
 The cuDNN pattern ([cudnn-plan.md](cudnn-plan.md)) is a manifest under a
 product directory. TensorRT has no such directory. Two anchors are included to
@@ -76,9 +76,9 @@ and states plainly: *"Pip wheels do not include `trtexec`. C++ headers
 (`NvInfer.h` and friends), included with every method except pip."*
 
 That is the whole trade-off in one table: the only method that is both
-root-free **and** gives headers is tar/zip — and tar/zip is the login-gated one.
+root-free **and** gives headers is tar/zip, and tar/zip is the login-gated one.
 
-#### 2a. `.tar.gz` — gated behind an NVIDIA login
+#### 2a. `.tar.gz`, gated behind an NVIDIA login
 
 Every TensorRT tarball lives under `…/compute/machine-learning/tensorrt/secure/`
 and is refused:
@@ -91,7 +91,7 @@ and is refused:
 
 All three behave identically: `302 → /403.html`, then `307 →
 https://developer.nvidia.com/w/403.html`, final `200` with **3220 bytes of
-`text/html`**. This is the nasty case for a downloader — following redirects
+`text/html`**. This is the nasty case for a downloader, following redirects
 turns a hard failure into a `200` with an error page. A naive fetch would
 "successfully" save 3 KB of HTML as a tarball, and any size check based on the
 manifest (which does not exist) would never notice.
@@ -111,7 +111,7 @@ a session. The newer path shape does not help either:
 `https://developer.nvidia.com/downloads/compute/machine-learning/tensorrt/secure/10.7.0/tars/…`
 returns `404` (14859 bytes).
 
-#### 2b. pip — reachable, no account, checksums published
+#### 2b. pip, reachable, no account, checksums published
 
 NVIDIA runs its own PEP 503 index at `pypi.nvidia.com`. Every link carries a
 `#sha256=` fragment:
@@ -163,11 +163,11 @@ real numbers and not a guess from a listing:
 - **4 389 186 412 bytes** compressed (4.39 GB); **6 695 559 847 bytes**
   (6.70 GB) uncompressed, across **26** entries.
 - 20 files under `tensorrt_libs/`, 6 under `…dist-info/`.
-- **`header_files = 0`** — no `NvInfer.h`, no `trtexec`, no samples. Only
+- **`header_files = 0`**: no `NvInfer.h`, no `trtexec`, no samples. Only
   `.so` objects: `libnvinfer.so.11` (670 726 064 bytes) plus per-architecture
   builder resources (`libnvinfer_builder_resource_sm75…sm120`, `_ptx`).
 - The manylinux wheel also ships `_win_sm90`, `_win_sm100`, `_win_sm120`,
-  `_win_ptx` builder resources — Windows payload inside the Linux wheel, which
+  `_win_ptx` builder resources. Windows payload inside the Linux wheel, which
   is a large part of why it is 4.39 GB.
 
 Sizes, for comparison with cuDNN's 733 MB: 10.13.0.35 is 3 115 738 098 bytes,
@@ -193,13 +193,13 @@ Two smaller notes for anyone designing against this:
 
 - **`tensorrt-lean-cu12-libs` is a different product, not a slim SDK.** It is
   46 489 873 bytes and contains `libnvinfer_lean.so.11` (110 950 864 bytes
-  uncompressed) plus one plugin — a runtime-only inference library. It is not a
+  uncompressed) plus one plugin, a runtime-only inference library. It is not a
   smaller way to get ordinary TensorRT.
 - **The wheels are ZIP64.** 4.39 GB forces `PK\5\6` → `PK\6\7` locators; a
   reader that only looks for the classic EOCD record sees
   `cd_offset = 0xFFFFFFFF` and fails with "not a zip file".
 
-#### 2d. NGC container — no account needed, but root does
+#### 2d. NGC container, no account needed, but root does
 
 The container is the one channel that is anonymously reachable:
 
@@ -211,7 +211,7 @@ GET https://nvcr.io/proxy_auth?scope=repository:nvidia/tensorrt:pull
 GET …/tags/list  with that token                          → 200, 46343 bytes, 718 tags
 ```
 
-So the `401` is not an account wall — an anonymous guest token is granted. But
+So the `401` is not an account wall, an anonymous guest token is granted. But
 a container is not an install: using it needs a container runtime plus
 `nvidia-container-toolkit`, which needs root, and nothing in it can be merged
 into a user prefix. Tags are NGC release numbers, not versions
@@ -237,11 +237,11 @@ only one of them is machine-readable.
 So, in whole CUDA majors:
 
 - **CUDA 11**: TensorRT `≤ 10.13.0.35`. Nothing newer was published.
-- **CUDA 12**: `10.0.0b6` through `11.5.0.63` — the full range.
+- **CUDA 12**: `10.0.0b6` through `11.5.0.63`, the full range.
 - **CUDA 13**: `≥ 10.13.2.6`. Nothing older.
 
 The overlap is the interesting part: `10.13.2.6`, `10.13.3.9` and
-`10.13.3.9.post1` are published **for both `cu12` and `cu13`** — one TensorRT
+`10.13.3.9.post1` are published **for both `cu12` and `cu13`**, one TensorRT
 version, two CUDA builds. That is structurally the same thing as cuDNN's
 `cuda11`/`cuda12` keys, except that here the variant is in the **package name**
 instead of a manifest key.
@@ -256,7 +256,7 @@ footnote `Built with CUDA Toolkit 12.9. Compatible with CUDA 12.x versions
 only.`
 
 Caveat for anyone who tries to parse that page: it is a JavaScript widget with
-a static fallback, and the two are not always in sync — the served HTML
+a static fallback, and the two are not always in sync, the served HTML
 contains a maintainer comment noting that a previous revision "stated two
 different CUDA baselines for the same release depending on whether JavaScript
 ran". Scraping it is a maintenance risk; the pip namespace is the more reliable
@@ -277,14 +277,14 @@ What would actually be built (nothing below is implemented):
   but the parser is different: these pages carry `#sha256=` fragments and
   platform/ABI tags in the filename, and `redist::Artifact::url()` joins onto
   `REDIST_INDEX_URL`, which does not apply. `Artifact` itself is reusable
-  as-is — `sha256: Option<String>` and `size: Option<u64>` already model
+  as-is. `sha256: Option<String>` and `size: Option<u64>` already model
   "published hash, unknown size", which is exactly the pip case (the index
   publishes no size; it must come from `Content-Length` or be left unknown).
 - **Selection:** `(requested version, CUDA major)` → choose the `-libs` wheel
   whose platform tag matches the build target, then the **exactly pinned**
   `-bindings` and metapackage at the same version. The pairs are not a full
-  matrix — `10.0.0b6` is `cu11`+`cu12` only and `11.5.0.63` is `cu12`+`cu13`
-  only — so a missing `(version, major)` pair must fail with a message that
+  matrix. `10.0.0b6` is `cu11`+`cu12` only and `11.5.0.63` is `cu12`+`cu13`
+  only, so a missing `(version, major)` pair must fail with a message that
   names the majors that version *was* published for, the same rule
   `cudnn.rs` already uses for a missing variant.
 - **Platform tags are not uniform across versions.** 11.5.0.63 `cu12` publishes
@@ -294,12 +294,12 @@ What would actually be built (nothing below is implemented):
   `(version, major)`, never assumed from the current release.
 - **Verification:** `downloader::verify_sha256` is standalone and does not
   require a manifest, so the existing streamed-digest path works unchanged.
-- **Extraction — one concrete gap.** `install::extract_archive` dispatches on
+- **Extraction, one concrete gap.** `install::extract_archive` dispatches on
   extension and accepts only `.zip` and `.tar.xz`, so a `.whl` is rejected with
   "Unsupported archive format". A wheel *is* a ZIP; either the extension check
   learns `.whl` or the file is saved with a `.zip` suffix. Going through
   `extract_zip` keeps `safe_relative_path`, symlink skipping and the
-  `MAX_EXTRACTED_BYTES` (32 GiB) budget — 6.70 GB fits, and the budget is the
+  `MAX_EXTRACTED_BYTES` (32 GiB) budget, 6.70 GB fits, and the budget is the
   reason this needs no change.
 - **Layout:** merge `tensorrt_libs/*.so*` into `<cuda-dir>/lib/`, i.e. the same
   place `library_dirs()` already returns (`lib64`/`lib`/`lib32` in
@@ -324,7 +324,7 @@ linking. Those exist only in the login-gated tarball and the NGC container.
   better implementation.
 - **Whether the `secure/` 403 can be satisfied by a machine credential** (an NGC
   API key or a CLI login cookie) rather than a browser session. If it can, the
-  SDK path becomes viable for users who have an account — but it would still
+  SDK path becomes viable for users who have an account, but it would still
   need a credential this tool has no business storing, so it would have to be
   an explicit, user-supplied opt-in, not the default.
 - **Whether full tarball contents match the wheels.** The tarball was never

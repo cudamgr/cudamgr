@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 ///
 /// A version manager keeps its state in small JSON files. Truncating one in
 /// place means a kill, a full disk, or a power loss can leave a half-written
-/// file that fails to parse — and because every command loads that state, the
+/// file that fails to parse, and because every command loads that state, the
 /// whole tool stops working until the user finds and deletes it by hand.
 ///
 /// Writing to a sibling temporary file and renaming is atomic on POSIX and on

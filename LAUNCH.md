@@ -1,7 +1,7 @@
 # Launch plan
 
 Everything here is scoped to what the code does today. Nothing describes a
-feature that does not exist — that is the single most common way a dev-tool
+feature that does not exist, that is the single most common way a dev-tool
 launch loses the room in the first ten comments.
 
 ## Release status: v0.4.0 published
@@ -19,7 +19,7 @@ describes. Verified on a clean `HOME`: `cudamgr 0.4.0`, no `NEEDED` entries, and
 | Landing page | <https://cudamgr.github.io>, served from the org-root Pages repo and linked from the listing |
 | Product Hunt | Listing 1371497, scheduled 2026-12-23 00:01 PT, six gallery images, zero validation findings |
 | `--json` | `doctor`, `list` and `current`; contract in `docs/kb/json-schema.md` |
-| GitHub Action | <https://github.com/cudamgr/setup-cudamgr> — `uses: cudamgr/setup-cudamgr@v1`, green on linux-latest and windows-latest |
+| GitHub Action | <https://github.com/cudamgr/setup-cudamgr>. `uses: cudamgr/setup-cudamgr@v1`, green on linux-latest and windows-latest |
 
 Two release-workflow rules learned the hard way, both now encoded in
 `.github/workflows/release.yml`:
@@ -48,7 +48,7 @@ intentional.
 
 `docs/audits/windows.md` records 25 defects found by reading the code, because
 CudaMgr has never run on a Windows machine with a GPU. The five that made the
-advertised workflow impossible are fixed and pinned by tests — the PowerShell
+advertised workflow impossible are fixed and pinned by tests, the PowerShell
 `| Invoke-Expression` pipe, the stale PATH filter, the `2>/dev/null` hook, the
 `REG_EXPAND_SZ` PATH rewrite, and TLS on PowerShell 5.1.
 
@@ -61,19 +61,19 @@ be described as verified on Windows until it has run on the VM the budget buys.
 
 | # | Item | State |
 |---|---|---|
-| 1 | Tag and publish a release the installer resolves | **Done** — `v0.4.0` is `releases/latest`, and the installer serves it |
+| 1 | Tag and publish a release the installer resolves | **Done**. `v0.4.0` is `releases/latest`, and the installer serves it |
 | 2 | Test the Windows path on a real machine | **Blocked on hardware.** Never executed on Windows with a GPU. Appendix C of `docs/audits/windows.md` is the 13-command matrix; the budget line is ~$90 |
-| 3 | Regenerate `data/compatibility.json` | **Done** — 33 entries, `last_updated` 2026-12-19, embedded via `include_str!` so a JSON edit cannot drift from the binary |
-| 4 | Record a 60-second screen capture | **Done** — `assets/demo/switch.{tape,gif,mp4}` plus `site/demo-poster.png` |
+| 3 | Regenerate `data/compatibility.json` | **Done**, 33 entries, `last_updated` 2026-12-19, embedded via `include_str!` so a JSON edit cannot drift from the binary |
+| 4 | Record a 60-second screen capture | **Done**. `assets/demo/switch.{tape,gif,mp4}` plus `site/demo-poster.png` |
 | 5 | Add repo topics | **Done** |
 | 6 | Set the listing's product URL and paste the maker comment | **Needs the web editor.** The API refuses `url`, and `commentBody` is not in `editable_fields`. Both are in `launch/first-comment.md` |
-| 7 | Publish the landing-page `--json` card | **Done** — live at <https://cudamgr.github.io>, five cards, verified in a browser |
+| 7 | Publish the landing-page `--json` card | **Done**, live at <https://cudamgr.github.io>, five cards, verified in a browser |
 
 ## Positioning
 
 **Tagline (≤60 chars)**
 
-> nvm for CUDA — install and switch toolkits, no sudo
+> nvm for CUDA, install and switch toolkits, no sudo
 
 **One-liner**
 
@@ -146,15 +146,15 @@ followed by a working install command.
 >
 > CudaMgr is one binary. `doctor` reads your GPU and driver and tells you the
 > newest CUDA you can actually run. `install` pulls NVIDIA's own redistributables,
-> verifies every SHA256, and unpacks them under `~/.cudamgr` — no root, nothing
+> verifies every SHA256, and unpacks them under `~/.cudamgr`, no root, nothing
 > system-wide. `echo 12.6 > .cuda-version` pins it per project.
 >
-> Being honest about 0.4.0: x86_64 only, no TensorRT yet — cuDNN now installs
+> Being honest about 0.4.0: x86_64 only, no TensorRT yet, cuDNN now installs
 > (`cudamgr cudnn install 9.5 --cuda 12.6`), though it is verified on Linux x86_64 only, for both the cuda11 and cuda12 builds, and the Windows cuDNN path is written but unverified.
 > macOS is out of scope because CUDA left macOS. `cudamgr uninstall` plus deleting
 > `~/.cudamgr` is the whole cleanup.
 >
-> What do you use today to juggle CUDA versions — `update-alternatives`, conda, or
+> What do you use today to juggle CUDA versions. `update-alternatives`, conda, or
 > Docker? Curious which one I should support best.
 
 ## Timing (from Product Hunt's own data)
@@ -166,7 +166,7 @@ booking, `suggest_launch_days` returned:
 | Day | Fit | Why |
 |---|---|---|
 | **Tue 2026-12-23** | **recommended** | peak traffic |
-| Mon 2026-12-21 | good | — |
+| Mon 2026-12-21 | good |, |
 | Tue 2026-12-22 | good | peak traffic, but a busy day site-wide |
 
 Caveat worth weighing: those dates sit in the Christmas week, when a lot of
@@ -175,7 +175,7 @@ early January is usually the better trade for a developer tool. If you launch in
 this window, 23 December is the pick.
 
 Whoever launches needs to be free for roughly six hours from 00:01 PT to answer
-comments — that is worth more than any line item below.
+comments, that is worth more than any line item below.
 
 ## Launch day
 
@@ -183,7 +183,7 @@ comments — that is worth more than any line item below.
 - Reply to every comment within 30 minutes for the first six hours. Comments
   carry more ranking weight than upvotes now.
 - Have the `install.sh` output and a `doctor` screenshot ready to paste for
-  "doesn't build" / "no binaries" comments — those are the two that will arrive.
+  "doesn't build" / "no binaries" comments, those are the two that will arrive.
 - Cross-post to Hacker News the **next** day, never the same day.
 
 ### Calibrating expectations
@@ -220,12 +220,12 @@ already shippable; what it lacks is reach.
 scheduled for **2026-12-23, 00:01 PT**, category *Command Line Tools*, pricing
 free, topics set, and four gallery images attached.
 
-### Engineering and risk — ~$1,260
+### Engineering and risk, ~$1,260
 
 | # | Item | Cost | Why |
 |---|---|---|---|
 | 1 | **Windows 11 GPU VM**, 3 days (Azure NV-series or Paperspace) | ~$90 | The registry, PATH and PowerShell paths have never run on a machine with a driver. Windows is also where you have no competitor, so a broken install there is the most expensive bug you can ship |
-| 2 | **GPU generation sweep** — one hour each on T4, A10, L4, H100 | ~$60 | The compatibility check maps driver versions to toolkit versions. Wrong in either direction means "cudamgr told me this would work" and it did not |
+| 2 | **GPU generation sweep**, one hour each on T4, A10, L4, H100 | ~$60 | The compatibility check maps driver versions to toolkit versions. Wrong in either direction means "cudamgr told me this would work" and it did not |
 | 3 | **Self-hosted GPU CI runner**, one month | ~$180 | GitHub's hosted runners have no GPU, so every release is currently tested on a machine that cannot run CUDA. One month of a small GPU box closes that permanently |
 | 4 | **Independent security review** of the download and extract path | ~$400 | CudaMgr downloads archives from NVIDIA and unpacks them into your home directory. That is the crown-jewel risk, and the zip-slip and checksum tests are yours, not a second pair of eyes'. A focused 1–2 day review by a Rust developer is the highest-value $400 here |
 | 5 | **`cudamgr.dev` + a mailbox**, one year | ~$75 | Product Hunt needs a URL that is not a GitHub repo. A one-pager with the install command and one GIF converts better than the README, and press needs an address that is not a personal Gmail |
@@ -233,17 +233,17 @@ free, topics set, and four gallery images attached.
 | 7 | **Driver-matrix repro box**, one week | ~$120 | For when someone reports "does not work on 535.104". Being able to reproduce beats asking them for logs |
 | 8 | Engineering buffer | ~$215 | A VM that runs over, a second review day, a signing verification that needs a paid identity check |
 
-### Marketing and distribution — ~$1,540
+### Marketing and distribution, ~$1,540
 
 | # | Item | Cost | Why |
 |---|---|---|---|
 | 9 | **90-second demo video**: edit, captions, thumbnail frames | ~$350 | The listing has no video, and a video is the only asset that shows a *switch* happening in real time. Script it and record the terminal yourself; pay only for the edit and captions |
 | 10 | **Thumbnail and social card design** | ~$150 | The thumbnail is the single most-seen pixel of the launch. It is also the one asset a designer improves more than you will in four days |
-| 11 | **Two newsletter slots** — ML/Python developer newsletters | ~$700 | The only paid channel where the audience already compiles CUDA. Rates are quoted per slot and change monthly; confirm before paying, and do not spread this across five cheap placements |
-| 12 | **Reddit ads test** — r/LocalLLaMA and r/MachineLearning | ~$250 | Cheap enough to learn whether cold traffic converts to installs, targeted enough to not be pure waste. Judge it on installs, not impressions |
+| 11 | **Two newsletter slots**. ML/Python developer newsletters | ~$700 | The only paid channel where the audience already compiles CUDA. Rates are quoted per slot and change monthly; confirm before paying, and do not spread this across five cheap placements |
+| 12 | **Reddit ads test**, r/LocalLLaMA and r/MachineLearning | ~$250 | Cheap enough to learn whether cold traffic converts to installs, targeted enough to not be pure waste. Judge it on installs, not impressions |
 | 13 | **Sponsor one adjacent open-source project**, 30 days | ~$90 | Buys a logo in a README read by exactly the right people, and goodwill in a community you are asking to trust a binary |
 
-### Reserve — $200
+### Reserve. $200
 
 Something will need money on the day: a second newsletter slot if the first one
 converts, an unplanned VM, or a paid re-edit of the video after the first
@@ -252,18 +252,18 @@ reaction.
 ### Do not spend it on
 
 Product Hunt upvote services (a terms violation, and the comments notice),
-"hunters for hire", a generic PR agency, or Google Ads on "cuda" — that intent
+"hunters for hire", a generic PR agency, or Google Ads on "cuda", that intent
 is documentation, and $3,000 disappears in a week without a single install.
 
 ### The $0 items that still matter more than the money
 
 1. **A first comment.** Still missing, and still the highest-value thing on the
    page: it is the only place a visitor hears from a person rather than a
-   tagline. Product Hunt flags its absence. Draft is above — put it in your own
+   tagline. Product Hunt flags its absence. Draft is above, put it in your own
    words before it goes public.
-2. ~~Three or more gallery images~~ — done, four are attached: the switch, the
+2. ~~Three or more gallery images~~, done, four are attached: the switch, the
    per-project pin, the one-line install, and `doctor`.
-3. ~~An install that survives two components~~ — done in `v0.1.1`. Installing
+3. ~~An install that survives two components~~, done in `v0.1.1`. Installing
    `11.8` used to abort on a read-only `LICENSE`; that is now a regression test.
 4. **A 60-second screen recording.** The video in item 9; record it in one take
    on a clean terminal, no music, captions only.
@@ -287,7 +287,7 @@ the code that unpacks archives into your home directory, and two or three real
 distribution slots. None of that is what makes the launch succeed. What does is
 that **CudaMgr is the only cross-platform binary in a category of bash scripts**,
 that it needs no root and no 3 GB download, that it verifies every artifact
-against NVIDIA's own SHA256 — and that on launch day you are in the comments
+against NVIDIA's own SHA256, and that on launch day you are in the comments
 answering real questions about CUDA, which almost nobody launching a dev tool
 does well.
 
@@ -295,11 +295,11 @@ does well.
 
 In rough priority order, based on what people will actually ask for:
 
-1. **TensorRT** — cuDNN shipped (`cudamgr cudnn install`); TensorRT is harder than
+1. **TensorRT**, cuDNN shipped (`cudamgr cudnn install`); TensorRT is harder than
    it looks. Its SDK downloads are login-gated, and its only root-free channel is
    a runtime-only wheel with no headers.
 2. **`--json` on `doctor` and `list`** so CudaMgr can be a CI preflight gate.
-3. **Proxy support** — the config keys exist and are currently ignored.
+3. **Proxy support**, the config keys exist and are currently ignored.
 4. **Self-update**.
 5. **Mirrors** for users who cannot reach NVIDIA's CDN directly.
 6. **Drop `chrono`.** RustSec flags it as unmaintained (RUSTSEC-2026-0543); it is

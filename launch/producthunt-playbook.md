@@ -17,11 +17,11 @@ Observed, `top_launch_points` for the ranked products, Pacific days:
 | Wed 2026-12-16 | 378 | 211 | 138 | |
 | Tue 2025-12-23 | 458 | 163 | 98 | same weekday as our launch, last year |
 | Wed 2025-12-24 | 350 | 131 | 85 | Christmas Eve |
-| Sat 2025-12-20 | 443 | 184 | — | only **6 products ranked at all** |
+| Sat 2025-12-20 | 443 | 184 |, | only **6 products ranked at all** |
 | Tue 2025-12-16 | 390 | 155 | 109 | |
 
-Two things fall out of this. Weekends are much cheaper — a Saturday #1 would have
-placed about fifth on the Friday — and the Christmas week is cheap in the same
+Two things fall out of this. Weekends are much cheaper, a Saturday #1 would have
+placed about fifth on the Friday, and the Christmas week is cheap in the same
 way because the field is thin, not because the traffic is bad. The 2025-12-20
 sample of six ranked products is the strongest evidence: fewer launches, less to
 beat.
@@ -35,7 +35,7 @@ it is a far better bet than the same effort on a random Tuesday.
 A blog post ([signals.sh](https://signals.sh/blog/how-many-upvotes-to-hit-1-on-product-hunt-2026))
 puts the Q1-2026 #1 threshold at "~1,000 net upvotes on Wednesday". The observed
 number for the Wednesday we can check was 618 points. Points are not upvotes, so
-the two are not directly comparable — prefer the observed figure and treat the
+the two are not directly comparable, prefer the observed figure and treat the
 vendor's as an upper bound whose source is a launch-planning service.
 
 ## What the ranking actually weighs
@@ -49,7 +49,7 @@ vendor's as an upper bound whose source is a launch-planning service.
   based on upvotes, comments, time since launch, and other signals." Hence the
   first comment ending in a question rather than a request.
 - **Sustained velocity is claimed to beat front-loading** (cited: "average upvotes
-  per hour across the 20-hour window"). Treat as direction, not gospel — the same
+  per hour across the 20-hour window"). Treat as direction, not gospel, the same
   source sells launch-planning services.
 - **Featured products average 620 points, non-featured 119; only ~19% of products
   ever get featured** (cited, 76,822-launch dataset). The badge is most of the
@@ -62,13 +62,13 @@ and PH's own guidance:
 
 - **Gallery carries the explanation.** 1270×760, at least one, three or more
   recommended, one idea per frame, "show the product in use, not just your logo".
-  The **first image is the feed and header image** — it is not a title slide.
+  The **first image is the feed and header image**, it is not a title slide.
 - **The maker comment is the thread's seed.** ≤800 characters, three beats: what
   it does, why it exists, and a call to action that invites a reply. Personal
   voice; developer talking to developers.
 - **A personal account must own the launch.** Company accounts cannot post, vote
   or comment, and new accounts have a waiting period before they can post.
-- **There is no "Launch Now" button any more** — a launch is scheduled or saved as
+- **There is no "Launch Now" button any more**: a launch is scheduled or saved as
   a draft, 12:01 AM PT, and each user can schedule at most two hunts a day.
 - **Reply to everything, fast, all day.** The 20-hour window is the product.
 
@@ -78,13 +78,13 @@ Read from the API today (launch `1371497`, status `scheduled`):
 
 | Asset | State | Verdict |
 |---|---|---|
-| Tagline | `nvm for CUDA — switch toolkit versions in one command`, 53 chars | Good. The top-10 on a normal day is full of "X for Y" analogies and named-competitor framing; this is the same pattern |
+| Tagline | `nvm for CUDA, switch toolkit versions in one command`, 53 chars | Good. The top-10 on a normal day is full of "X for Y" analogies and named-competitor framing; this is the same pattern |
 | Description | 479 chars | At the practical limit, no room for more |
 | Gallery | 6 × 1270×760, all `ready` | Meets the "three or more" bar; every card was re-rendered today so the install card no longer advertises `v0.1.0` and the wrong libc |
 | Thumbnail | set | |
 | Categories | **Command Line Tools only** | Thinnest field on the page. Worth adding `Developer Tools` / `Software Engineering` so we appear in more than one filter |
 | Video | **none** | A 60-second capture of `doctor` → `install` → `nvcc --version` is the one asset type we are missing; video is `videoUrl`, still editable |
-| `commentBody` | **empty** | The single biggest gap — 70% of winners have one, and it cannot be set by API. Paste [`first-comment-short.md`](first-comment-short.md) |
+| `commentBody` | **empty** | The single biggest gap, 70% of winners have one, and it cannot be set by API. Paste [`first-comment-short.md`](first-comment-short.md) |
 | Submission | `no_known_blockers`, no findings | |
 
 ## What we must not do
@@ -113,7 +113,7 @@ Read from the API today (launch `1371497`, status `scheduled`):
 Observed through `mcp_producthunt.get_product_leaderboard` and
 `get_launch`: the point tables and the listing table above.
 
-Cited: [PH help — during and after your launch](https://help.producthunt.com/en/articles/17734397-6-what-to-do-during-and-after-your-launch)
+Cited: [PH help, during and after your launch](https://help.producthunt.com/en/articles/17734397-6-what-to-do-during-and-after-your-launch)
 · [daily.dev dev-tool checklist](https://daily.dev/blog/product-hunt-launch-checklist-developer-tools/)
 · [hackmamba dev-tool launch guide](https://hackmamba.io/developer-marketing/how-to-launch-on-product-hunt/)
 · [signals.sh upvote thresholds](https://signals.sh/blog/how-many-upvotes-to-hit-1-on-product-hunt-2026)

@@ -1,9 +1,9 @@
-# Product Hunt — the long-form maker comment
+# Product Hunt, the long-form maker comment
 
 > **For the paste slot, use [`first-comment-short.md`](first-comment-short.md).**
 > That one is 784 characters, which is what the launch practitioners converge on.
 > This document is 2,904 characters and is the source for the blog announcement
-> and the X thread — the "reuse your first comment as a launch post" advice.
+> and the X thread, the "reuse your first comment as a launch post" advice.
 > Keep it for those; do not paste it into Product Hunt.
 
 Post this **immediately** after the listing goes live, before you reply to
@@ -12,7 +12,7 @@ gap, and it is the only place on the page where a visitor hears from a person
 instead of a tagline.
 
 Written against **0.6.0**, which is what the listing ships with. The version in
-this comment and the version `install.sh` resolves must be the same number — see
+this comment and the version `install.sh` resolves must be the same number, see
 the gate in the notes. It is also the one place the **setup action** gets
 explained, because the listing description is at its character limit and the
 action is the thing a working engineer will act on fastest.
@@ -31,14 +31,14 @@ that your driver caps an older CUDA until *after* the download.
 
 **What CudaMgr does.** One binary, no root, nothing system-wide. `doctor` reads
 your GPU and driver and tells you the newest CUDA you can actually run. `install
-12.6 --minimal` pulls NVIDIA's own redistributables — 82.5 MB instead of 3.3 GB —
+12.6 --minimal` pulls NVIDIA's own redistributables, 82.5 MB instead of 3.3 GB,
 checks every SHA256 against NVIDIA's manifest, and unpacks them under
 `~/.cudamgr`. `cudamgr pin 12.6` writes a `.cuda-version`; the shell hook from
-`cudamgr init` applies it when you `cd`. cuDNN installs the same way — `cudamgr
+`cudamgr init` applies it when you `cd`. cuDNN installs the same way. `cudamgr
 cudnn install 9.5 --cuda 12.6` merges it into the toolkit you already have, so
 the same `eval` finds it.
 
-**New in 0.5 — it works in CI now.** `cudamgr env --shell github` writes bare
+**New in 0.5, it works in CI now.** `cudamgr env --shell github` writes bare
 `KEY=value` lines, so `cudamgr env --shell github >> "$GITHUB_ENV"` is the whole
 integration for any runner. There is also a composite action,
 `cudamgr/setup-cudamgr@v1`, which installs a toolkit without root, exports
@@ -51,7 +51,7 @@ curl -fsSL https://raw.githubusercontent.com/cudamgr/cudamgr/main/install.sh | s
 ```
 
 **Two things I got wrong, and how I found out.** `doctor --json` promised one
-JSON document on stdout — then printed a second one whenever the verdict was
+JSON document on stdout, then printed a second one whenever the verdict was
 "incompatible", which is exactly the machine you most want a report from.
 `jq .` rejected it and my own CI job caught it, because that job had been red for
 an unrelated reason until I fixed the reason. And `doctor` used to suggest
@@ -59,16 +59,16 @@ an unrelated reason until I fixed the reason. And `doctor` used to suggest
 work, it just fails later inside libstdc++. It now names the recipe that does:
 install `g++-13` and pass `-ccbin g++-13`. Both fixes are in today's build.
 
-**Honest about what is still missing.** aarch64 ships as of 0.6.0 — one static
+**Honest about what is still missing.** aarch64 ships as of 0.6.0, one static
 binary, resolving `linux-aarch64` (Jetson) or `linux-sbsa` (Grace/Hopper) per
-component — verified end to end under emulation, not on real ARM hardware yet. No TensorRT yet. cuDNN is verified on Linux x86_64
+component, verified end to end under emulation, not on real ARM hardware yet. No TensorRT yet. cuDNN is verified on Linux x86_64
 only, for both the cuda11 and cuda12 builds; the Windows cuDNN path is written
-but unverified. Nothing here has run a kernel on a GPU *in CI* — hosted runners
+but unverified. Nothing here has run a kernel on a GPU *in CI*, hosted runners
 have none, so the action's test compiles and links a program and asserts the
 driverless path instead. macOS is out of scope because CUDA left macOS after
 10.2.
 
-Tell me what breaks first — that is worth more to me today than an upvote.
+Tell me what breaks first, that is worth more to me today than an upvote.
 
 And what do you use right now to juggle CUDA versions: `update-alternatives`,
 conda, or Docker? Genuinely curious which one I should support best.
@@ -110,7 +110,7 @@ conda, or Docker? Genuinely curious which one I should support best.
   As of 20 Dec it prints `v0.5.9`. Whatever it prints is the number this comment
   must say; if it is older than the last release in `CHANGELOG.md`, cut that
   release rather than editing the comment down. If it prints something older than
-  `v0.5.0`, delete the CI paragraph as well — `env --shell github` did not exist
+  `v0.5.0`, delete the CI paragraph as well. `env --shell github` did not exist
   before it.
 - **The limits paragraph stays.** It is the single most credibility-generating
   block on the page, and it pre-empts the replies that would otherwise be
@@ -120,7 +120,7 @@ conda, or Docker? Genuinely curious which one I should support best.
   genuinely unverified. The "no GPU in CI" line is there for the same reason: a
   reader who assumes a green badge means a tested kernel will find out
   otherwise, and it is better they read it here. If a limit stops being true,
-  delete it — but only then.
+  delete it, but only then.
 - **The closing question is the same one from the plan.** It is concrete, it has
   three named answers, and each answer tells you which competitor to
   differentiate against next.
@@ -130,8 +130,8 @@ conda, or Docker? Genuinely curious which one I should support best.
 1. **Reply within 30 minutes for the first six hours.** On Product Hunt,
    comments carry more ranking weight than upvotes now, and a maker who answers
    is the difference between "featured" and "forgotten".
-2. **Answer the first question with a number.** Whatever it is — install size,
-   supported versions, binary size — if you can measure it, measure it.
+2. **Answer the first question with a number.** Whatever it is, install size,
+   supported versions, binary size, if you can measure it, measure it.
 3. **When someone says "why not just conda / apt / Docker", agree first.** They
    are usually right for their situation. Then name the cases those do not
    cover: Windows, no root, no Docker.

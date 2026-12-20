@@ -8,7 +8,7 @@ the program; [invariants.md](invariants.md) lists what must not regress.
 The index is a directory listing at
 `https://developer.download.nvidia.com/compute/cuda/redist/` (`src/install/redist.rs:13`), and
 one JSON per **full** version sits beside it: `redistrib_12.6.3.json` (`redist.rs:127`). The
-platform key is compile-time — `linux-x86_64` or `windows-x86_64` (`redist.rs:15-19`) — so
+platform key is compile-time. `linux-x86_64` or `windows-x86_64` (`redist.rs:15-19`), so
 `host_is_supported` (`redist.rs:25-27`) gates the plan ([platforms.md](platforms.md)).
 
 The JSON is an object whose top-level keys are components; `release_date`, `release_label` and
@@ -50,11 +50,11 @@ artifact's URL (`install/mod.rs:79`) and `required_driver`/`dependencies` are al
 `--minimal` is `MINIMAL_COMPONENTS` only; the default adds the maths libraries
 (`redist.rs:242-245`); `--full` is everything not `ALWAYS_SKIPPED` (`:241`). Matching is
 name-or-`_`/`-`-suffix, never a substring (`:256-263`), so `cuda_cudart` cannot drag in a longer
-key — pinned by `component_matching_is_not_a_substring_match` (`redist.rs:505`).
+key, pinned by `component_matching_is_not_a_substring_match` (`redist.rs:505`).
 
 **One documentation drift.** [invariants.md](invariants.md) says `Minimal` and `Toolkit` exclude
 `cuda_driver`; the code *includes* it (`redist.rs:207`). What is excluded is `nvidia_driver` and
-`nvidia_fs` (`:183-184`) — the driver itself, not the stub library a toolkit links against. The
+`nvidia_fs` (`:183-184`), the driver itself, not the stub library a toolkit links against. The
 intent holds, the sentence names the wrong component.
 `profiles_exclude_the_driver_and_heavy_tools` (`redist.rs:478`) pins all three profiles
 against `nvidia_driver`, `nsight_compute` and `cuda_documentation`;
@@ -75,7 +75,7 @@ final path is always complete (`part_path`, `:256`). A non-empty `.part` is resu
   another unit, a backwards range, and a range that extends past its representation.
 - `placement` (`:371`) then decides: a 200 is `Restart` (the server ignored the range, so the
   bytes on disk go), a 206 whose `start` equals the length on disk is `Resume`, a 206 whose
-  `start` is 0 is also `Restart`, and anything else is `Unusable` — that attempt is failed and
+  `start` is 0 is also `Restart`, and anything else is `Unusable`, that attempt is failed and
   the prefix discarded rather than appending bytes at an offset nothing justifies.
 
 The digest covers the whole artifact exactly once. `PartFile::open_resumed` (`:559`) hashes the
@@ -87,14 +87,14 @@ archive: the digest is finalised in `PartFile::seal` and compared by `check_dige
 Sizes stay enforced in three places: an artifact whose advertised length exceeds 16 GiB is refused
 before a byte is read; the stream aborts mid-transfer at the same ceiling (`Transfer::run`, `:661`; `MAX_ARTIFACT_BYTES`
 at `:38`); and the final length must equal the manifest `size` when one is published, or the length
-the headers implied otherwise. A manifest size the server contradicts is a `Permanent` failure —
-the artifact on offer is not the one whose checksum we hold — while a body that arrives short is
+the headers implied otherwise. A manifest size the server contradicts is a `Permanent` failure,
+the artifact on offer is not the one whose checksum we hold, while a body that arrives short is
 `Transient`, because that is precisely what a resume fixes.
 
 Retries (`:135`) are three attempts with 500 ms then 1 s of backoff (`retry_backoff`, `:443`).
 `Failure` carries the decision with the error: I/O, connection reset, timeout, 408, 429 and 5xx are
 transient and keep the `.part`; 404 and friends, a checksum mismatch, a size violation and a rename
-that fails after a complete transfer are permanent. The last one is deliberate — the bytes are
+that fails after a complete transfer are permanent. The last one is deliberate, the bytes are
 already whole, and retrying would ask for a range at the full length, take a 416, and discard the
 download. A checksum mismatch deletes the `.part` **and** the destination (`Transfer::publish`,
 `:791`), because bytes that failed verification must not survive to be resumed from.
@@ -109,7 +109,7 @@ artifact with no checksum.
 stem>_extract` (`:293`) by extension: `.zip` → `extract_zip` (`:295`), `.xz`/`.tar.xz` →
 `extract_tar_xz` (`:297`), anything else is an error (`:299-305`). It then takes the single
 top-level directory if there is one (`:322-332`) and, when that directory is literally `bin`,
-`lib` or `include`, merges into `target/bin` etc. rather than `target` (`:336-345`) — that is
+`lib` or `include`, merges into `target/bin` etc. rather than `target` (`:336-345`), that is
 what keeps `nvcc` at `<prefix>/bin/nvcc` for both layouts. Staging is removed (`:348`).
 
 Every entry path passes `safe_relative_path` (`:438-464`), which normalises `\` to `/`,
@@ -134,7 +134,7 @@ wins.
 `ensure_lib64_symlink` (`:513-519`) creates `lib64 -> lib` when `lib` exists and `lib64` does
 not, because redist archives ship only `lib/` while build systems expect `lib64`. It is
 Unix-only; on Windows the gate makes it a no-op (`:521-522`). Contrast `session.rs:193-207`,
-which discovers `lib64`, `lib`, `lib32` at render time —
+which discovers `lib64`, `lib`, `lib32` at render time,
 [shell-activation.md](shell-activation.md).
 
 ## Failure semantics
@@ -167,14 +167,14 @@ Four channels, and only three of them work today. This is worth writing down
 because the fourth is configured and waiting on one thing outside the repo.
 
 **`install.sh` / `install.ps1`** resolve `/releases/latest` and download
-`cudamgr-<target>` — the extension-less prefix asset, not the archive. Linux
+`cudamgr-<target>`, the extension-less prefix asset, not the archive. Linux
 defaults to `x86_64-unknown-linux-musl` and `CUDAMGR_LIBC=gnu` opts into the
 native build; Windows takes `cudamgr-x86_64-pc-windows-msvc.exe`. Both verify
 against `SHA256SUMS` and abort on mismatch (`invariants.md`).
 
 **Direct download.** Every release publishes, per target, a bare binary and a
 tarball (or `.zip` on Windows) holding `cudamgr` or `cudamgr.exe` at the root
-next to `LICENSE`. The archives have **no version in the filename** —
+next to `LICENSE`. The archives have **no version in the filename**,
 `cudamgr-x86_64-unknown-linux-musl.tar.gz`, not `cudamgr-0.5.10-…`. That is not
 the shape most tools assume, which is the whole reason the next channel needs
 config.
@@ -182,7 +182,7 @@ config.
 **`cargo install --path .`** from a checkout, for contributors and for anyone
 whose platform has no prebuilt asset.
 
-**`cargo binstall cudamgr`** — configured in `Cargo.toml` under
+**`cargo binstall cudamgr`**, configured in `Cargo.toml` under
 `[package.metadata.binstall]`, **inactive until the crate is published to
 crates.io**, because binstall reads that metadata from the registry. The
 overrides exist for two specific reasons: binstall's default URL template is
@@ -196,7 +196,7 @@ declared `bin-dir` member exists in each archive and runs
 unsupported target (`aarch64-unknown-linux-gnu`) returns 404, so binstall fails
 the download and says so instead of silently building from source.
 
-What that does **not** prove is the binstall run itself — there is no registry
+What that does **not** prove is the binstall run itself, there is no registry
 entry to read the metadata from yet. When the crate is published, the check is
 `cargo binstall cudamgr --dry-run` on a clean host, then the same on Windows. Do
 not add `cargo binstall` to the README install section before that passes; it

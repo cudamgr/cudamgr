@@ -1,4 +1,4 @@
-# X / Twitter thread — CudaMgr
+# X / Twitter thread. CudaMgr
 
 Twelve posts. Every claim verified against the repo. Text is plain: X does not
 render markdown, so nothing here needs backticks stripped before pasting.
@@ -12,7 +12,7 @@ are under 280.
 
 ---
 
-**1/13 — 246 chars**
+**1/13, 246 chars**
 
 Your machine has one nvcc. Your repos want different ones.
 
@@ -22,7 +22,7 @@ One binary. Linux and Windows.
 
 ---
 
-**2/13 — 248 chars**
+**2/13, 248 chars**
 
 The failure mode is quiet.
 
@@ -30,7 +30,7 @@ Two toolkits installed, one nvcc on PATH, and nothing tells you which one won un
 
 ---
 
-**3/13 — 252 chars**
+**3/13, 252 chars**
 
 nvidia-smi says "CUDA Version: 12.4".
 
@@ -40,7 +40,7 @@ Two different numbers that get confused constantly. cudamgr doctor prints the se
 
 ---
 
-**4/13 — 209 chars**
+**4/13, 209 chars**
 
 No sudo, nothing system-wide.
 
@@ -48,7 +48,7 @@ Toolkits unpack under ~/.cudamgr/versions. Locked-down work laptop, no Docker, n
 
 ---
 
-**5/13 — 269 chars**
+**5/13, 269 chars**
 
 A tool that downloads archives and unpacks them into your home directory should show its work.
 
@@ -56,13 +56,13 @@ Every artifact is checked against the SHA256 NVIDIA publishes in its redist mani
 
 ---
 
-**6/13 — 250 chars**
+**6/13, 250 chars**
 
 It is machine-readable now, which is the part CI needs.
 
 cudamgr doctor --json prints one JSON document and nothing else. Gate on the GPU and driver before spending 700 MB on a toolkit your machine cannot run. Failures keep the same shape and exit 1.
 
-**7/13 — 175 chars**
+**7/13, 175 chars**
 
 .nvmrc, but for CUDA.
 
@@ -72,7 +72,7 @@ Two repos, two toolkits, one shell, no export, no restart.
 
 ---
 
-**8/13 — 194 chars**
+**8/13, 194 chars**
 
 Every other CUDA switcher is a bash script.
 
@@ -80,7 +80,7 @@ On Windows you get a 3 GB .exe per version and PATH archaeology in the registry.
 
 ---
 
-**9/13 — 272 chars**
+**9/13, 272 chars**
 
 Install profiles, because 3.3 GB is a lot to find out you did not want.
 
@@ -90,7 +90,7 @@ install --dry-run prints the plan and downloads nothing. A dropped transfer resu
 
 ---
 
-**10/13 — 237 chars**
+**10/13, 237 chars**
 
 Jetson and Grace are NVIDIA users too, and CudaMgr refused them until this week.
 
@@ -98,7 +98,7 @@ Jetson and Grace are NVIDIA users too, and CudaMgr refused them until this week.
 
 ---
 
-**11/13 — 216 chars**
+**11/13, 216 chars**
 
 cuDNN now installs. cudamgr cudnn install 9.5 --cuda 12.6 drops it into the toolkit you already have, so the same eval finds it.
 
@@ -111,7 +111,7 @@ What it still does not do:
 
 ---
 
-**12/13 — 264 chars**
+**12/13, 264 chars**
 
 The wall nobody warns you about:
 
@@ -123,7 +123,7 @@ cudamgr doctor says so before the download.
 
 ---
 
-**13/13 — 274 chars (X counts each URL as 23, so this posts far shorter)**
+**13/13, 274 chars (X counts each URL as 23, so this posts far shorter)**
 
 Install:
 
@@ -137,7 +137,7 @@ What do you actually use to juggle CUDA versions - update-alternatives, conda, o
 
 ## Notes for the person posting
 
-- **Hashtag:** none included. If you want one, put #CUDA on post 11 only —
+- **Hashtag:** none included. If you want one, put #CUDA on post 11 only,
   never on post 1, where it reads as reach-bait.
 - **Post 1 must survive being screenshotted alone.** Do not merge it with post 2.
 - **Post 3 is the one that gets quote-tweeted.** The nvcc-versus-nvidia-smi
@@ -155,11 +155,11 @@ What do you actually use to juggle CUDA versions - update-alternatives, conda, o
 - **Post 10 is non-negotiable.** Stating the limits up front is what makes the
   rest of the thread credible, and it pre-empts the gotcha replies. It now leads
   with cuDNN shipping and keeps three limits: TensorRT, unproven-on-real-ARM, macOS.
-  aarch64 is no longer a limit — it ships — so it moved out of the list and into the
+  aarch64 is no longer a limit, it ships, so it moved out of the list and into the
   news; what remains in its place is the honest version, that the ARM build has only
   run under emulation. Resumable
   downloads shipped too, so they moved out of this post; the one clause about
-  them lives in post 9. Do not trim the list to make room for the news — the list is
+  them lives in post 9. Do not trim the list to make room for the news, the list is
   the reason the news is believable.
 - **Post 11's question is the point of the thread.** Reply to everyone who
   answers it; that is where the installs come from.

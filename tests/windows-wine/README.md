@@ -18,7 +18,7 @@ the shipped Windows binary runs, and its Windows branch is the one that runs.
 ## What it actually proves
 
 - The binary starts. Before `0.5.7` it would not have, on any machine without the
-  Visual C++ redistributable — see [platforms.md](../../docs/kb/platforms.md).
+  Visual C++ redistributable, see [platforms.md](../../docs/kb/platforms.md).
 - `init` renders **PowerShell**, not bash. That branch is chosen by
   `cfg(windows)` in `src/config/session.rs`, and it is the one piece of Windows
   behaviour that produced a wrong answer in a bug report before.
@@ -39,6 +39,6 @@ this runs weekly and on `workflow_dispatch` (`.github/workflows/windows-wine.yml
 ## One trap, recorded because it wasted a run
 
 `mktemp -d` creates a `0700` directory. The Wine image runs as an unprivileged
-user, so it cannot traverse that directory even though Docker mounted it as root —
+user, so it cannot traverse that directory even though Docker mounted it as root,
 and the symptom is not "permission denied", it is Wine printing nothing at all,
 so four assertions fail with empty output. The script `chmod 755`s its workspace.

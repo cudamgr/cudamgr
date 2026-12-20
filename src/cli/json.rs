@@ -111,7 +111,7 @@ impl<T: Serialize> Envelope<T> {
     }
 }
 
-/// The envelope for something that did not produce a payload — a failure, or a
+/// The envelope for something that did not produce a payload, a failure, or a
 /// command like `current` with nothing installed. `T` is inferred as `()`.
 pub fn failure(command: &'static str, error: ErrorBody) -> Envelope<()> {
     Envelope {
@@ -256,7 +256,7 @@ mod tests {
     #[test]
     fn every_error_variant_has_a_distinct_token() {
         // A duplicate token would make `error.kind` useless for automation, and a
-        // missing arm would not compile — this guards the duplicate case.
+        // missing arm would not compile, this guards the duplicate case.
         let variants = [
             CudaMgrError::Cli(String::new()),
             CudaMgrError::Io(std::io::Error::other("io")),

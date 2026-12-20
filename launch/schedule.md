@@ -1,4 +1,4 @@
-# Launch schedule — Wednesday 23 December 2026, 00:01 PT
+# Launch schedule. Wednesday 23 December 2026, 00:01 PT
 
 Listing 1371497 · *Command Line Tools* · free · "nvm for CUDA – switch toolkit
 versions in one command"
@@ -13,8 +13,8 @@ entire launch day is an afternoon-then-next-morning rather than an all-nighter.
 
 | Time | Task |
 |---|---|
-| Any | **Go/no-go gate — run 20 Dec, verdict GO: see [`docs/audits/go-no-go.md`](../docs/audits/go-no-go.md).** `curl -s https://api.github.com/repos/cudamgr/cudamgr/releases/latest \| grep tag_name` must report the same version as `CHANGELOG.md`'s newest entry (at the 20 Dec run: `v0.6.4`). The maker comment and the installer must name the same version, or the comment promises a build the script will not install. Re-check on the morning of the launch — releases move, this line does not. |
-| Any | **Upload the video.** [`launch/youtube-upload.md`](youtube-upload.md) has the title, description, tags and settings, all measured. Then set `videoUrl` on listing `1371497` — empty, and the field is the difference between a launch that converts and one that looks abandoned. |
+| Any | **Go/no-go gate, run 20 Dec, verdict GO: see [`docs/audits/go-no-go.md`](../docs/audits/go-no-go.md).** `curl -s https://api.github.com/repos/cudamgr/cudamgr/releases/latest \| grep tag_name` must report the same version as `CHANGELOG.md`'s newest entry (at the 20 Dec run: `v0.6.4`). The maker comment and the installer must name the same version, or the comment promises a build the script will not install. Re-check on the morning of the launch, releases move, this line does not. |
+| Any | **Upload the video.** [`launch/youtube-upload.md`](youtube-upload.md) has the title, description, tags and settings, all measured. Then set `videoUrl` on listing `1371497`, empty, and the field is the difference between a launch that converts and one that looks abandoned. |
 | Any | `curl -fsSL …/install.sh \| sh` on a **clean VM** with no Rust and no CUDA. Then run `cudamgr --version`. If this fails, postpone. Already passed on `0.6.4` in an empty `HOME` with the binary landing in `~/.local/bin`; this row is the second pair of eyes, on a machine that is not this one. |
 | Any | Run `install 12.6 --minimal`, `pin`, `env`, `current`, `uninstall` end to end and screen-record it, even if only as a fallback clip. |
 | Any | Ask the Product Hunt listing to be re-checked: gallery order, video, tagline, the URL, and that the install command in the description is the current one. |
@@ -33,7 +33,7 @@ a launch two weeks late, because the people who bounce do not come back.
 - [ ] Listing preview loaded in one tab, `first-comment.md` in another.
 - [ ] Phone on charge, notifications on, water and food in reach. You are here
       for six hours.
-- [ ] Logged in as the maker account — not a second account.
+- [ ] Logged in as the maker account, not a second account.
 - [ ] Terminal open with the demo commands ready to re-run if asked.
 
 ---
@@ -47,10 +47,10 @@ a launch two weeks late, because the people who bounce do not come back.
 | **00:30** | 14:00 | First reply sweep. Answer everything, however small. Do not paste the install command again unless asked. |
 | **01:00** | 14:30 | Post the thread on X? **No.** X and HN are for the 24th. Today is Product Hunt only. |
 | **02:00** | 15:30 | Second sweep. Reply within 30 minutes from here on. |
-| **03:00** | 16:30 | Check the ranking page. If you are outside the top ten on the day, do not panic — it reflects when the US wakes up, not the product. |
+| **03:00** | 16:30 | Check the ranking page. If you are outside the top ten on the day, do not panic, it reflects when the US wakes up, not the product. |
 | **04:00** | 17:30 | Sweep. This is when the first substantive technical questions arrive. Answer them with numbers. |
-| **05:00** | 18:30 | Sweep. Post one comment of your own with something genuinely new — e.g. the `0444` read-only `LICENSE` bug from `CHANGELOG.md`. It is the most interesting thing you can say about the code. |
-| **06:00** | 19:30 | **Six hours done.** The obligation is met. Note any recurring question verbatim in a file — that list is your roadmap for the week. |
+| **05:00** | 18:30 | Sweep. Post one comment of your own with something genuinely new, e.g. the `0444` read-only `LICENSE` bug from `CHANGELOG.md`. It is the most interesting thing you can say about the code. |
+| **06:00** | 19:30 | **Six hours done.** The obligation is met. Note any recurring question verbatim in a file, that list is your roadmap for the week. |
 | **09:00** | 22:30 | Short sweep. Triage anything that looks like a real bug. |
 | **12:00** | 01:30 (+1d) | US morning. Highest-traffic window. Be awake if you can, sweep if you cannot. |
 | **15:00** | 04:30 | Asleep is fine. Reply on waking. |
@@ -79,7 +79,7 @@ from. **One channel per day**, never two on the same day.
 | Date | Channel | Notes |
 |---|---|---|
 | **Thu 24 Dec** | **Hacker News** (`Show HN`, `LAUNCH.md` → `hacker-news.md`) | Post ~06:00 PT / 19:30 IST so the US morning catches it. Title option 1. Empty `url` field, link in body. |
-| **Thu 24 Dec** | **X thread** (`x-thread.md`) | Same day is fine — different audience, and the thread links to the HN post rather than competing with it. |
+| **Thu 24 Dec** | **X thread** (`x-thread.md`) | Same day is fine, different audience, and the thread links to the HN post rather than competing with it. |
 | **Fri 25 Dec** | **Nothing** | Christmas Day. Monitor replies only. Anything you publish today is read by nobody and looks like you were told to publish it. |
 | **Sat 26 Dec** | **dev.to** (`devto-article.md`) | Evergreen, indexed, and gives every later reply something to link to instead of re-explaining. |
 | **Sat 26 Dec** | **r/cuda** (`reddit.md` §3) | Small, technical, forgiving of a tool post if the internals are real. Ask for corrections on the component table. |

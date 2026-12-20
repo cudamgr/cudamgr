@@ -14,7 +14,7 @@ Three things happen before any handler runs.
    `EnvFilter` from `RUST_LOG` and falls back to `warn`, not `error`, so the
    pipeline's `tracing::warn!` lines (a missing checksum, an unreadable registry)
    are visible without configuration. `main.rs:20` attaches
-   `.with_writer(std::io::stderr)`, because stdout carries command output —
+   `.with_writer(std::io::stderr)`, because stdout carries command output,
    `cudamgr env` prints shell code there (`commands.rs:975`).
 2. **clap parses** (`main.rs:23`). Usage errors exit 2 before any handler runs;
    `tests/cli_integration_test.rs:118-127` pins that code.
@@ -50,7 +50,7 @@ forward the inner message verbatim, so the dedup is load-bearing, not cosmetic.
 | `init` | `InitHandler` `:1098`, `:1110` | prints the hook |
 | `logs` | `LogsHandler` `:1537` | `hide = true` (`:43`); returns "not yet implemented" (`:1553-1557`) |
 
-`logs` is hidden and unimplemented. Never ask a user for its output — see
+`logs` is hidden and unimplemented. Never ask a user for its output, see
 [triage.md](triage.md).
 
 ## Module map

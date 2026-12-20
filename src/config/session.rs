@@ -4,7 +4,7 @@
 //! This is the heart of "switch versions", and it is deliberately pure: given a
 //! working directory and a registry it decides what is active, and given an
 //! install path it prints shell code. No process-wide `setenv`, which would be
-//! invisible to the parent shell anyway — a CLI cannot change its caller's
+//! invisible to the parent shell anyway, a CLI cannot change its caller's
 //! environment, so it must *print* the change and let the shell apply it.
 
 use crate::error::{ConfigError, CudaMgrResult, VersionError};
@@ -209,7 +209,7 @@ fn trim_trailing_separators(value: &str) -> &str {
 
 /// Library directories that actually exist inside a CUDA install.
 ///
-/// NVIDIA's redistributable archives place shared libraries in `lib/` — there
+/// NVIDIA's redistributable archives place shared libraries in `lib/`, there
 /// is no `lib64/`, unlike the `.run` installers. Hardcoding `lib64` here would
 /// produce an environment where `libcudart.so` cannot be found at runtime, so
 /// the directories are discovered rather than assumed.
@@ -333,7 +333,7 @@ $env:Path = (@({bin_q}) + ($env:Path -split ';' | Where-Object {{ $_ -and ($_ -n
         Shell::Github => {
             // A runner reads this file literally: `KEY=value`, everything after
             // the first `=` taken verbatim, no quotes, no expansion. So this arm
-            // emits raw paths and nothing else — every quoting rule the other
+            // emits raw paths and nothing else, every quoting rule the other
             // dialects follow is wrong here.
             //
             // `PATH` is deliberately absent. GitHub ignores a PATH set through
@@ -747,7 +747,7 @@ mod tests {
         assert!(!patterns.iter().any(|p| wildcard_matches(p, sibling)));
     }
 
-    /// Activating twice must leave one entry, not two — the filter has to strip
+    /// Activating twice must leave one entry, not two, the filter has to strip
     /// the copy the first activation prepended.
     #[test]
     fn powershell_double_activation_keeps_one_entry() {
@@ -910,7 +910,7 @@ mod tests {
     }
 
     /// `eval "$(cudamgr env)"` must not fail a shell that has `set -e` and
-    /// `pipefail` on — which is every CI job and most well-written scripts.
+    /// `pipefail` on, which is every CI job and most well-written scripts.
     ///
     /// It did. `_cudamgr_path` filters entries through `grep -vF`, and `grep`
     /// exits 1 when it filters *everything out*. Under `pipefail` that fails the

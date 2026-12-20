@@ -489,7 +489,7 @@ mod completions {
         let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
         if stderr.is_empty() {
             // bash prints a diagnostic for every syntax error, so an empty
-            // stderr means the invocation itself failed — do not turn a harness
+            // stderr means the invocation itself failed, do not turn a harness
             // problem into a red build, and do not claim a pass either.
             eprintln!(
                 "no diagnostic from `bash -n` (exit {}), so this says nothing about the script",

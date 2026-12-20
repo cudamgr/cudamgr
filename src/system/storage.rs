@@ -170,7 +170,7 @@ impl StorageInfo {
     ///
     /// The cmdlet only understands a drive letter. A UNC path
     /// (`\\server\share\...`), a volume mounted into a folder, or a relative path
-    /// has none — asking PowerShell anyway returned an empty string that failed
+    /// has none, asking PowerShell anyway returned an empty string that failed
     /// later as "EOF while parsing a value", which told the user nothing.
     #[cfg(any(windows, test))]
     fn drive_letter_for(path: &Path) -> Option<char> {

@@ -1,6 +1,6 @@
 # cuDNN support
 
-Status: **implemented** in `src/install/cudnn.rs` — see [What was built](#what-was-built).
+Status: **implemented** in `src/install/cudnn.rs`, see [What was built](#what-was-built).
 This file records what was checked against NVIDIA's servers on 2026-12-19, so the
 implementation started from facts instead of a guess about where cuDNN lives.
 
@@ -49,7 +49,7 @@ Three properties matter:
 1. **`sha256` is published per artifact**, so the existing verification gate
    works unchanged. `Artifact` already carries `sha256`, `size` and
    `relative_path`; only the manifest fetch and the key layout differ.
-2. **`size` is a string, not a number** — `"726582316"`. Parsing it as `u64`
+2. **`size` is a string, not a number**. `"726582316"`. Parsing it as `u64`
    directly will fail; the CUDA manifests use the same string convention, so
    check how `redist.rs` handles it before writing new code.
 3. **Variants are keyed by CUDA major** (`cuda11`, `cuda12`), not by full version.
@@ -75,7 +75,7 @@ the default install.
   a hard error rather than a zero; an entry without a usable `sha256` is refused;
 - the archive is downloaded and verified through `PackageDownloader` (the one
   streamed-digest comparison), extracted by `extract_archive` (the CUDA path's
-  `safe_relative_path`, symlink and byte-budget guards), and only then merged —
+  `safe_relative_path`, symlink and byte-budget guards), and only then merged,
   a journaled merge that puts back every file it replaced, so a failed download,
   a checksum mismatch or a failed merge all leave the toolkit as it was;
 - **layout:** `include/cudnn*.h` and `lib/libcudnn*` are merged into the CUDA
@@ -91,7 +91,7 @@ Re-checked against NVIDIA's servers on 2026-12-19 while implementing:
 `cuda_variant` and the per-platform keys really do differ. The first 4 MB of the
 9.5.0.50 `cuda12` archive decode to a single wrapper directory,
 `cudnn-linux-x86_64-9.5.0.50_cuda12-archive/`, containing `lib/`. **A full archive
-download was not run** while implementing — that is still unverified.
+download was not run** while implementing, that is still unverified.
 
 ## Design sketch (superseded)
 
@@ -120,7 +120,7 @@ about".
 ## What is still unknown
 
 - Where the cuDNN manifest index lives (whether `redist/` has an index listing
-  versions the way the CUDA one does) — the directory listing at
+  versions the way the CUDA one does), the directory listing at
   `compute/cudnn/redist/` returned `200` with 15 KB of HTML, so it is crawlable,
   but a JSON index was not confirmed.
 - Whether `cudnn_samples` should ever be installed (probably not; the CUDA

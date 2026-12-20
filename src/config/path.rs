@@ -36,7 +36,7 @@ fn user_path_is_expandable(env: &winreg::RegKey) -> bool {
 ///
 /// Writing a `REG_EXPAND_SZ` PATH back as `REG_SZ` turns every `%VAR%` entry into
 /// a literal directory name, which silently removes those tools from the user's
-/// `PATH` — so the original type is honoured, and a plain value that genuinely
+/// `PATH`, so the original type is honoured, and a plain value that genuinely
 /// carries a reference is promoted rather than flattened.
 #[cfg(windows)]
 fn write_user_path(env: &winreg::RegKey, value: &str, was_expandable: bool) -> std::io::Result<()> {
@@ -67,7 +67,7 @@ fn write_user_path(env: &winreg::RegKey, value: &str, was_expandable: bool) -> s
 ///
 /// `var_os` rather than `var`: `var` returns `NotUnicode` as soon as one entry is
 /// not valid UTF-8, and `unwrap_or_default()` then reported an **empty** `PATH`
-/// — a machine with a single odd directory in `PATH` looked like one with none.
+///, a machine with a single odd directory in `PATH` looked like one with none.
 fn process_path_entries() -> Vec<PathBuf> {
     std::env::var_os("PATH")
         .map(|value| std::env::split_paths(&value).collect())
@@ -97,8 +97,8 @@ fn normalised_path(path: &Path) -> String {
 
 /// Whether two `PATH` entries name the same directory.
 ///
-/// On Unix the comparison stays byte-exact — `/opt/cuda` and `/opt/CUDA` are two
-/// directories — and the canonicalised tie-break in `is_cuda_in_path` handles
+/// On Unix the comparison stays byte-exact. `/opt/cuda` and `/opt/CUDA` are two
+/// directories, and the canonicalised tie-break in `is_cuda_in_path` handles
 /// symlinked toolkits.
 fn same_path_entry(a: &Path, b: &Path) -> bool {
     if cfg!(windows) {
@@ -245,8 +245,8 @@ impl PathManager {
     /// On Windows this answers "will a new terminal **or** this shell see it":
     /// the registry is what a new terminal inherits, and the process environment
     /// is what the shell that ran `use` still holds. Reading only the registry
-    /// made `use` print "added to your user PATH" and `current` — from the same
-    /// shell, in the same second — answer "not on PATH", because the write lands
+    /// made `use` print "added to your user PATH" and `current`, from the same
+    /// shell, in the same second, answer "not on PATH", because the write lands
     /// in `HKCU\Environment` and the running process's copy never changes.
     pub fn get_current_path(&self) -> CudaMgrResult<Vec<PathBuf>> {
         #[cfg(windows)]

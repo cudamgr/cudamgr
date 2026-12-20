@@ -21,33 +21,33 @@ grep -rc '#\[test\]\|#\[tokio::test\]' src tests --include=*.rs | awk -F: '{s+=$
 | Shell suites, outside `cargo test` | `tests/install-sh/run.sh`, `tests/install-ps1/run.sh` (CI job `installers, off their platforms`) | both installers: `install.sh` against a local server, `install.ps1` under `pwsh` against the real release files |
 
 At the time of writing: 124 `#[test]` and 6 `#[tokio::test]` in `src/`, 10 in `tests/`. The CLI
-tests spawn the built binary rather than `cargo run`, which the module docstring justifies —
+tests spawn the built binary rather than `cargo run`, which the module docstring justifies,
 `cargo run` deadlocks on the package-cache lock (`tests/cli_integration_test.rs:1-5`).
 
 ## What the categories are
 
-- **Argument surface** — `--help` documents every subcommand (`cli_integration_test.rs:28-50`),
+- **Argument surface**: `--help` documents every subcommand (`cli_integration_test.rs:28-50`),
   every `--help` builds (`:91-116`, a guard against clap id conflicts that only panic in debug
   builds), unknown subcommands exit 2 (`:118-127`), an invalid version is rejected before any
   network call (`:129-142`), `--version` prints the crate version (`:52-62`), and
   `install --help` must not advertise a flag it ignores (`:74-86`). Per-args validation and the
   existence of each handler: `src/cli/tests.rs:5-71`.
-- **Path safety** — `safe_relative_path` accepts normal entries and rejects escapes in both
+- **Path safety**: `safe_relative_path` accepts normal entries and rejects escapes in both
   separator spellings (`install/mod.rs:609-668`); zip traversal is refused while normal entries
   still extract (`:671-723`).
-- **The 0444 replacement** — a read-only `LICENSE` replaced through both the zip path and the
+- **The 0444 replacement**: a read-only `LICENSE` replaced through both the zip path and the
   merge (`install/mod.rs:726-774`), see [invariants.md](invariants.md).
-- **Guard rollback** — an armed guard removes the prefix, a disarmed one keeps it
+- **Guard rollback**: an armed guard removes the prefix, a disarmed one keeps it
   (`install/mod.rs:777-801`).
-- **Manifest and profiles** — platform extraction, checksum normalisation, filename rejection,
+- **Manifest and profiles**: platform extraction, checksum normalisation, filename rejection,
   size labels, profile membership, non-substring matching, `total_size` giving up on an unknown
   size, version-index parsing and dedup (`install/redist.rs:401-562`).
-- **Checksums** — verify and reject paths, plus `format_bytes` (`install/downloader.rs`).
-- **Shell rendering** — the table at the end of [shell-activation.md](shell-activation.md).
-- **Detection parsing** — `os-release` and `lsb_release` fixtures (`system/platform_tests.rs`,
+- **Checksums**: verify and reject paths, plus `format_bytes` (`install/downloader.rs`).
+- **Shell rendering**: the table at the end of [shell-activation.md](shell-activation.md).
+- **Detection parsing**: `os-release` and `lsb_release` fixtures (`system/platform_tests.rs`,
   `system/tests.rs`), driver→CUDA mapping, GPU parsing including mock `nvidia-smi` output
   (`system/gpu.rs`), toolkit discovery and dedup (`system/cuda.rs`).
-- **State** — registry add/remove/find, corrupt-file quarantine, and atomic write leaving no
+- **State**: registry add/remove/find, corrupt-file quarantine, and atomic write leaving no
   temp files (`version/registry.rs`, `fsutil.rs:84-140`).
 
 ## The isolation trick
@@ -58,7 +58,7 @@ Two environment variables relocate two different pieces of state, read in differ
 |---|---|---|
 | Toolkit tree, config, download cache | `$HOME` → `~/.cudamgr` | `config/types.rs:38-47`, `:60-61` |
 | `registry.json` | `dirs::data_local_dir()` → `$XDG_DATA_HOME/cudamgr` when set, else `$HOME/.local/share/cudamgr` | `version/registry.rs:24-28` |
-| `compatibility.json` cache, `download` output | hardcoded `$HOME/.local/share/cudamgr` — **ignores** `XDG_DATA_HOME` | `system/compatibility.rs:129-157`, `commands.rs:1365-1370` |
+| `compatibility.json` cache, `download` output | hardcoded `$HOME/.local/share/cudamgr`. **ignores** `XDG_DATA_HOME` | `system/compatibility.rs:129-157`, `commands.rs:1365-1370` |
 
 Neither variable alone is enough. `HOME` moves the toolkit tree; `XDG_DATA_HOME` moves the
 registry; the compatibility cache follows only `HOME`. Set both, as the v0.1.1 verification run
@@ -116,18 +116,18 @@ directories, so deleting them is a complete cleanup.
    accepts, because `apt-get install g++` in `ubuntu:24.04` gives gcc 13 and CUDA 11.8 refuses
    anything past gcc 11.
 2. **Real Windows and registry semantics.** The in-crate PowerShell tests are Rust models of
-   `-like` and of the filter (`session.rs:563-604`); `write_user_path` has no unit test at all —
+   `-like` and of the filter (`session.rs:563-604`); `write_user_path` has no unit test at all,
    `path.rs:227-247` tests only `has_expansion_reference`. CI runs `cargo test` on
    `windows-latest` (`ci.yml`), so `cfg(windows)` code compiles and any test that reaches it
    runs, but none reaches the registry write.
 
    **What changed:** `install.ps1` is now *executed*, off Windows, by
-   `tests/install-ps1/run.sh` — PowerShell 7 ships on Ubuntu runners. The network and
+   `tests/install-ps1/run.sh`. PowerShell 7 ships on Ubuntu runners. The network and
    `HKCU:\Environment` are mocked; the installer's own version resolution, `SHA256SUMS`
    lookup, `Get-FileHash`, move and PATH branch selection all run for real, and the three
    refusal paths are asserted to leave no binary behind. The registry type is now exercised too: that script seeds
    `HKCU\Environment\Path` as `REG_EXPAND_SZ`, runs `use` (the published `.exe`), and requires
-   the type and its `%VAR%` entries to survive — plus the mirror case, a plain `REG_SZ` PATH that
+   the type and its `%VAR%` entries to survive, plus the mirror case, a plain `REG_SZ` PATH that
    must stay `REG_SZ` with a literal `100%done` intact. Wine is not Windows and does not claim to
    be, but these are the real `winreg` calls rather than a model of them. See [platforms.md](platforms.md).
 
@@ -144,7 +144,7 @@ directories, so deleting them is a complete cleanup.
 
    Two traps worth remembering, both of which made the job fail in ways that looked like our
    bug and were not. `mktemp -d` is `0700`, and the image runs as uid 1010, so the bind mount
-   must be `chmod 755` first — the symptom was four *empty* assertion lines, not an error. And
+   must be `chmod 755` first, the symptom was four *empty* assertion lines, not an error. And
    Docker's default seccomp profile blocks the socket wineserver wants, which surfaces as
    `wine: socket : Function not implemented`; the job passes `--security-opt seccomp=unconfined`.
    Print stderr and the container's uid before concluding anything about a Wine failure.

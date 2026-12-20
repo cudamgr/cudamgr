@@ -113,8 +113,8 @@ possible.
    shell-script rendering, archive path validation, checksum verification,
    redist manifest parsing, install-profile selection.
 2. **Integration tests** (`tests/`) run the real binary through
-   `env!("CARGO_BIN_EXE_cudamgr")`. They assert behaviour — exit codes, help
-   output for every subcommand, that an invalid version is rejected — not
+   `env!("CARGO_BIN_EXE_cudamgr")`. They assert behaviour, exit codes, help
+   output for every subcommand, that an invalid version is rejected, not
    marketing strings.
 
 ### What a test must do

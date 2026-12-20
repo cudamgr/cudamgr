@@ -15,7 +15,7 @@ error: cannot update the lock file …/Cargo.lock because --locked was passed to
 ```
 
 `cargo build` (or `cargo test`) rewrites the lock silently, so a plain local test run hides the
-problem — only the `--locked` flag reveals it. After every bump:
+problem, only the `--locked` flag reveals it. After every bump:
 
 ```sh
 cargo build --locked   # must succeed before you tag
@@ -36,7 +36,7 @@ The workflow triggers on `v*` tags and on manual dispatch (`release.yml:3-7`), a
 
 | Job | Needs | Does | Lines |
 |---|---|---|---|
-| `verify` | — | tag-vs-crate check, `cargo fmt --all -- --check`, `cargo clippy --all-targets --locked -- -D warnings`, `cargo test --locked` | `release.yml:19-50` |
+| `verify` |, | tag-vs-crate check, `cargo fmt --all -- --check`, `cargo clippy --all-targets --locked -- -D warnings`, `cargo test --locked` | `release.yml:19-50` |
 | `build` | `verify` | three legs, each built and packaged | `:52-112` |
 | `publish` | `build` | collects artifacts, writes `SHA256SUMS`, publishes the release | `:114-147` |
 
@@ -58,13 +58,13 @@ Names come from the matrix and the archive format is chosen by whether the name 
 the six binaries and archives and not itself.
 
 **What is inside an archive:** two members, `cudamgr` (`cudamgr.exe` on Windows) and
-`LICENSE`. Not the asset name — `tar xzf cudamgr-x86_64-unknown-linux-musl.tar.gz` used to
+`LICENSE`. Not the asset name. `tar xzf cudamgr-x86_64-unknown-linux-musl.tar.gz` used to
 leave a file called `cudamgr-x86_64-unknown-linux-musl`, which the user had to rename before
 it was usable, and which is not the name `cargo-binstall` or a Homebrew formula looks for.
 `LICENSE` is there because Apache-2.0 §4(a) requires a redistributor to pass the licence
 along, and a bare binary archive does not carry it.
 
-Measured for v0.1.1 on 2026-12-19 (`docs/audits/release-v0.1.1.md` §2a) — sizes shifted when
+Measured for v0.1.1 on 2026-12-19 (`docs/audits/release-v0.1.1.md` §2a), sizes shifted when
 the CRT and archive changes landed, so treat these as an order of magnitude, not a baseline:
 7 assets, `SHA256SUMS` 614 bytes over 6 lines; gnu binary 4,405,864 B, tarball 2,115,123 B; musl binary 4,612,104 B
 (`static-pie`, stripped), tarball 2,235,197 B; Windows `.exe` 4,041,216 B, `.zip` 1,960,471 B.
@@ -74,7 +74,7 @@ GitHub's own per-asset digest matched the corresponding `SHA256SUMS` line byte f
 
 `install.sh` resolves `/releases/latest` **by redirect**, not by API
 (`install.sh:72-79`): it reads the `Location:` header and extracts the tag. If that yields
-nothing — no `curl`, or a proxy that eats the header — it falls back to
+nothing, no `curl`, or a proxy that eats the header, it falls back to
 `api.github.com/repos/cudamgr/cudamgr/releases/latest` (`:80-83`). The order matters:
 the anonymous API allows 60 requests/hour/IP, which a launch-day NAT exhausts
 (audit H2, fixed by this ordering).
@@ -100,7 +100,7 @@ Both scripts refuse to install without a checksum: `install.sh:100-115` fails wh
 ## The documented one-liner serves install.sh from `main`
 
 `curl .../main/install.sh | sh` is what the README tells people to run, so
-**install.sh is live the moment it lands on `main`** — unlike the binary, it needs
+**install.sh is live the moment it lands on `main`**, unlike the binary, it needs
 no release and no tag. A breaking bug in it affects every new install immediately,
 and reverting it takes another push to `main`.
 
@@ -160,12 +160,12 @@ Two caveats on the expected text. The installer on `main` defaults to the **musl
 (`install.sh:38-42`), so the parenthesised target says `unknown-linux-musl`; the recorded
 v0.1.1 run printed `unknown-linux-gnu` because it predates that change
 (`docs/audits/release-v0.1.1.md` §3a). And `readelf … | grep NEEDED` proving static
-linkage only holds for the musl artifact — the gnu one is dynamically linked by design
+linkage only holds for the musl artifact, the gnu one is dynamically linked by design
 (`CUDAMGR_LIBC=gnu`).
 
 If step 1 or 2 fails, stop: nothing downstream is worth checking. If step 4 installs
 the *previous* version, the release was published after `/releases/latest` was cached or
-it was drafted — re-run step 2 before believing anything else.
+it was drafted, re-run step 2 before believing anything else.
 
 ## The two rules that bit us
 
