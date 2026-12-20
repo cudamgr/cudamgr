@@ -878,10 +878,20 @@ impl CommandHandler for InstallHandler {
                 .unwrap_or_else(|| dir_size(&plan.install_path)),
         };
         if registry.get_version(&plan.cuda_version).is_some() {
-            registry.remove_version(&plan.cuda_version)?;
+            let version_key = plan.cuda_version.clone();
+            registry
+                .update(|r| {
+                    let _ = r.remove_version(&version_key);
+                    Ok(())
+                })
+                .await?;
         }
-        registry.add_version(version_info);
-        registry.save().await?;
+        registry
+            .update(|r| {
+                r.add_version(version_info);
+                Ok(())
+            })
+            .await?;
 
         OutputFormatter::success(&format!(
             "CUDA {} installed successfully at {}",
@@ -1178,8 +1188,13 @@ impl CommandHandler for UseHandler {
                         install_date: Utc::now(),
                         size_bytes: 0,
                     };
-                    registry.add_version(info.clone());
-                    registry.save().await?;
+                    let to_add = info.clone();
+                    registry
+                        .update(|r| {
+                            r.add_version(to_add);
+                            Ok(())
+                        })
+                        .await?;
                     info
                 } else {
                     return Err(CudaMgrError::Cli(format!(
@@ -1190,8 +1205,8 @@ impl CommandHandler for UseHandler {
             }
         };
 
-        registry.set_active_version(&version_info.version)?;
-        registry.save().await?;
+        let version = version_info.version.clone();
+        registry.update(|r| r.set_active_version(&version)).await?;
 
         let bin_path = version_info.install_path.join("bin");
         let nvcc_path = bin_path.join(if cfg!(windows) { "nvcc.exe" } else { "nvcc" });
@@ -2285,8 +2300,13 @@ impl CommandHandler for UninstallHandler {
             ));
         }
 
-        registry.remove_version(&version_str)?;
-        registry.save().await?;
+        let version = version_str.clone();
+        registry
+            .update(|r| {
+                r.remove_version(&version)?;
+                Ok(())
+            })
+            .await?;
 
         if crate::cli::json::enabled() {
             #[derive(serde::Serialize)]

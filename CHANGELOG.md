@@ -6,7 +6,24 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.6.10] - 2026-12-21
+
 ### Fixed
+
+- Two `cudamgr install` runs started at the same time could both succeed and leave
+  only one toolkit in the registry, with the other reported as an orphan by `list`.
+  Every mutation loaded the registry, changed one entry and wrote the whole file
+  back, so whichever run saved last erased the entry the other had just added. The
+  registry now re-reads the file inside the mutation (`Registry::update`) and applies
+  the change to what is on disk at that moment, so the window shrinks from the length
+  of an install to microseconds. Both trees stay installed either way, so this was
+  never data loss on disk, only lost bookkeeping. Reproduced before the fix with two
+  parallel installs (`11.8` and `12.6`): both exited 0, both directories existed, one
+  registry entry survived. With the fix both entries survive, and a unit test
+  (`a_stale_handle_does_not_erase_another_entry`) fails on the old semantics.
+  This is narrower, not a lock: two writers landing inside the same microsecond
+  window can still overwrite each other. `docs/kb/invariants.md` says so explicitly
+  so nobody reads "atomic" as "serialised".
 
 - `tests/no_shell_test.rs` failed on `windows-latest` since it was added: its
   allowlist compared `/`-separated paths against a Windows `Path::display()`, so the

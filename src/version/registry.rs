@@ -110,6 +110,32 @@ impl VersionRegistry {
         Ok(())
     }
 
+    /// Read, modify, write, against the freshest copy on disk.
+    ///
+    /// A long command loads the registry once at the start, and a toolkit install
+    /// then downloads for a minute or more before writing its copy back. If another
+    /// process committed an entry in between, that write erases it. Reproduced with
+    /// two parallel `cudamgr install` runs: both exited 0, both toolkits were fully
+    /// extracted, and the registry kept one of them (the other became an orphan that
+    /// `list` now reports). `save` writes atomically, so the file was never corrupt,
+    /// the entry was simply lost.
+    ///
+    /// This narrows the window from the length of the download to the microseconds
+    /// between the reload and the rename. It is not a lock: two processes that
+    /// reload within that window can still collide, which `docs/kb/invariants.md`
+    /// states rather than pretends away.
+    pub async fn update<F>(&mut self, mutate: F) -> CudaMgrResult<()>
+    where
+        F: FnOnce(&mut VersionRegistry) -> CudaMgrResult<()>,
+    {
+        let mut fresh = VersionRegistry::new(self.registry_path.clone());
+        fresh.load().await?;
+        mutate(&mut fresh)?;
+        fresh.save().await?;
+        *self = fresh;
+        Ok(())
+    }
+
     /// Load registry from default path, or create an empty one if the file does not exist.
     pub async fn load_or_create() -> CudaMgrResult<Self> {
         let path = Self::default_path();
@@ -207,6 +233,54 @@ mod tests {
             install_date: Utc::now(),
             size_bytes: 0,
         }
+    }
+
+    /// Two processes that each loaded the registry before either wrote must not
+    /// erase each other. Reproduced in the real binary with two parallel installs:
+    /// both exited 0, both toolkits were extracted, one entry survived.
+    #[tokio::test]
+    async fn a_stale_handle_does_not_erase_another_entry() {
+        let dir =
+            std::env::temp_dir().join(format!("cudamgr-registry-merge-{}", std::process::id()));
+        // A run that panicked before its cleanup would leave a registry behind, and
+        // the loads below would then start from stale entries instead of empty.
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let path = dir.join("registry.json");
+
+        // Both processes load an empty registry, the way `install` does before it
+        // spends a minute downloading.
+        let mut first = VersionRegistry::new(path.clone());
+        first.load().await.expect("load first");
+        let mut second = VersionRegistry::new(path.clone());
+        second.load().await.expect("load second");
+
+        first
+            .update(|r| {
+                r.add_version(info("11.8.0"));
+                Ok(())
+            })
+            .await
+            .expect("first writes");
+        second
+            .update(|r| {
+                r.add_version(info("12.6.3"));
+                Ok(())
+            })
+            .await
+            .expect("second writes");
+
+        let mut after = VersionRegistry::new(path);
+        after.load().await.expect("reload");
+        let mut versions: Vec<&str> = after.versions.iter().map(|v| v.version.as_str()).collect();
+        versions.sort_unstable();
+        assert_eq!(
+            versions,
+            vec!["11.8.0", "12.6.3"],
+            "a write must not drop an entry another process committed"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

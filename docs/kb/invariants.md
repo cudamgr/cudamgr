@@ -161,6 +161,23 @@ a belief instead of testing it. The only thing that found this was running a rea
 (`src/fsutil.rs`). A truncated registry loses every installed version at once,
 and it is a single small JSON file that is cheap to replace safely.
 
+**Atomic is not the same as serialised.** `save` guarantees no half written file,
+not that a write is based on current data. `install` used to load the registry once,
+download for a minute, then write its copy back, so a second install that had
+committed in between was erased. Reproduced on 20 December with two parallel
+`cudamgr install` runs: both exited 0, both toolkits were fully extracted, the
+registry kept one of them and `list` reported the other as an orphan.
+
+Every mutation now goes through `VersionRegistry::update`, which reloads immediately
+before writing, so the window is the microseconds between the reload and the rename
+rather than the length of the download.
+
+**What this is not:** a lock. Two processes that reload inside that window can still
+collide, and there is no advisory lock anywhere in the codebase. Closing it properly
+means a lock file with `flock` and `LockFileEx` on Windows, which is a dependency and
+a failure mode of its own, so it is recorded here as the known gap instead. When it
+does happen the data is not silently wrong: the orphan is reported by `list`.
+
 ## Defaults are chosen for the machine that will run them
 
 `install.sh` serves the static musl build on Linux, not the gnu one. The gnu build
