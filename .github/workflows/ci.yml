@@ -86,6 +86,32 @@ jobs:
             exit 1
           fi
 
+  shells:
+    name: env is idempotent in real shells
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust Cache
+        uses: Swatinem/rust-cache@v2
+
+      - name: The shells the README promises
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq zsh fish
+
+      - name: Build
+        run: cargo build --release --locked
+
+      # The activation snippet runs on every `cd` through the shell hook, so
+      # applying it twice must be a no-op. Unit tests cannot see this: the bug that
+      # shipped in 0.6.6 was `string match` (a glob, so a pattern with no wildcards
+      # matches nothing) versus `grep -vF` (a substring). Only a real fish evaluates
+      # it, and only a real zsh proves the POSIX path is unharmed.
+      - name: Applying env twice leaves one toolkit entry
+        run: ./tests/shells/run.sh
+
   installers:
     name: installers, off their platforms
     runs-on: ubuntu-latest

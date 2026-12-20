@@ -60,9 +60,18 @@ The filter drops any entry containing `versions_root` as a substring (`grep -vF`
 that is the sharp edge: an unrelated entry containing the string `~/.cudamgr/versions` would go
 too. The helper is unset before the snippet ends (`:252-253`).
 
-**fish** (`:262-276`): `set -gx CUDA_HOME '<home>'`, then
-`set -gx PATH '<home>/bin' (string match -v -- '<root>/' $PATH)` and the same for
-`LD_LIBRARY_PATH`, with the pattern glob-escaped.
+**fish** (the `Shell::Fish` arm): `set -gx CUDA_HOME '<home>'`, then
+`set -gx PATH '<home>/bin' (string match -v -- '*<root>/*' $PATH)` and the same for
+`LD_LIBRARY_PATH`, with the root glob-escaped and wrapped in wildcards.
+
+**The wildcards are load-bearing.** `string match` takes a *glob*, and a glob with no
+wildcards matches only the whole string — so the pattern `<root>/` removed nothing and
+the filter silently did nothing. bash used `grep -vF` (a substring match) and stayed
+idempotent, which hid the bug: in fish, every `cd` ran the hook and appended another
+`PATH` and `LD_LIBRARY_PATH` entry. Sourcing the rendered `env` twice in real fish
+(4.8.1) showed `first=1 second=2` before the fix and `first=1 second=1` after. Fixed in
+0.6.7; the unit test now asserts the literal `'*<root>/*'` rather than the mere
+presence of `string match -v`, which is how it passed while broken.
 
 **PowerShell** (`:277-306`) keeps native separators — it builds `cuda_home.join("bin")`
 directly (`:281`) — and emits three complete statements:

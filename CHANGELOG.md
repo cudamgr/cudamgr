@@ -6,6 +6,31 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.6.7] - 2026-12-20
+
+### Fixed
+
+- **fish accumulated a duplicate `PATH` and `LD_LIBRARY_PATH` entry on every
+  `cd`.** `cudamgr env --shell fish` filtered with `string match -v -- '<root>/'`,
+  but `string match` takes a *glob*, and a glob with no wildcards matches only the
+  whole string — so the pattern removed nothing. bash used `grep -vF`, a substring
+  match, and stayed idempotent, which is why this survived: the shell hook runs the
+  snippet on every directory change, so a fish user's `PATH` grew for as long as
+  they kept working. The pattern is now `'*<root>/*'`. Sourcing the rendered snippet
+  twice in real fish 4.8.1 showed `path=1->2 lib=2` before and `path=1->1 lib=1`
+  after. The unit test asserted only that `string match -v` appeared, which is how
+  it passed while broken; it now asserts the literal pattern.
+
+### Added
+
+- `tests/shells/run.sh` and a CI job that runs it: bash, zsh and fish each apply the
+  activation twice and must end with exactly one toolkit entry. Only a real shell
+  distinguishes a glob from a substring, which is the whole reason this bug shipped.
+- `tests/windows-wine/run.sh` grows two assertions for the `HKCU\Environment\Path`
+  rewrite: an expandable value must stay `REG_EXPAND_SZ` with its `%VAR%` entries,
+  and a plain `REG_SZ` value must stay plain with a literal `100%done` intact. These
+  run the real `winreg` calls against Wine's registry instead of modelling them.
+
 ## [0.6.6] - 2026-12-20
 
 ### Fixed

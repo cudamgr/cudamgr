@@ -162,6 +162,18 @@ fn quote_powershell(value: &str) -> String {
 }
 
 /// Escape a literal path for use as a fish glob pattern.
+/// The `string match` glob that removes every PATH entry under the install root.
+///
+/// `string match` treats its pattern as a **glob**, and a glob without wildcards
+/// matches only the whole string. The pattern used to be `<root>/`, which matched
+/// nothing, so nothing was ever removed: bash filtered with `grep -vF` and stayed
+/// idempotent, while fish accumulated one `PATH` and one `LD_LIBRARY_PATH` entry
+/// per directory change, because the hook runs on every `cd`. Verified by sourcing
+/// the rendered `env` twice in real fish 4.8.1 (alpine) and counting the entries.
+fn fish_filter_pattern(root: &str) -> String {
+    format!("*{}*", glob_escape(&format!("{root}/")))
+}
+
 fn glob_escape(value: &str) -> String {
     let mut out = String::with_capacity(value.len());
     for ch in value.chars() {
@@ -285,7 +297,7 @@ set -gx LD_LIBRARY_PATH {lib_q} (string match -v -- {root_pat} $LD_LIBRARY_PATH)
                 home_q = quote_posix(&home),
                 bin_q = quote_posix(&bin),
                 lib_q = quote_posix(&lib),
-                root_pat = quote_posix(&format!("{}/", glob_escape(&root))),
+                root_pat = quote_posix(&fish_filter_pattern(&root)),
             )
         }
         Shell::Pwsh => {
@@ -572,7 +584,12 @@ mod tests {
 
         assert!(rendered.contains("set -gx CUDA_HOME"));
         assert!(rendered.contains("set -gx PATH"));
-        assert!(rendered.contains("string match -v"));
+        // The wildcards are the point: without them `string match` matches only an
+        // exact string and the filter silently does nothing.
+        assert!(
+            rendered.contains("string match -v -- '*/home/u/.cudamgr/versions/*'"),
+            "the filter pattern needs wildcards: {rendered}"
+        );
     }
 
     #[test]
