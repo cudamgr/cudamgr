@@ -190,6 +190,102 @@ Failures keep the same envelope with `"ok": false` and an `"error": {"kind":
 ..., "message": ...}`, and the exit code stays `1`. The contract is versioned by
 `schema_version` so a consumer can refuse output it does not understand.
 
+Reading the output is half of it; the other half is the step before, installing
+the toolkit on a machine where you have no root. `env --shell github` prints
+bare `KEY=value` lines, which is the format `$GITHUB_ENV` wants — shell quoting
+would be wrong there, and `PATH` is deliberately omitted because GitHub ignores
+it from that file:
+
+```yaml
+- run: cudamgr env --shell github >> "$GITHUB_ENV"
+```
+
+There is a composite action for the whole thing,
+`cudamgr/setup-cudamgr@v1`, which installs a toolkit and hands back `version`,
+`cuda-version` and `cuda-home` as outputs. It has five jobs on real runners,
+Windows included. Its own test job is also the reason I found the next section.
+
+## The part nobody documents: what your distro breaks
+
+This is the section I would have wanted two days ago, and it came out of making
+the action's CI job compile a program instead of merely installing.
+
+Installing a toolkit and being able to compile with it are different problems.
+Three gates sit between you and a working `nvcc`, and only the first is widely
+known:
+
+**1. The driver.** `nvidia-smi`'s "CUDA Version" is the newest toolkit your
+driver can run. Installing a newer one succeeds and fails later, at run time.
+
+**2. The compiler.** CUDA 12.x refuses a host GCC newer than 13:
+
+```
+crt/host_config.h:143:2: error: #error -- unsupported GNU version!
+gcc versions later than 13 are not supported!
+```
+
+Ubuntu 24.04 ships GCC 13, so it passes by accident. 24.10 and later ship 14 or
+15 and fail. The fix is to install a GCC it accepts and point `nvcc` at it:
+
+```bash
+sudo apt-get install -y g++-13
+nvcc -ccbin g++-13 hello.cu -o hello
+```
+
+The first answer search engines give you is `-allow-unsupported-compiler`. It has
+not worked since GCC 14: it silences that `#error` and then fails inside
+libstdc++ on a type CUDA's parser does not know.
+
+```
+.../c++/14/bits/c++config.h(827): error: user-defined literal operator not found
+    typedef __decltype(0.0bf16) __bfloat16_t;
+```
+
+**3. glibc.** This one is new, and it is not a compiler problem at all. At glibc
+**2.41 and newer**, CUDA 12.x's `math_functions.h` and glibc's
+`bits/mathcalls.h` both declare `rsqrt`, `cospif` and `sinpif`, and disagree
+about `noexcept`:
+
+```
+bits/mathcalls.h(206): error: exception specification is incompatible with that
+of previous function "rsqrt" (declared at math_functions.h:591)
+```
+
+Every host compiler hits it, including the GCC 13 that fixes gate 2. I measured
+the boundary by compiling and linking the same file against CUDA 12.6.3:
+
+| glibc | Image | GCC 13 | GCC 14 / 15 | `nvcc -ptx` |
+|---|---|---|---|---|
+| 2.39 | `ubuntu:24.04` | **compiles, links, runs** | `__bf16` | ok |
+| 2.41 | `ubuntu:25.04` | 4 × `noexcept` | fails | fails |
+| 2.42 | `ubuntu:25.10` | 6 × `noexcept` | fails | fails |
+
+No flag fixes it. `-std=c++17`, `--expt-relaxed-constexpr`,
+`-D__CUDA_NO_MATH_FUNCTIONS__` and `-Xcompiler -fno-exceptions` were each tried,
+and so was `nvcc -ptx` — which fails because the host preprocessor still runs for
+device-only output.
+
+What works is compiling in an image whose libc CUDA understands, with the toolkit
+you installed mounted in. Your files are fine; only the headers fight:
+
+```bash
+docker run --rm \
+  -v "$CUDA_HOME:/cuda:ro" \
+  -v "$PWD:/src" -w /src \
+  ubuntu:24.04 bash -c '
+    apt-get update -qq && apt-get install -y -qq g++-13
+    PATH=/cuda/bin:$PATH nvcc -ccbin g++-13 hello.cu -o hello'
+```
+
+I verified that end to end on a machine whose own `nvcc` cannot compile at all
+(glibc 2.44): the command produced a 1.0 MB binary, and running it on the host
+printed one device on a GTX 1650. Compiling in a container does not cost you the
+GPU.
+
+The point of a version manager is that it should tell you which gate you are
+behind *before* the download, so `doctor` reports all three — the driver ceiling,
+`compiler.is_compatible`, and `glibc.can_compile_cuda12`.
+
 ## What it does not do
 
 No TensorRT yet — its SDK downloads are login-gated. cuDNN is verified on Linux
