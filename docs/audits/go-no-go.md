@@ -58,6 +58,13 @@ Run after `0.6.4` shipped, from the published artifacts:
   evaluating it twice leaves one `cudamgr` entry in PATH rather than two.
 - Re-running `install` refuses with the path and the way out (`Use --force`).
 
+- **ARM re-checked against the release that ships:** `install.sh` picks the
+  aarch64 asset from `v0.6.4` (`Installed cudamgr v0.6.4`), the file is
+  `ELF 64-bit LSB … ARM aarch64, statically linked`, `cudamgr 0.6.4` runs under
+  `qemu-aarch64`, the installed `nvcc` is an ARM executable, and
+  `download_bytes=80784272` is the `linux-aarch64` sum the job asserts
+  ([run 50659402506](https://github.com/cudamgr/cudamgr/actions/runs/50659402506)).
+  Still emulation, not a Jetson — that line in "not verified" stands.
 - `scripts/gpu-smoke.sh` on the host's GTX 1650: 12.6.3 (g++-13) and 11.8.0
   (g++-11, which is why the script picks the compiler) both return
   `sum 1649265868800 = expected 1649265868800`, `verdict: CORRECT`.
