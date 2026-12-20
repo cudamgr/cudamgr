@@ -877,15 +877,12 @@ impl CommandHandler for InstallHandler {
                 .download_size
                 .unwrap_or_else(|| dir_size(&plan.install_path)),
         };
-        if registry.get_version(&plan.cuda_version).is_some() {
-            let version_key = plan.cuda_version.clone();
-            registry
-                .update(|r| {
-                    let _ = r.remove_version(&version_key);
-                    Ok(())
-                })
-                .await?;
-        }
+        // One write, and one entry. The old code asked the copy loaded at the start
+        // of the command whether the version was already registered, then removed
+        // and added in two separate writes. A second install that had registered the
+        // same tree in the meantime was invisible to that check, so both runs added
+        // an entry: the reproduction above shows `list` printing the same path
+        // twice. `add_version` replaces by version now, inside one `update`.
         registry
             .update(|r| {
                 r.add_version(version_info);
@@ -1942,6 +1939,16 @@ impl ListHandler {
             .filter_map(|entry| entry.ok())
             .map(|entry| entry.path())
             .filter(|path| path.is_dir())
+            // Dot directories are metadata, not toolkits. `.locks` lives in here and
+            // was reported as an orphaned CUDA version on the first run after it was
+            // introduced, which is exactly the kind of false alarm that teaches users
+            // to ignore the warning. No CUDA version starts with a dot.
+            .filter(|path| {
+                !path
+                    .file_name()
+                    .map(|name| name.to_string_lossy().starts_with('.'))
+                    .unwrap_or(false)
+            })
             .filter_map(|path| {
                 let name = path.file_name()?.to_string_lossy().into_owned();
                 Some((name, path))

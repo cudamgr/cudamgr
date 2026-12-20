@@ -1,5 +1,6 @@
 pub mod cudnn;
 pub mod downloader;
+pub mod lock;
 pub mod redist;
 
 use crate::config::CudaMgrConfig;
@@ -91,6 +92,13 @@ impl Installer for DefaultInstaller {
     }
 
     async fn execute_plan(&self, plan: &InstallationPlan) -> CudaMgrResult<()> {
+        // One writer per destination tree. Two installs of the same version used to
+        // share a `.part` file in the cache and then write into the same prefix,
+        // which is a failed rename at best and an interleaved tree at worst. The
+        // lock is keyed on the destination so different versions stay parallel, and
+        // it is held for the whole run, extraction included.
+        let _lock = lock::InstallLock::acquire(&plan.install_path).await?;
+
         // Start from a clean prefix when one is already there.
         //
         // Reachable in two ways that both matter: `--force` over a healthy

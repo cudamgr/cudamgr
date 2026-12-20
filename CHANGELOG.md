@@ -6,6 +6,36 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.6.12] - 2026-12-21
+
+### Fixed
+
+- Two installs of the same version started at the same time no longer collide. They
+  shared one `<artifact>.part` file in the cache and one destination tree, so one of
+  them died with `Rename ...cuda_cudart-...tar.xz.part into place: No such file or
+  directory (os error 2)` while the other reported success. Reproduced against the
+  released `0.6.10` binary; the quiet version of the same race is worse, because two
+  extractions into one prefix can leave a tree that exists and is listed but does not
+  match the version it claims. Installs now take an exclusive advisory lock on the
+  destination (`<versions>/.locks/<version>.lock`) for the whole run, so the second
+  one waits, says why, and then succeeds. Different versions take different locks and
+  still install in parallel, which was retested.
+- Registering a version that is already registered replaced nothing, so a reinstall
+  or a second concurrent install left two entries for one toolkit and `list` printed
+  the same path twice. `add_version` replaces by version now, and `install` writes the
+  entry in one `update` instead of a stale "is it already there" check plus a remove
+  and an add. Reproduced with two installs of `12.6.3` started together.
+- `list` no longer reports the lock directory as an orphaned CUDA version. It said
+  `1 directory under .../versions is not in the registry` on the first run that had
+  one, and no CUDA version starts with a dot, so dot directories are skipped as
+  metadata.
+
+### Notes
+
+- `std::fs::File::lock` is used directly rather than a new crate: it was stabilised in
+  Rust 1.89, this project's MSRV, and maps to `flock` and `LockFileEx`. The kernel
+  releases it when the process dies, so a killed install cannot block the next one.
+
 ## [0.6.11] - 2026-12-21
 
 ### Added

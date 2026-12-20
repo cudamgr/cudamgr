@@ -144,8 +144,20 @@ impl VersionRegistry {
         Ok(reg)
     }
 
-    /// Add a new version to the registry
+    /// Add a version to the registry, replacing any entry for the same version.
+    ///
+    /// The registry holds at most one entry per version, and that is an invariant
+    /// rather than a convention: `install` re-registers a version after
+    /// reinstalling it, and a plain push left two entries for one toolkit, which
+    /// `list` then printed twice. Reproduced on 21 December 2026 by two installs of
+    /// `12.6.3` started together: the lock serialised them, and the second one added
+    /// a second entry for the tree the first had just registered.
+    ///
+    /// Replacing here rather than requiring every caller to remove first means the
+    /// invariant cannot be broken by forgetting the remove, and it halves the writes
+    /// to the file.
     pub fn add_version(&mut self, version_info: VersionInfo) {
+        self.versions.retain(|v| v.version != version_info.version);
         self.versions.push(version_info);
     }
 
@@ -341,5 +353,22 @@ mod tests {
         reg.load().await.unwrap();
         assert!(reg.versions.is_empty());
         assert!(reg.active_version.is_none());
+    }
+    /// Registering the same version twice must leave one entry, not two.
+    ///
+    /// Reproduced before the fix with two installs of `12.6.3` started together:
+    /// `list` printed the same path twice, because each run added its own entry.
+    #[test]
+    fn registering_the_same_version_twice_replaces_the_entry() {
+        let mut reg = VersionRegistry::new(PathBuf::from("/tmp/registry.json"));
+        reg.add_version(info("12.6.3"));
+        reg.add_version(info("12.6.3"));
+        assert_eq!(reg.versions.len(), 1, "one entry per version");
+        assert_eq!(reg.versions[0].version, "12.6.3");
+
+        // A different version is still added, so this is a replace and not a
+        // clear.
+        reg.add_version(info("11.8.0"));
+        assert_eq!(reg.versions.len(), 2);
     }
 }

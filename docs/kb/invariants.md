@@ -172,11 +172,52 @@ Every mutation now goes through `VersionRegistry::update`, which reloads immedia
 before writing, so the window is the microseconds between the reload and the rename
 rather than the length of the download.
 
-**What this is not:** a lock. Two processes that reload inside that window can still
-collide, and there is no advisory lock anywhere in the codebase. Closing it properly
-means a lock file with `flock` and `LockFileEx` on Windows, which is a dependency and
-a failure mode of its own, so it is recorded here as the known gap instead. When it
-does happen the data is not silently wrong: the orphan is reported by `list`.
+**The registry itself is not locked, and does not need to be.** Two processes that
+reload inside the same microsecond could still collide, but the only writers left are
+long commands (install, repair, uninstall), and installs of one destination now hold
+an exclusive lock for their whole run (below). A registry write is two syscalls long,
+so the remaining pair that could interleave is "uninstall A" and "uninstall B", which
+touch different entries and are rare enough that a lock would cost more than it saves.
+When it does happen the data is not silently wrong: the orphan is reported by `list`.
+
+## One installer per toolkit directory
+
+An install takes an exclusive advisory lock keyed on the destination tree,
+`<versions>/.locks/<version>.lock`, and holds it from before the existing prefix is
+cleared until the tree is complete. Different versions take different locks and stay
+parallel, which matters because installing two toolkits at once is a normal thing to
+want.
+
+The reason is not the registry. Two installs of the same version share a single
+`<artifact>.part` file in the cache and a single destination directory. Reproduced on
+21 December 2026 against the released `0.6.10` binary: both processes downloaded
+`cuda_cudart`, one renamed the part file into place, and the other died with
+
+```
+error: Download failed: Rename .../cuda_cudart-linux-x86_64-12.6.77-archive.tar.xz.part
+into place: No such file or directory (os error 2)
+```
+
+That is the visible failure. The quiet one is worse: two processes extracting into
+the same prefix can interleave writes and leave a tree that exists, is listed, and
+does not match the version it claims. The lock makes the second run wait, print why
+it is waiting, and then find the work already done.
+
+`std::fs::File::lock` is used directly, not a crate: it was stabilised in Rust 1.89,
+which is this project's MSRV, and it maps to `flock` on Unix and `LockFileEx` on
+Windows. Both are released by the kernel when the process dies, so a killed install
+cannot leave a lock behind that blocks the next one. The one real cost is that a
+read only filesystem for `~/.cudamgr` now fails at the lock rather than at the first
+write, with a message that says which path could not be created.
+
+Two consequences worth knowing:
+
+- The lock is held while downloading, so a second install of the same version waits
+  for the first one's download. That is deliberate: the alternative is two processes
+  writing one cache file.
+- `list` must ignore dot directories under `versions/`, because `.locks` lives
+  there. It said "1 directory is not in the registry" on the first run that had one,
+  which is a false alarm of exactly the kind that teaches users to skip the warning.
 
 ## Defaults are chosen for the machine that will run them
 
