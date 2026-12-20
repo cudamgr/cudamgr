@@ -110,10 +110,25 @@ PROJECT = """<span class="g">$</span> <span class="w">cat legacy-vision/.cuda-ve
 <span class="g">$</span> <span class="w">nvcc --version</span>
 <span class="d">Cuda compilation tools, release 12.6, V12.6.85</span>"""
 
-INSTALL = """<span class="g">$</span> <span class="w">curl -fsSL https://raw.githubusercontent.com/cudamgr/cudamgr/main/install.sh | sh</span>
-<span class="d">Downloading cudamgr v0.1.0 (x86_64-unknown-linux-gnu)...</span>
+def crate_version() -> str:
+    """The version install.sh will actually print, so the card cannot drift from
+    the release. It used to be hardcoded and the gallery still said v0.1.0 while
+    the installer served 0.5.x."""
+    cargo = pathlib.Path(__file__).resolve().parents[2] / "Cargo.toml"
+    for line in cargo.read_text().splitlines():
+        if line.startswith("version = "):
+            return line.split('"')[1]
+    raise SystemExit(f"no version in {cargo}")
+
+
+# install.sh serves the static musl build on Linux (the gnu one needs glibc 2.39,
+# which excludes Ubuntu 22.04 and Debian 12). Say what a visitor will see.
+INSTALL_TARGET = "x86_64-unknown-linux-musl"
+
+INSTALL = f"""<span class="g">$</span> <span class="w">curl -fsSL https://raw.githubusercontent.com/cudamgr/cudamgr/main/install.sh | sh</span>
+<span class="d">Downloading cudamgr v{crate_version()} ({INSTALL_TARGET})...</span>
 <span class="d">Verifying checksum...</span>
-<span class="ok">Installed cudamgr v0.1.0 to ~/.local/bin/cudamgr</span>
+<span class="ok">Installed cudamgr v{crate_version()} to ~/.local/bin/cudamgr</span>
 
 <span class="g">$</span> <span class="w">cudamgr install 12.6 --minimal -y</span>
 <span class="d">Installing CUDA version 12.6</span>
@@ -123,6 +138,7 @@ INSTALL = """<span class="g">$</span> <span class="w">curl -fsSL https://raw.git
   <span class="d">Download   </span><span class="w">82.5 MB across 6 components</span>
   <span class="d">[3/6] Downloading cuda_nvcc-linux-x86_64-12.6.85-archive.tar.xz (47.7 MB) ...</span>
 <span class="ok">✓ CUDA 12.6.3 installed successfully</span>"""
+
 
 CURSOR = '\n<span class="g">$</span> <span class="cursor"></span>'
 

@@ -78,6 +78,26 @@ marking the system toolkit `(active in PATH)` in the same output. It now says
 `(selected)`, matching the vocabulary `current` already used. The JSON `active`
 field is unchanged and now documented precisely in `docs/kb/json-schema.md`.
 
+## The other subcommands, swept the same way
+
+The launch schedule tells the user to demo `install`, `pin`, `env`, `current`,
+`uninstall` end to end, so each was run against the published binary in the same
+clean `HOME`: `pin` wrote the file, `env --shell github` exported `CUDA_HOME`,
+`CUDA_PATH` and `LD_LIBRARY_PATH`, `init` emitted a hook, `cudnn list` correctly
+reported "no cuDNN" with the exact command to add it, `uninstall 99.9` refused a
+version that is not installed, and `uninstall 12.6.3` removed the tree *and*
+cleared `active_version` in the registry, leaving `current` reporting "No active
+version" with exit 0.
+
+One bug came out of it, and it was not in any of those: `pin` a version, uninstall
+it, then `cd` back into the directory. The pin still names the missing version, and
+`env`/`current` failed with `Version not found: CUDA 12.6.3 is not installed` —
+naming nothing the person did. Fixed in `0.5.10`; the error now names the
+`.cuda-version` file, lists what is installed, and gives both ways out. Behaviour is
+deliberately still a failure rather than a silent fallback (see
+[invariants.md](../kb/invariants.md)), because the shell hook reruns it on every
+`cd`.
+
 ## What this audit does not cover
 
 - **A GPU compile.** This box has GCC 16, which CUDA 12.x cannot parse (the glibc
