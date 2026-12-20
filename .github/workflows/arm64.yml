@@ -49,6 +49,23 @@ jobs:
             -p 'SHA256SUMS' -D dist
           chmod +x dist/cudamgr-aarch64-unknown-linux-musl
 
+      - name: install.sh picks the aarch64 asset by itself
+        # The real user path: paste the one-liner on an ARM box. A `uname` shim is
+        # enough to make the script take its aarch64 branch on an x86 runner, and
+        # this is the only place the script and the published asset are exercised
+        # together — tests/install-sh checks the script's logic against a local
+        # server with fixture files.
+        run: |
+          set -eu
+          shim="$(mktemp -d)"; dest="$(mktemp -d)"
+          printf '#!/bin/sh\ncase "$1" in -m) echo aarch64 ;; *) echo Linux ;; esac\n' > "$shim/uname"
+          chmod +x "$shim/uname"
+          HOME="$dest" PATH="$shim:$PATH" \
+            sh -c 'curl -fsSL https://raw.githubusercontent.com/cudamgr/cudamgr/main/install.sh | sh'
+          file "$dest/.local/bin/cudamgr" | tee -a "$GITHUB_STEP_SUMMARY"
+          grep -q 'ARM aarch64' <(file "$dest/.local/bin/cudamgr")
+          "$dest/.local/bin/cudamgr" --version | tee -a "$GITHUB_STEP_SUMMARY"
+
       - name: The checksum must match
         run: |
           set -eu
