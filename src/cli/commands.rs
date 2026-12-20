@@ -2397,8 +2397,14 @@ mod orphan_dirs_tests {
     #[test]
     fn registered_trees_are_not_orphans() {
         let on_disk = vec![
-            ("11.8.0".to_string(), PathBuf::from("/h/.cudamgr/versions/11.8.0")),
-            ("12.6.3".to_string(), PathBuf::from("/h/.cudamgr/versions/12.6.3")),
+            (
+                "11.8.0".to_string(),
+                PathBuf::from("/h/.cudamgr/versions/11.8.0"),
+            ),
+            (
+                "12.6.3".to_string(),
+                PathBuf::from("/h/.cudamgr/versions/12.6.3"),
+            ),
         ];
         let registered = vec![
             PathBuf::from("/h/.cudamgr/versions/11.8.0"),
@@ -2412,8 +2418,14 @@ mod orphan_dirs_tests {
     #[test]
     fn unlisted_trees_are_reported_and_sorted() {
         let on_disk = vec![
-            ("9.9.9".to_string(), PathBuf::from("/h/.cudamgr/versions/9.9.9")),
-            ("8.8.8".to_string(), PathBuf::from("/h/.cudamgr/versions/8.8.8")),
+            (
+                "9.9.9".to_string(),
+                PathBuf::from("/h/.cudamgr/versions/9.9.9"),
+            ),
+            (
+                "8.8.8".to_string(),
+                PathBuf::from("/h/.cudamgr/versions/8.8.8"),
+            ),
         ];
         let found = ListHandler::unregistered_toolkit_dirs(on_disk, &[]);
         let names: Vec<&str> = found.iter().map(|(n, _)| n.as_str()).collect();
