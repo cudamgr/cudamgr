@@ -60,28 +60,44 @@ cat > "$script" <<'INSIDE'
 export WINEDEBUG=-all
 exe=/w/cudamgr.exe
 fail=0
+err=/tmp/wine.log
+
+# Wine's own complaints are noise when it works and the only useful thing when it
+# does not, so they go to a file and are printed only on failure. Hiding them
+# unconditionally is how the first CI run failed with four empty strings.
+wine_run() { wine "$exe" "$@" 2>"$err" | tr -d '\r'; }
+
+echo "context: uid=$(id -u) home=$HOME"
+ls -l "$exe" || echo "context: $exe is missing"
+
 check() { # label, condition-already-evaluated-in-$ok, detail
     if [ "$2" = ok ]; then printf '%-38s PASS\n' "$1"; else printf '%-38s FAIL %s\n' "$1" "$3"; fail=1; fi
 }
 
-out="$(wine "$exe" --version 2>/dev/null | tr -d '\r')"
+out="$(wine_run --version)"
 case "$out" in cudamgr\ *) ok=ok ;; *) ok=no ;; esac
 check "prints its version on Windows" "$ok" "got: ${out:-<empty>}"
 
-out="$(wine "$exe" list --json 2>/dev/null | tr -d '\r')"
+out="$(wine_run list --json)"
 if [ -n "$out" ] && printf '%s' "$out" | grep -q '"schema_version": 1' \
    && printf '%s' "$out" | grep -q '"ok": true'; then ok=ok; else ok=no; fi
 check "list --json is one valid envelope" "$ok" "got: ${out:0:80}"
 
 # The decision this test exists for: on Windows the default shell is PowerShell.
-out="$(wine "$exe" init 2>/dev/null | tr -d '\r')"
+out="$(wine_run init)"
 if printf '%s' "$out" | grep -q 'PROFILE' && printf '%s' "$out" | grep -qi 'powershell'; then ok=ok; else ok=no; fi
 check "init renders a PowerShell hook" "$ok" "got: $(printf '%s' "$out" | head -1)"
 
 # doctor judges the host, so a non-zero exit is fine here; the document is the point.
-out="$(wine "$exe" doctor --json 2>/dev/null | tr -d '\r')"
+out="$(wine_run doctor --json)"
 if [ -n "$out" ] && printf '%s' "$out" | grep -q '"name": "Windows"'; then ok=ok; else ok=no; fi
 check "doctor sees a Windows host" "$ok" "got: $(printf '%s' "$out" | head -c 80)"
+
+if [ "$fail" -ne 0 ] && [ -s "$err" ]; then
+    echo
+    echo "wine stderr (first 10 lines):"
+    grep -vE 'fixme:|^0[0-9a-f]{3}:' "$err" | head -10 | sed 's/^/    /'
+fi
 
 exit "$fail"
 INSIDE
