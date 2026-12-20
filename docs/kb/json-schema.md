@@ -155,6 +155,34 @@ so `current` carries both separately — `on_path` is the PATH answer. Prose out
 marks the selected one `(selected)` and the on-PATH system toolkit
 `(active in PATH)` for the same reason.
 
+### `install` (dry run only)
+
+`install` emits an envelope only with `--dry-run`; without it the command streams
+progress and writes to the registry instead, so there is no document to emit.
+This path existed as prose-only until `0.5.11` — `--json` was accepted and then
+ignored, which broke the promise that the flag works after any subcommand and
+handed a CI job a human table to parse.
+
+```
+data:
+  dry_run: true
+  version: "12.6.3"                    # full version, resolved from the major.minor asked for
+  location: "/home/you/.cudamgr/versions/12.6.3"
+  profile: "minimal (compiler, runtime, headers)"
+  components: 6
+  download_bytes: 86502196             # exact, for budgeting
+  download_human: "82.5 MB"            # what the prose prints; MiB despite the label
+```
+
+`download_bytes` is the number to gate on. `download_human` is for showing to
+people, and it divides by 1024 twice while saying "MB" — NVIDIA's manifest calls
+the same 86.5 MB, which is the same quantity in decimal units. Use the byte count
+when the two disagree.
+
+The guard runs before any network fetch: `install --dry-run --json` on a version
+with no redist manifest emits one failure document with `kind: "install"`, exit 1,
+and the human sentence on stderr.
+
 ### `current`
 
 `{ active, path, selected_by, nvcc_present, on_path }`, each nullable.

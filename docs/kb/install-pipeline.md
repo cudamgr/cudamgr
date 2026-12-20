@@ -159,4 +159,46 @@ the exception: it keeps files under `<data dir>/cudamgr/downloads` (`commands.rs
 | Claim | Value | Measured on |
 |---|---|---|
 | `install 11.8 --minimal` | 71.3 MB across 6 components: 982.8 KB `cuda_cccl`, 892.5 KB `cuda_cudart`, 41.2 MB `cuda_nvcc`, 28.1 MB `cuda_nvrtc`, 47.1 KB `cuda_nvtx`, 15.8 KB `cuda_profiler_api` | Linux x86_64, Arch host, 2026-12-19, v0.1.1 (`docs/audits/release-v0.1.1.md` §3c) |
-| `install 12.6 --minimal` | 82.5 MB across 6 components | **not measured** — README example output (`README.md:24-28`) |
+| `install 12.6 --minimal` | 82.5 MB across 6 components: 47.7 MB `cuda_nvcc`, 32.8 MB `cuda_nvrtc`, 1.1 MB `cuda_cudart`, 47.4 KB `cuda_nvtx`, 15.8 KB `cuda_profiler_api`, plus 0.93 MB `cuda_cccl` | Linux x86_64, Arch host, 2026-12-20, v0.5.8 musl (`docs/audits/first-run.md`) |
+
+## How the binary reaches a user
+
+Four channels, and only three of them work today. This is worth writing down
+because the fourth is configured and waiting on one thing outside the repo.
+
+**`install.sh` / `install.ps1`** resolve `/releases/latest` and download
+`cudamgr-<target>` — the extension-less prefix asset, not the archive. Linux
+defaults to `x86_64-unknown-linux-musl` and `CUDAMGR_LIBC=gnu` opts into the
+native build; Windows takes `cudamgr-x86_64-pc-windows-msvc.exe`. Both verify
+against `SHA256SUMS` and abort on mismatch (`invariants.md`).
+
+**Direct download.** Every release publishes, per target, a bare binary and a
+tarball (or `.zip` on Windows) holding `cudamgr` or `cudamgr.exe` at the root
+next to `LICENSE`. The archives have **no version in the filename** —
+`cudamgr-x86_64-unknown-linux-musl.tar.gz`, not `cudamgr-0.5.10-…`. That is not
+the shape most tools assume, which is the whole reason the next channel needs
+config.
+
+**`cargo install --path .`** from a checkout, for contributors and for anyone
+whose platform has no prebuilt asset.
+
+**`cargo binstall cudamgr`** — configured in `Cargo.toml` under
+`[package.metadata.binstall]`, **inactive until the crate is published to
+crates.io**, because binstall reads that metadata from the registry. The
+overrides exist for two specific reasons: binstall's default URL template is
+`{name}-{version}-{target}`, which 404s against our version-less asset names, and
+Windows needs `pkg-fmt = "zip"` while Unix takes the default `.tar.gz`.
+
+Verified 2026-12-20 against the v0.5.10 release rather than assumed: the template
+resolves for all three targets (`musl`, `gnu`, `windows-msvc` → HTTP 200), the
+declared `bin-dir` member exists in each archive and runs
+(`cudamgr 0.5.10` from the tarball; a `PE32+ … x86-64` image from the zip), and an
+unsupported target (`aarch64-unknown-linux-gnu`) returns 404, so binstall fails
+the download and says so instead of silently building from source.
+
+What that does **not** prove is the binstall run itself — there is no registry
+entry to read the metadata from yet. When the crate is published, the check is
+`cargo binstall cudamgr --dry-run` on a clean host, then the same on Windows. Do
+not add `cargo binstall` to the README install section before that passes; it
+currently describes a channel that does not work, and the README is the first
+thing a stranger reads.

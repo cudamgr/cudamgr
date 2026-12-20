@@ -771,6 +771,36 @@ impl CommandHandler for InstallHandler {
             .map(crate::install::downloader::format_bytes)
             .unwrap_or_else(|| "unknown size".to_string());
 
+        // `--json` is documented as valid after any subcommand, and a dry run is
+        // exactly what a CI job wants to parse: the plan without the download.
+        // Before this, `install --dry-run --json` printed the prose plan, so a
+        // parser got a human table where it expected one envelope.
+        if self.args.dry_run && crate::cli::json::enabled() {
+            #[derive(serde::Serialize)]
+            struct DryRunData {
+                dry_run: bool,
+                version: String,
+                location: String,
+                profile: &'static str,
+                components: usize,
+                download_bytes: Option<u64>,
+                download_human: String,
+            }
+            crate::cli::json::emit(
+                "install",
+                DryRunData {
+                    dry_run: true,
+                    version: plan.cuda_version.clone(),
+                    location: plan.install_path.display().to_string(),
+                    profile: self.args.profile().label(),
+                    components: num_artifacts,
+                    download_bytes: plan.download_size,
+                    download_human: size_label.clone(),
+                },
+            )?;
+            return Ok(());
+        }
+
         OutputFormatter::section("Install plan");
         println!("  Version    {}", plan.cuda_version);
         println!("  Location   {}", plan.install_path.display());

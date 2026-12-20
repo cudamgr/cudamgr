@@ -6,6 +6,33 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.11] - 2026-12-20
+
+### Fixed
+
+- `cudamgr install <version> --dry-run --json` printed the prose plan and ignored
+  `--json`, while the flag's own help says it is accepted after any subcommand.
+  A CI job that wanted the plan without the download got a human table to parse.
+  It now emits one envelope with `version`, `location`, `profile`, `components`,
+  `download_bytes` and `download_human`. The byte count is the one to budget
+  against; `download_human` is MiB wearing an MB label (NVIDIA's manifest calls
+  the same 86.5 MB). Verified on both paths: a resolvable version emits one
+  document and exit 0, an absent one emits one failure document with
+  `kind: "install"` and exit 1, prose on stderr.
+  See [docs/kb/json-schema.md](docs/kb/json-schema.md).
+
+### Added
+
+- `[package.metadata.binstall]` in `Cargo.toml`, so `cargo binstall cudamgr`
+  works once the crate is on crates.io. It is not the default template: our
+  release assets are named `cudamgr-<target>.tar.gz` with no version in the
+  filename, and Windows needs `pkg-fmt = "zip"`. Verified against the v0.5.10
+  release — the template resolves for `musl`, `gnu` and `windows-msvc`, the
+  declared `bin-dir` member exists and runs in each archive, and an unsupported
+  target 404s rather than silently building from source. The channel is inert
+  until publish, which is why the README does not mention it yet; see
+  [docs/kb/install-pipeline.md](docs/kb/install-pipeline.md).
+
 ## [0.5.10] - 2026-12-20
 
 ### Fixed

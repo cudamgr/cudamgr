@@ -1,6 +1,6 @@
 [package]
 name = "cudamgr"
-version = "0.5.10"
+version = "0.5.11"
 edition = "2021"
 rust-version = "1.89"
 license = "Apache-2.0"
@@ -30,6 +30,23 @@ include = [
     "/README.md",
     "/CHANGELOG.md",
 ]
+
+# `cargo binstall cudamgr` reads these. They are not the defaults: our release
+# assets are named `cudamgr-<target>.tar.gz`, with no version in the filename, so
+# binstall's default `{name}-{version}-{target}` template 404s. The archives hold
+# `cudamgr` (or `cudamgr.exe`) at the root next to LICENSE, which is what
+# `bin-dir` names.
+#
+# Only x86_64 assets exist, so this resolves for the three targets below. A
+# target without an asset (aarch64 Linux, macOS) fails the download and binstall
+# reports that, which is better than silently building from source.
+[package.metadata.binstall]
+pkg-url = "{ repo }/releases/download/v{ version }/{ name }-{ target }{ archive-suffix }"
+bin-dir = "{ bin }{ binary-ext }"
+pkg-fmt = "tgz"
+
+[package.metadata.binstall.overrides.x86_64-pc-windows-msvc]
+pkg-fmt = "zip"
 
 [dependencies]
 clap = { version = "4.4", features = ["derive"] }
