@@ -175,6 +175,14 @@ fn test_doctor_command_execution() {
 /// `uninstall --json` without a TTY saw success and kept the toolkit. The guard
 /// above could not catch it, because that test only holds argument-free commands;
 /// this one builds a home with a fake install and checks both outcomes.
+///
+/// Unix only, and not for convenience: `dirs` resolves `data_local_dir` and
+/// `home_dir` through the known-folder API on Windows and ignores `LOCALAPPDATA`
+/// and `USERPROFILE`, so there is no way to aim this fixture at a temporary tree
+/// there. Setting those variables and hoping looked like it worked and failed in
+/// CI instead — the honest answer is to say so and leave Windows coverage to the
+/// Wine job, which exercises the shipped `.exe` against real registry calls.
+#[cfg(unix)]
 #[test]
 fn uninstall_json_is_one_document_and_kind_to_scripts() {
     let root = std::env::temp_dir().join(format!("cudamgr-uninstall-{}", std::process::id()));
@@ -183,24 +191,26 @@ fn uninstall_json_is_one_document_and_kind_to_scripts() {
     let xdg = root.join("xdg");
     std::fs::create_dir_all(version_dir.join("bin")).expect("fake tree");
     std::fs::create_dir_all(xdg.join("cudamgr")).expect("xdg dir");
-    std::fs::write(version_dir.join("bin/nvcc"), b"").expect("fake nvcc");
+    for name in ["nvcc", "nvcc.exe"] {
+        std::fs::write(version_dir.join("bin").join(name), b"").expect("fake nvcc");
+    }
     std::fs::write(
         xdg.join("cudamgr/registry.json"),
         format!(
-            r#"{{"versions":[{{"version":"9.9.9","install_path":"{}","is_active":true,"install_date":"2026-01-01T00:00:00Z","size_bytes":1}}],"active_version":"9.9.9"}}"#,
+            r#"{{"versions":[{{"version":"9.9.9","install_path":"{}","is_active":false,"install_date":"2026-01-01T00:00:00Z","size_bytes":1}}],"active_version":null}}"#,
             version_dir.display()
         ),
     )
     .expect("registry");
 
     let env = |args: &[&str]| {
-        cudamgr()
-            .args(args)
+        let mut cmd = cudamgr();
+        cmd.args(args)
             // XDG_DATA_HOME decides where the registry lives; HOME alone is not
             // enough (docs/kb/testing.md).
             .env("HOME", &home)
-            .env("XDG_DATA_HOME", &xdg)
-            .output()
+            .env("XDG_DATA_HOME", &xdg);
+        cmd.output()
             .unwrap_or_else(|e| panic!("failed to run cudamgr {args:?}: {e}"))
     };
 

@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.6.9] - 2026-12-20
+
+### Fixed
+
+- The `uninstall --json` test added in `0.6.8` failed on `windows-latest`: it aimed
+  the registry at a temporary directory with `HOME`/`XDG_DATA_HOME`, but `dirs`
+  resolves `data_local_dir` through the known-folder API on Windows and ignores both
+  — so the fixture pointed at a registry nobody would read. It is now `#[cfg(unix)]`
+  with the reason written down, rather than setting variables that do nothing.
+  Windows registry behaviour is covered where it can actually be checked: the Wine
+  job, against the shipped `.exe`.
+
 ## [0.6.8] - 2026-12-20
 
 ### Fixed
