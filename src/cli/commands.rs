@@ -669,14 +669,15 @@ impl DoctorHandler {
             "  Storage: {} GB available",
             report.system_info.storage.available_space_gb
         );
-        println!(
-            "  Admin: {}",
-            if report.system_info.security.has_admin_privileges {
-                "✅"
-            } else {
-                "❌"
-            }
-        );
+        // `has_admin_privileges` means "this process is root", which is not the
+        // question a reader is asking. CudaMgr installs are user-scoped, so a
+        // plain ❌ on every non-root box read like a blocker that is not real.
+        let privileges = report.system_info.security.privilege_summary();
+        if report.system_info.security.has_admin_privileges {
+            println!("  Admin: ✅ {privileges}");
+        } else {
+            println!("  Admin: ℹ️  {privileges} — CudaMgr installs to your home, no root needed");
+        }
 
         // CUDA installations
         if !report.cuda_detection.installations.is_empty() {

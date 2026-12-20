@@ -6,6 +6,26 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.8] - 2026-12-20
+
+### Fixed
+
+- `doctor` no longer prints `Admin: ❌` on every machine that is not running as
+  root. The field means "this process is root", but it read as "you are not
+  allowed", which is doubly wrong for a tool that installs entirely under your
+  home directory. It now reports one of `root`, `user, can sudo`, or
+  `user, no sudo`, from `/etc/group` membership of `wheel`/`sudo`/`admin` — no
+  subprocess, so `doctor` still does not spawn `sudo`. With no root needed, the
+  ordinary case reads `ℹ️  user, can sudo — CudaMgr installs to your home, no
+  root needed`.
+- The advice for a too-new GCC is no longer an `apt-get` command shown to
+  everyone. On Arch the message was telling people to run `sudo apt-get install
+  -y g++-13` on a machine with no `apt-get`, and the obvious Arch equivalent does
+  not exist: the official repos ship `gcc` 16.x and no `gcc13` (checked against
+  the package API). The sentence now follows the detected package manager —
+  measured `apt` command on Debian/Ubuntu, an honest "take it from the AUR or a
+  container" on Arch, and a distro-neutral form everywhere else.
+
 ## [0.5.7] - 2026-12-20
 
 ### Fixed

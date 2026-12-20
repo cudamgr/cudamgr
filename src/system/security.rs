@@ -158,6 +158,21 @@ impl SecurityInfo {
         fs::read(path).ok()
     }
 
+    /// A one-line answer to the question people actually ask when they read
+    /// `Admin` in `doctor`: "does this machine stop me from doing the install?"
+    ///
+    /// It does not — a CudaMgr install is user-scoped by design — so the three
+    /// states are reported separately instead of collapsing to a single ❌.
+    pub fn privilege_summary(&self) -> &'static str {
+        if self.has_admin_privileges {
+            "root"
+        } else if can_sudo() {
+            "user, can sudo"
+        } else {
+            "user, no sudo"
+        }
+    }
+
     /// Detect if running with admin privileges
     fn detect_admin_privileges() -> bool {
         #[cfg(unix)]
@@ -381,6 +396,49 @@ impl PathConfigInfo {
 }
 
 #[cfg(test)]
+mod privilege_tests {
+    use super::group_file_grants_root;
+
+    const GROUP_FILE: &str = "\
+root:x:0:
+wheel:x:998:mohak,other
+sudo:x:27:adminuser
+audio:x:63:mohak
+wheelso:x:999:mohak2
+";
+
+    #[test]
+    fn finds_the_user_in_wheel() {
+        assert!(group_file_grants_root(GROUP_FILE, "mohak"));
+    }
+
+    #[test]
+    fn finds_the_user_in_sudo() {
+        assert!(group_file_grants_root(GROUP_FILE, "adminuser"));
+    }
+
+    #[test]
+    fn a_prefix_is_not_a_member() {
+        // `mohak2` is in a group whose name merely starts with "wheel"; matching
+        // on `contains` would wrongly grant root to both accounts.
+        assert!(!group_file_grants_root(GROUP_FILE, "mohak2"));
+    }
+
+    #[test]
+    fn ordinary_groups_do_not_count() {
+        assert!(!group_file_grants_root(GROUP_FILE, "nobody"));
+    }
+
+    #[test]
+    fn malformed_input_is_denied_not_panicked() {
+        assert!(!group_file_grants_root("", "mohak"));
+        assert!(!group_file_grants_root("wheel", "mohak"));
+        assert!(!group_file_grants_root("wheel:x", "mohak"));
+        assert!(!group_file_grants_root("wheel:x:998:", "mohak"));
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -430,4 +488,56 @@ mod tests {
             "an entry containing `cuda` must be classified as CUDA"
         );
     }
+}
+
+/// Whether the invoking user belongs to a group that conventionally grants root,
+/// which is the difference between "cudamgr cannot install" and "cudamgr will not
+/// need root at all".
+///
+/// This reads `/etc/group` rather than running `sudo -n true`: probing sudo
+/// spawns a process, may log an authentication failure, and answers a different
+/// question (passwordless sudo) than the one being rendered.
+#[cfg(unix)]
+pub fn can_sudo() -> bool {
+    if unsafe { libc::geteuid() } == 0 {
+        return true;
+    }
+    let user = std::env::var("USER")
+        .or_else(|_| std::env::var("LOGNAME"))
+        .unwrap_or_default();
+    if user.is_empty() {
+        return false;
+    }
+    std::fs::read_to_string("/etc/group")
+        .map(|group_file| group_file_grants_root(&group_file, &user))
+        .unwrap_or(false)
+}
+
+#[cfg(not(unix))]
+pub fn can_sudo() -> bool {
+    false
+}
+
+/// Parse an `/etc/group` file and report whether `user` is a member of a group
+/// that commonly grants root.
+///
+/// Split out from [`can_sudo`] so the parsing is testable without touching the
+/// host's real group file: `sudo` on Debian/Ubuntu, `wheel` on Arch and Fedora,
+/// `admin` on older Debian derivatives.
+pub fn group_file_grants_root(group_file: &str, user: &str) -> bool {
+    const ADMIN_GROUPS: [&str; 3] = ["sudo", "wheel", "admin"];
+    group_file.lines().any(|line| {
+        let mut fields = line.split(':');
+        let Some(name) = fields.next() else {
+            return false;
+        };
+        if !ADMIN_GROUPS.contains(&name) {
+            return false;
+        }
+        // fields: password, gid, comma-separated members
+        fields
+            .nth(2)
+            .map(|members| members.split(',').any(|member| member.trim() == user))
+            .unwrap_or(false)
+    })
 }

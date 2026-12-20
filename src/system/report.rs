@@ -245,9 +245,16 @@ impl SystemReportGenerator {
                     // on the `__bf16` type CUDA's parser does not know, which was
                     // measured on GCC 14 and GCC 15; recommending it would send
                     // people to a worse error message.
+                    //
+                    // The install command is per-distro. `apt-get install g++-13`
+                    // was the only one measured; Arch has no `gcc13` in its
+                    // official repos (checked against the package API, only
+                    // `gcc` 16.x), so telling an Arch user to pacman it would be
+                    // an invented command that fails.
                     warnings.push(format!(
-                        "GCC {} is newer than CUDA 12.x supports (max GCC 13). Install a GCC 13 and point nvcc at it: `sudo apt-get install -y g++-13` then `nvcc -ccbin g++-13 ...`.",
-                        compiler.version
+                        "GCC {} is newer than CUDA 12.x supports (max GCC 13). {}",
+                        compiler.version,
+                        gcc13_install_hint(&system_info.distro.package_manager)
                     ));
                     has_warnings = true;
                 } else if compiler.name.contains("MSVC")
@@ -461,7 +468,7 @@ impl fmt::Display for SystemReport {
         writeln!(
             f,
             "Admin Privileges: {}",
-            self.system_info.security.has_admin_privileges
+            self.system_info.security.privilege_summary()
         )?;
         writeln!(
             f,
@@ -584,6 +591,39 @@ impl fmt::Display for super::cuda::ConflictType {
                 write!(f, "System Package Conflict")
             }
             super::cuda::ConflictType::SymlinkConflict => write!(f, "Symlink Conflict"),
+        }
+    }
+}
+
+#[cfg(test)]
+mod gcc13_hint_tests {
+    use super::gcc13_install_hint;
+    use crate::system::distro::PackageManager;
+
+    #[test]
+    fn apt_gets_the_measured_command() {
+        let hint = gcc13_install_hint(&PackageManager::Apt);
+        assert!(hint.contains("apt-get install -y g++-13"), "{hint}");
+    }
+
+    #[test]
+    fn arch_is_not_told_to_pacman_a_package_that_does_not_exist() {
+        // Checked against the Arch package API: no `gcc13` in the official repos.
+        let hint = gcc13_install_hint(&PackageManager::Pacman);
+        assert!(hint.contains("AUR"), "{hint}");
+        assert!(!hint.contains("pacman -S"), "{hint}");
+    }
+
+    #[test]
+    fn unknown_distros_get_a_generic_but_actionable_sentence() {
+        for pm in [
+            PackageManager::Dnf,
+            PackageManager::Zypper,
+            PackageManager::Unknown,
+        ] {
+            let hint = gcc13_install_hint(&pm);
+            assert!(hint.contains("-ccbin g++-13"), "{hint}");
+            assert!(!hint.contains("apt-get"), "{hint}");
         }
     }
 }
@@ -737,5 +777,29 @@ mod tests {
 
         assert!(rendered.contains("Storage: 100 GB available"), "{rendered}");
         assert!(!rendered.contains("Storage: unknown"), "{rendered}");
+    }
+}
+
+/// How to obtain a GCC 13 on this distro, as a sentence that finishes
+/// "GCC X is newer than CUDA 12.x supports (max GCC 13).".
+///
+/// Only the `apt` path is measured end to end (`ubuntu:24.04` ships `g++-13`,
+/// which is what the container workflow compiles with). Arch is called out
+/// because its official repos genuinely do not carry a `gcc13`; everything else
+/// stays generic rather than guessing a package name that may not exist.
+pub(crate) fn gcc13_install_hint(
+    package_manager: &crate::system::distro::PackageManager,
+) -> &'static str {
+    use crate::system::distro::PackageManager;
+    match package_manager {
+        PackageManager::Apt => {
+            "Install one and point nvcc at it: `sudo apt-get install -y g++-13` then `nvcc -ccbin g++-13 ...`."
+        }
+        PackageManager::Pacman => {
+            "Arch's official repos have no `gcc13` package, so take one from the AUR or build inside a container that has `g++-13`, then `nvcc -ccbin g++-13 ...`."
+        }
+        _ => {
+            "Install a GCC 13 for your distribution (or build inside a container that has `g++-13`), then point nvcc at it: `nvcc -ccbin g++-13 ...`."
+        }
     }
 }
