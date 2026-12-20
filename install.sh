@@ -55,9 +55,10 @@ esac
 
 case "$(uname -m)" in
     x86_64 | amd64) arch="x86_64" ;;
-    aarch64 | arm64)
-        fail "no prebuilt aarch64 binary: NVIDIA's CUDA redistributables are x86_64 only"
-        ;;
+    # Both ARM flavours. NVIDIA publishes linux-aarch64 (Jetson) and linux-sbsa
+    # (Grace/Hopper) redistributables, and CudaMgr resolves both, so the binary
+    # itself is the same build for each - only the toolkit it downloads differs.
+    aarch64 | arm64) arch="aarch64" ;;
     *) fail "unsupported architecture: $(uname -m)" ;;
 esac
 

@@ -6,6 +6,39 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-20
+
+### Added
+
+- **Linux aarch64.** One static `aarch64-unknown-linux-musl` binary installs
+  Jetson and Grace/Hopper toolkits. NVIDIA publishes *two* ARM platform keys and
+  they are not interchangeable — for 12.6.3 `cuda_nvcc` is 45.54 MB under
+  `linux-aarch64` and 43.94 MB under `linux-sbsa` — so the resolver takes an
+  ordered candidate list per component, `["linux-aarch64", "linux-sbsa"]`, the
+  same order and fallback `install/cudnn.rs` already used. An unrecognised host
+  still gets an empty list rather than a guess.
+
+  Verified end to end on 2026-12-20 under `qemu-aarch64-static`, not by
+  inspection: `install 12.6 --minimal` fetched six `*-linux-aarch64-*` archives
+  and verified every checksum; the resulting `bin/nvcc` is an ARM aarch64 ELF;
+  and that `nvcc`, run in an `ubuntu:24.04` arm64 userland, printed
+  `Cuda compilation tools, release 12.6, V12.6.85`. The dry run's
+  `download_bytes` of 80784272 is exactly the `linux-aarch64` sum for those six
+  components (x86_64 is 86502196, `linux-sbsa` 77956172), which is how the
+  platform choice is pinned down rather than assumed.
+
+  The release job builds it in `messense/rust-musl-cross:aarch64-musl`; an
+  `gcc-aarch64-linux-gnu` build would link the builder's glibc 2.39 and refuse to
+  start on older ARM distros, which is the trap the x86_64 musl build exists to
+  avoid. See [docs/kb/platforms.md](docs/kb/platforms.md).
+
+### Fixed
+
+- `install.sh` no longer refuses aarch64, and no longer claims NVIDIA ships
+  x86_64 redistributables only — it does not, and the audit had that recorded as
+  open item M2. An unsupported architecture now gets a message naming what *is*
+  supported, from both the installer and the planner.
+
 ## [0.5.11] - 2026-12-20
 
 ### Fixed

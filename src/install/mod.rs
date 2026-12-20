@@ -60,7 +60,7 @@ impl Installer for DefaultInstaller {
         if !redist::host_is_supported() {
             return Err(CudaMgrError::System(
                 crate::error::SystemError::UnsupportedPlatform(format!(
-                    "CudaMgr resolves x86_64 CUDA redistributables only; this host is {}-{}",
+                    "No CUDA redistributable is published for this host ({}-{}). Supported: linux-x86_64, linux-aarch64 (Jetson), linux-sbsa (Grace/Hopper), windows-x86_64.",
                     std::env::consts::ARCH,
                     std::env::consts::OS
                 )),

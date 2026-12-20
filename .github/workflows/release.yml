@@ -66,6 +66,19 @@ jobs:
           - os: ubuntu-latest
             target: x86_64-unknown-linux-musl
             asset: cudamgr-x86_64-unknown-linux-musl
+          # Static ARM64 build, for both ARM audiences: Jetson resolves
+          # `linux-aarch64`, Grace/Hopper resolves `linux-sbsa`, and the binary
+          # is the same for each - only the toolkit it downloads differs.
+          #
+          # Built inside a musl-cross image rather than with the runner's own
+          # toolchain, because `gcc-aarch64-linux-gnu` would link against the
+          # builder's glibc (2.39 on ubuntu-latest) and refuse to start on an
+          # older ARM distro. That is the same trap the x86_64 musl build exists
+          # to avoid, so it gets the same answer.
+          - os: ubuntu-latest
+            target: aarch64-unknown-linux-musl
+            asset: cudamgr-aarch64-unknown-linux-musl
+            cross_image: messense/rust-musl-cross:aarch64-musl
           - os: windows-latest
             target: x86_64-pc-windows-msvc
             asset: cudamgr-x86_64-pc-windows-msvc.exe
@@ -83,7 +96,8 @@ jobs:
           targets: ${{ matrix.target }}
 
       - name: Install musl tools
-        if: contains(matrix.target, 'musl')
+        # The host has an x86_64 musl-gcc only; aarch64 links inside its image.
+        if: contains(matrix.target, 'musl') && !matrix.cross_image
         run: sudo apt-get update && sudo apt-get install -y musl-tools
 
       - name: Rust Cache
@@ -92,7 +106,18 @@ jobs:
       - name: Build
         env:
           RUSTFLAGS: ${{ matrix.rustflags }}
-        run: cargo build --release --locked --target ${{ matrix.target }}
+        run: |
+          set -eu
+          if [ -n "${{ matrix.cross_image }}" ]; then
+            docker run --rm -v "$PWD:/home/rust/src" -w /home/rust/src \
+              "${{ matrix.cross_image }}" \
+              cargo build --release --locked --target "${{ matrix.target }}"
+            # The container writes as root; later steps run as the runner user
+            # and have to read and tar these files.
+            sudo chown -R "$(id -u):$(id -g)" target
+          else
+            cargo build --release --locked --target "${{ matrix.target }}"
+          fi
 
       - name: Package
         shell: bash

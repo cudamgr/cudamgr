@@ -51,6 +51,12 @@ cp "$serve/$asset" "$no_entry/$asset"
 printf '%s  %s\n' "$(sha256sum "$serve/SHA256SUMS" | cut -d' ' -f1)" 'something-else' \
     > "$no_entry/SHA256SUMS"
 
+# install.sh picks the asset name from `uname -m`. This is the ARM one.
+arm_asset="cudamgr-aarch64-unknown-linux-musl"
+arm="$work/arm" && mkdir -p "$arm"
+head -c 4096 /dev/urandom > "$arm/$arm_asset"
+( cd "$arm" && sha256sum "$arm_asset" > SHA256SUMS )
+
 no_sums="$work/no-sums" && mkdir -p "$no_sums"
 cp "$serve/$asset" "$no_sums/$asset"
 
@@ -65,6 +71,7 @@ cp -r "$serve" "$root/ok"
 cp -r "$corrupt" "$root/corrupt"
 cp -r "$no_entry" "$root/no-entry"
 cp -r "$no_sums" "$root/no-sums"
+cp -r "$arm" "$root/arm"
 
 port="$(python3 - <<'PY'
 import socket
@@ -136,10 +143,41 @@ run_case() {
     fi
 }
 
+# `uname` comes from PATH, so a shim is enough to drive the real aarch64 branch
+# on an x86_64 machine. install.sh used to refuse aarch64 outright with a message
+# claiming NVIDIA ships x86_64 CUDA only, which is false - it publishes
+# linux-aarch64 (Jetson) and linux-sbsa (Grace/Hopper).
+shim="$work/shim" && mkdir -p "$shim"
+cat > "$shim/uname" <<'SHIM'
+#!/bin/sh
+case "$1" in
+    -m) echo aarch64 ;;
+    *)  echo Linux ;;
+esac
+SHIM
+chmod +x "$shim/uname"
+
 run_case "control (good sums)"     ok        install
 run_case "corrupt asset"           corrupt   refuse
 run_case "no SHA256SUMS"           no-sums   refuse
 run_case "no entry for asset"      no-entry  refuse
+
+arm_dest="$work/dest-arm"
+rm -rf "$arm_dest" && mkdir -p "$arm_dest"
+PATH="$shim:$PATH" \
+CUDAMGR_VERSION=v0.0.0-test \
+CUDAMGR_BASE_URL="http://127.0.0.1:$port/arm" \
+CUDAMGR_INSTALL_DIR="$arm_dest" \
+    bash "$installer" >"$work/log-arm.txt" 2>&1
+arm_rc=$?
+if [ "$arm_rc" -eq 0 ] && [ -f "$arm_dest/cudamgr" ] \
+    && grep -q "(aarch64-unknown-linux-musl)" "$work/log-arm.txt"; then
+    printf '%-24s %s\n' "aarch64 gets its asset" PASS
+else
+    printf '%-24s %s\n' "aarch64 gets its asset" FAIL
+    failures=$((failures + 1))
+    tail -3 "$work/log-arm.txt" | sed 's/^/    /'
+fi
 
 # The refusal messages must name the asset, or the user cannot tell which file
 # failed to verify.

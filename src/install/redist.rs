@@ -12,18 +12,30 @@ use crate::error::{CudaMgrError, CudaMgrResult, InstallError};
 /// Base URL for NVIDIA CUDA redistributable artifacts.
 pub const REDIST_INDEX_URL: &str = "https://developer.download.nvidia.com/compute/cuda/redist/";
 
-#[cfg(target_os = "windows")]
-const PLATFORM_KEY: &str = "windows-x86_64";
-
-#[cfg(not(target_os = "windows"))]
-const PLATFORM_KEY: &str = "linux-x86_64";
+/// Manifest platform keys to try for this host, in order.
+///
+/// Mirrors `install/cudnn.rs`, which has resolved `linux-aarch64` then
+/// `linux-sbsa` since cuDNN support landed: NVIDIA publishes two different ARM
+/// builds and neither name covers both. `linux-aarch64` is the Tegra/Jetson
+/// line; `linux-sbsa` is server-class ARM (Grace, GH200). They are not
+/// interchangeable — for 12.6.3 the nvcc archive is 45.54 MB in one and 43.94 MB
+/// in the other — so the order matters and is the same one cuDNN already uses.
+///
+/// An unknown host gets an empty list rather than a guess: fetching x86_64
+/// binaries for an architecture nobody checked would produce a toolkit that
+/// cannot run, which is the failure this list exists to prevent.
+pub fn platform_candidates() -> Vec<&'static str> {
+    match (std::env::consts::OS, std::env::consts::ARCH) {
+        ("windows", "x86_64") => vec!["windows-x86_64"],
+        ("linux", "x86_64") => vec!["linux-x86_64"],
+        ("linux", "aarch64") => vec!["linux-aarch64", "linux-sbsa"],
+        _ => Vec::new(),
+    }
+}
 
 /// Whether this build can resolve artifacts for the host it is running on.
-///
-/// The manifest platform key is chosen at compile time, so an aarch64 build
-/// would silently fetch x86_64 binaries and produce a toolkit that cannot run.
 pub fn host_is_supported() -> bool {
-    cfg!(target_arch = "x86_64")
+    !platform_candidates().is_empty()
 }
 
 /// A single downloadable component of the CUDA toolkit.
@@ -63,8 +75,16 @@ impl Artifact {
 }
 
 /// Build an [`Artifact`] from one manifest platform object.
-fn artifact_from_platform(component: &str, value: &serde_json::Value) -> Option<Artifact> {
-    let platform = value.get(PLATFORM_KEY)?;
+///
+/// `candidates` is tried in order; the first platform key present in this
+/// component wins. Components can differ: a manifest may ship `linux-sbsa` for
+/// one and only `linux-aarch64` for another.
+fn artifact_from_platform(
+    component: &str,
+    value: &serde_json::Value,
+    candidates: &[&'static str],
+) -> Option<Artifact> {
+    let platform = candidates.iter().find_map(|key| value.get(*key))?;
     let relative_path = platform.get("relative_path")?.as_str()?.to_string();
     let sha256 = platform
         .get("sha256")
@@ -95,7 +115,7 @@ fn extract_platform_artifacts(json: &serde_json::Value) -> Vec<Artifact> {
         if key == "release_date" || key == "release_label" || key == "release_product" {
             continue;
         }
-        if let Some(artifact) = artifact_from_platform(key, value) {
+        if let Some(artifact) = artifact_from_platform(key, value, &platform_candidates()) {
             artifacts.push(artifact);
         }
     }
@@ -154,7 +174,7 @@ pub fn get_component_paths_from_manifest(
         if !key.contains(component_substring) {
             continue;
         }
-        if let Some(artifact) = artifact_from_platform(key, value) {
+        if let Some(artifact) = artifact_from_platform(key, value, &platform_candidates()) {
             artifacts.push(artifact);
         }
     }
@@ -557,7 +577,63 @@ mod tests {
 
     #[test]
     fn host_support_is_reported() {
-        // The manifest platform key is compile-time, so only x86_64 is honest.
-        assert_eq!(host_is_supported(), cfg!(target_arch = "x86_64"));
+        // x86_64 Linux and Windows, plus both ARM flavours now that the platform
+        // key is chosen per component rather than compiled in.
+        let supported = cfg!(all(target_os = "linux", target_arch = "x86_64"))
+            || cfg!(all(target_os = "windows", target_arch = "x86_64"))
+            || cfg!(all(target_os = "linux", target_arch = "aarch64"));
+        assert_eq!(host_is_supported(), supported);
+    }
+
+    #[test]
+    fn arm_gets_both_keys_tegra_first() {
+        // Matches install/cudnn.rs, which has resolved these two in this order
+        // since cuDNN support landed. Jetson packages are `linux-aarch64`,
+        // Grace/Hopper are `linux-sbsa`, and they are different builds.
+        let candidates = platform_candidates();
+        if cfg!(all(target_os = "linux", target_arch = "aarch64")) {
+            assert_eq!(candidates, vec!["linux-aarch64", "linux-sbsa"]);
+        } else if cfg!(target_os = "windows") {
+            assert_eq!(candidates, vec!["windows-x86_64"]);
+        } else {
+            assert_eq!(candidates, vec!["linux-x86_64"]);
+        }
+    }
+
+    #[test]
+    fn a_component_falls_back_to_the_second_key() {
+        // A manifest can carry `linux-sbsa` for one component and only
+        // `linux-aarch64` for another; the first key present wins, so an ARM host
+        // does not silently drop components it could have installed.
+        let both = serde_json::json!({
+            "linux-aarch64": { "relative_path": "cuda_nvcc/linux-aarch64/x.tar.xz", "size": 1 },
+            "linux-sbsa": { "relative_path": "cuda_nvcc/linux-sbsa/y.tar.xz", "size": 2 }
+        });
+        let artifact = artifact_from_platform("cuda_nvcc", &both, &["linux-aarch64", "linux-sbsa"])
+            .expect("first candidate present");
+        assert!(
+            artifact.relative_path.contains("linux-aarch64"),
+            "{artifact:?}"
+        );
+
+        let only_second = serde_json::json!({
+            "linux-sbsa": { "relative_path": "cuda_cudart/linux-sbsa/y.tar.xz", "size": 2 }
+        });
+        let artifact = artifact_from_platform(
+            "cuda_cudart",
+            &only_second,
+            &["linux-aarch64", "linux-sbsa"],
+        )
+        .expect("falls back to sbsa");
+        assert!(
+            artifact.relative_path.contains("linux-sbsa"),
+            "{artifact:?}"
+        );
+
+        let neither = serde_json::json!({ "windows-x86_64": { "relative_path": "w" } });
+        assert!(
+            artifact_from_platform("cuda_nvcc", &neither, &["linux-aarch64", "linux-sbsa"])
+                .is_none()
+        );
     }
 }

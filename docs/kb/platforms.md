@@ -15,14 +15,40 @@ The redist platform key is chosen at compile time: `windows-x86_64` on Windows,
 (`install/mod.rs:59-67`) and `download` (`commands.rs:1346-1352`) call it before any
 network work, and refuse with the host's actual `arch-os`.
 
-## aarch64 is refused
+## aarch64: two NVIDIA keys, one build
 
-There is no aarch64 build; `install.sh:51-57` fails on `aarch64`/`arm64`, and the binary
-refuses at plan time with "CudaMgr resolves x86_64 CUDA redistributables only"
-(`install/mod.rs:62-65`). Note that the reason printed by the installer is wrong: it says
-NVIDIA publishes x86_64 only (`install.sh:54`), but `redistrib_12.6.3.json` carries
-`linux-aarch64` and `linux-sbsa` entries — audit M2, still open. The honest statement is
-"no aarch64 build yet", not "NVIDIA does not ship one".
+ARM ships since `0.5.12`. The binary is one `aarch64-unknown-linux-musl` artifact; what
+differs per machine is the redistributable it resolves.
+
+NVIDIA publishes **two** ARM platform keys and they are not interchangeable. For 12.6.3,
+`cuda_nvcc` is 45.54 MB under `linux-aarch64` (Tegra/Jetson) and 43.94 MB under
+`linux-sbsa` (Grace, GH200). `platform_candidates()` (`install/redist.rs`) returns
+`["linux-aarch64", "linux-sbsa"]` in that order and takes the first key each component
+carries, which is the same order and the same fallback `install/cudnn.rs` has used since
+cuDNN support landed. An unknown host gets an empty list, not a guess: fetching x86_64
+artifacts for an architecture nobody checked is how you ship a toolkit that cannot run.
+
+**Measured, not assumed** (2026-12-20, `0.5.11` build of this code under
+`qemu-aarch64-static` on an x86_64 Arch host):
+
+- The dry run reports `download_bytes: 80784272`. That is exactly the sum of the six
+  `--minimal` components under `linux-aarch64` in `redistrib_12.6.3.json`; x86_64 is
+  86502196 and `linux-sbsa` is 77956172, so the number identifies the platform.
+- A real `install 12.6 --minimal -y` fetched six `*-linux-aarch64-*` archives, verified
+  each checksum, and left `bin/nvcc` as `ELF 64-bit LSB executable, ARM aarch64`.
+- That installed `nvcc`, bind-mounted into an `ubuntu:24.04` `--platform linux/arm64`
+  container, printed `Cuda compilation tools, release 12.6, V12.6.85`. It cannot run
+  directly on the x86 host — `/lib/ld-linux-aarch64.so.1` does not exist here — which is
+  the host's limit, not the toolkit's.
+
+The release job builds it in `messense/rust-musl-cross:aarch64-musl` rather than with the
+runner's `gcc-aarch64-linux-gnu`, because the latter links against the builder's glibc
+(2.39 on `ubuntu-latest`) and would not start on an older ARM distro — the same reason the
+x86_64 build is musl.
+
+Before `0.5.12`, `install.sh` refused aarch64 and said NVIDIA ships x86_64 only. That was
+false; the audit had recorded it as an open item (M2). Both the refusal and the message are
+gone.
 
 ## musl or gnu, and the glibc floor
 

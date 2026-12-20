@@ -53,7 +53,7 @@ what your driver actually supports *before* you download the wrong toolkit.
 ## Install
 
 ```bash
-# Linux (installs the static musl build, no runtime dependencies)
+# Linux, x86_64 and aarch64 (installs the static musl build, no runtime dependencies)
 curl -fsSL https://raw.githubusercontent.com/cudamgr/cudamgr/main/install.sh | sh
 
 # CUDAMGR_LIBC=gnu sh install.sh   # native build instead, needs glibc 2.39+
@@ -224,7 +224,7 @@ Found a problem? See [SECURITY.md](SECURITY.md).
 |---|---|---|
 | Windows x86_64 | ✅ | Installs under `%USERPROFILE%\.cudamgr`; PATH updated in your user environment |
 | Linux x86_64 | ✅ | Installs under `~/.cudamgr`; bash, zsh and fish hooks |
-| Linux aarch64 | 🚧 | Refused with a clear message: NVIDIA's redistributables are resolved for x86_64 |
+| Linux aarch64 | ✅ | Static build; resolves `linux-aarch64` (Jetson) or `linux-sbsa` (Grace/Hopper) per component |
 | macOS | ❌ | CUDA dropped macOS support after 10.2; NVIDIA publishes no modern toolkit |
 
 Requires Rust 1.89+ to build from source, or no toolchain at all when installing a release binary.
