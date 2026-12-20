@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `tests/no_shell_test.rs`: production code must not run a command through a shell.
+  Written after a security-review email flagged a `bash -c` in
+  `src/config/session.rs` — that line is inside `mod tests` and is not in the shipped
+  binary, and a hostile `.cuda-version` was tested three ways with no execution
+  because the pinned value is only a lookup key. The guard makes the answer to that
+  question a test rather than a memory.
+
 ## [0.6.9] - 2026-12-20
 
 ### Fixed

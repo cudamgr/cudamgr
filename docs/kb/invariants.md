@@ -21,6 +21,28 @@ hasher first, so the digest still covers the whole file exactly once.
 toolkit it puts in your `LD_LIBRARY_PATH` is the one NVIDIA built. A single
 "skip verification when the network is flaky" fallback would make that a lie.
 
+## No command is ever run through a shell
+
+Every process CudaMgr starts is a fixed program name or an absolute path resolved by
+`system::executable`, with arguments passed as an argv array: no `sh -c`, no
+`bash -c`, no `cmd /C <string>`. A shell would re-parse the command line, so any path
+or version that reached it would be a quoting bug away from execution.
+
+**Why:** a security-review email flagged
+`Command::new("bash").arg("-c").arg(format!(…))` in `src/config/session.rs` as an
+injection risk. It is real code but it lives in `mod tests`, and the marker string
+that test prints does not appear in the shipped binary
+(`strings cudamgr | grep -c reached-the-end` → `0`), so nothing shipped was affected.
+The finding was wrong; "we checked once" is what ages badly.
+
+**How it is checked:** `tests/no_shell_test.rs` scans the production half of every
+source file for `Command::new("<shell>")` and `.arg("-c")`, tracking `#[cfg(test)]`
+blocks by brace depth. One line is exempt with its reason — `cmd /C ver` in
+`distro.rs`, where `ver` is a shell built-in and the argument is a literal. Both
+placements were mutation-tested: a spawn appended *below* a test module was caught
+after the first version of the guard missed it, which is why the scan tracks blocks
+instead of cutting the file at the first marker.
+
 ## A download is written to `.part` and renamed only when it is complete
 
 `downloader.rs` streams into `<destination>.part` and renames it over the
