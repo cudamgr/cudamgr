@@ -1,0 +1,98 @@
+name: arm64
+
+# The aarch64 build is the one nobody on this project can run natively. A
+# regression there would be invisible until a Jetson user hit it — which is
+# exactly the launch audience we just started supporting.
+#
+# This executes the *released* asset under emulation and asserts which NVIDIA
+# platform key it resolved, by byte count. The three sums for the six --minimal
+# components of 12.6.3 are different enough to identify the platform:
+#
+#   linux-x86_64    86,502,196
+#   linux-aarch64   80,784,272
+#   linux-sbsa      77,956,172
+#
+# A fallback to the x86_64 key, which is what a broken platform_candidates()
+# would do, changes the number.
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "30 6 * * 1"   # Mondays, after the weekend
+  push:
+    paths:
+      - "src/install/redist.rs"
+      - ".github/workflows/arm64.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  runs:
+    name: It runs, and it resolves the ARM redist
+    runs-on: ubuntu-latest
+    steps:
+      - name: Register qemu
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+
+      - name: Download the released aarch64 asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          tag="$(gh api repos/cudamgr/cudamgr/releases/latest -q .tag_name)"
+          echo "latest release: $tag" | tee -a "$GITHUB_STEP_SUMMARY"
+          gh release download "$tag" -R cudamgr/cudamgr \
+            -p 'cudamgr-aarch64-unknown-linux-musl' \
+            -p 'SHA256SUMS' -D dist
+          chmod +x dist/cudamgr-aarch64-unknown-linux-musl
+
+      - name: The checksum must match
+        run: |
+          set -eu
+          cd dist
+          grep ' cudamgr-aarch64-unknown-linux-musl$' SHA256SUMS | sha256sum -c -
+
+      - name: It is an ARM binary
+        run: |
+          set -eu
+          file dist/cudamgr-aarch64-unknown-linux-musl | tee /tmp/file.txt
+          grep -q 'ARM aarch64' /tmp/file.txt
+
+      - name: It runs
+        run: |
+          set -eu
+          # binfmt makes the aarch64 ELF executable in place; no container needed.
+          ./dist/cudamgr-aarch64-unknown-linux-musl --version
+
+      - name: It resolves NVIDIA's ARM build, not the x86 one
+        run: |
+          set -eu
+          BIN="$PWD/dist/cudamgr-aarch64-unknown-linux-musl"
+          work="$(mktemp -d)"; chmod 755 "$work"
+          HOME="$work" "$BIN" install 12.6 --minimal --dry-run --json > /tmp/plan.json
+          bytes="$(python3 -c 'import json;print(json.load(open("/tmp/plan.json"))["data"]["download_bytes"])')"
+          echo "download_bytes=$bytes" | tee -a "$GITHUB_STEP_SUMMARY"
+          case "$bytes" in
+            80784272) echo "resolved linux-aarch64 (Jetson) — expected" ;;
+            77956172) echo "resolved linux-sbsa — the fallback, not the first candidate" ;;
+            86502196) echo "::error::resolved linux-x86_64 on an ARM binary; platform_candidates() has regressed" ; exit 1 ;;
+            *) echo "::error::unexpected size $bytes; the manifest or the resolver changed — recheck the three sums" ; exit 1 ;;
+          esac
+
+      - name: It installs, and the toolkit is really ARM
+        run: |
+          set -eu
+          BIN="$PWD/dist/cudamgr-aarch64-unknown-linux-musl"
+          work="$(mktemp -d)"; chmod 755 "$work"
+          HOME="$work" "$BIN" install 12.6 --minimal -y
+          nvcc="$work/.cudamgr/versions/12.6.3/bin/nvcc"
+          file "$nvcc" | tee -a "$GITHUB_STEP_SUMMARY"
+          grep -q 'ARM aarch64' <(file "$nvcc")
+          # nvcc is dynamically linked against the ARM loader; give it a real ARM
+          # userland rather than pretending it can run on the host.
+          docker run --rm --platform linux/arm64 -v "$work/.cudamgr/versions/12.6.3:/cuda:ro" \
+            ubuntu:24.04 sh -c 'apt-get update -qq >/dev/null && apt-get install -y -qq libstdc++6 >/dev/null && /cuda/bin/nvcc --version' \
+            | tee -a "$GITHUB_STEP_SUMMARY"
