@@ -82,20 +82,20 @@ jobs:
             *) echo "doctor exited $rc, which the contract does not define" >&2; exit 1 ;;
           esac
 
-      - name: A supported host compiler, the way a user on a new distro gets one
+      - name: The toolkit compiles, on a base image that can
         run: |
           set -euo pipefail
-          # ubuntu-latest's default gcc is newer than CUDA 12.6 accepts: nvcc
-          # refuses it outright in crt/host_config.h. That is a property of the
-          # image, not of CudaMgr, and the user-facing fix is the same one a real
-          # user applies - point nvcc at a compiler it supports.
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq g++-13
-          g++-13 -dumpversion
-
-      - name: nvcc builds a complete program through the action
-        run: |
-          set -euo pipefail
+          # The runner's glibc is newer than CUDA 12.6 can parse, and it is not a
+          # GCC problem: math_functions.h and glibc's mathcalls.h disagree about
+          # noexcept on rsqrt/cospif/sinpif, for *every* host compiler. Measured
+          # with GCC 13, 14 and 15 - all fail, and so does `nvcc -ptx`, because
+          # the host preprocessor runs even for device-only output. That is the
+          # image, not the toolkit, and there is no flag for it.
+          #
+          # So compile inside a base image CUDA does support, with the toolkit the
+          # action installed mounted read-only from the runner. Same files, libc
+          # the headers understand: a missing header or library still fails here,
+          # which is the whole point.
           cat > /tmp/kernel.cu <<'SRC'
           #include <cstdio>
           #include <cuda_runtime.h>
@@ -112,23 +112,27 @@ jobs:
           }
           SRC
 
-          # Compile *and* link, not just `-ptx`: this is the full path a user's
-          # build takes, so it proves the compiler, the headers, the libraries
-          # and the runtime all arrived. -ccbin is the only concession to the
-          # image (see the step above); everything else is stock nvcc.
-          nvcc -ccbin g++-13 /tmp/kernel.cu -o /tmp/kernel
-
+          cat > /tmp/in-container.sh <<'INNER'
+          set -euo pipefail
+          apt-get update -qq
+          apt-get install -y -qq g++-13 >/dev/null
+          export PATH=/cuda/bin:$PATH
+          export CUDA_HOME=/cuda
+          export LD_LIBRARY_PATH=/cuda/lib64
+          nvcc -ccbin g++-13 /kernel.cu -o /tmp/kernel
           test -x /tmp/kernel
-
-          # There is no GPU on a hosted runner, so the program cannot touch a
-          # device - and it must not need to. What it proves is that the binary
-          # links, the CUDA runtime loads, and the API reports the missing driver
-          # instead of the process dying. A user with a GPU gets a device count.
+          # No GPU in here either, so the program must survive having none: the
+          # runtime reports the missing driver instead of the process dying.
           out=$(/tmp/kernel)
           echo "$out"
           echo "$out" | grep -F 'cudaGetDeviceCount ->'
+          INNER
 
-          test -s /tmp/kernel
+          docker run --rm \
+            -v "$CUDA_HOME:/cuda:ro" \
+            -v /tmp/kernel.cu:/kernel.cu:ro \
+            -v /tmp/in-container.sh:/inner.sh:ro \
+            ubuntu:24.04 bash /inner.sh
 
       - name: The JSON contract holds through the action
         run: |

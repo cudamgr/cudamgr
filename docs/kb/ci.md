@@ -114,36 +114,57 @@ kernel on real hardware in CI; hosted runners have none, so the dogfood compile
 links a binary and runs it to assert the driverless path. `docs/audits/windows.md`
 tracks the same gap for Windows.
 
-## Fact: the runner's GCC is usually newer than CUDA accepts
+## Fact: compiling CUDA 12.6 on a current runner is blocked by two walls
 
-`ubuntu-latest` ships a GCC beyond what a given CUDA release supports, and
-`host_config.h` refuses it at compile time:
+They are separate problems with separate answers, and conflating them cost a day.
+
+**Wall 1: the GCC version check.** `host_config.h` refuses anything past GCC 13:
 
 ```
 #error -- unsupported GNU version! gcc versions later than 13 are not supported!
 ```
 
-This is not a cudamgr bug and there is nothing to install around it in a no-root
-tool. What matters is that `doctor` answers the question *before* the download:
-`doctor --json` reports `system_info.compiler.is_compatible: false` on such a host,
-on this machine for GCC 16.2.1 as well. The action's step summary prints the
-compiler and the verdict, so a user sees the reason instead of a wall at the end.
+**Wall 2: glibc's math headers.** At glibc **2.41 and newer**, `math_functions.h`
+and `bits/mathcalls.h` disagree about `noexcept` on `rsqrt`, `cospif`, `sinpif`
+and friends, for *every* host compiler:
 
-The compile check in `setup-action.yml` installs `g++-13` in its own step and
-passes `-ccbin g++-13` to `nvcc`. That is the one recipe that reaches a linked
-binary, and it is what a user on a new distro does. The `sudo` is in the
-workflow's step, not in the action: the action still installs a toolkit without
-root, and a job that needs to compile brings its own host compiler.
+```
+/usr/include/x86_64-linux-gnu/bits/mathcalls.h(206): error:
+    exception specification is incompatible with that of previous function "rsqrt"
+```
 
-`-allow-unsupported-compiler` is **not** an alternative. It silences the version
-check and then fails inside libstdc++, on GCC 14 and GCC 15 alike:
+Measured, same program, same toolkit:
+
+| glibc | GCC 13 | GCC 14 | GCC 15 | `nvcc -ptx` |
+|---|---|---|---|---|
+| 2.39 (`ubuntu:24.04`) | **compiles, links, runs** | `__bf16` | `__bf16` | ok |
+| 2.41 (`ubuntu:25.04`) | 4x `noexcept` | — | — | fails |
+| 2.42 (`ubuntu:25.10`) | 6x `noexcept` | — | — | fails |
+
+So `-ccbin g++-13` is necessary and **not sufficient**: it clears wall 1 and then
+wall 2 stops you. There is no flag for wall 2 — `-std=c++17`,
+`--expt-relaxed-constexpr`, `-D__CUDA_NO_MATH_FUNCTIONS__` and
+`-Xcompiler -fno-exceptions` were each tried and none of them help. `-ptx` does
+not dodge it either, because the host preprocessor runs for device-only output.
+
+That is why the compile step in `setup-action.yml` runs `nvcc` **inside**
+`ubuntu:24.04`, with the toolkit the action installed mounted read-only from the
+runner. Same files, a libc the headers understand; a missing header or library
+still fails the job, which is the point of the check.
+
+### What the no-root tool can and cannot do about it
+
+`doctor` answers the GCC half before the download: `--json` reports
+`system_info.compiler.is_compatible: false` on such a host. It does not yet report
+the glibc half, which is the next thing to add — the check is
+`gnu_get_libc_version()` against 2.41, and the advice is the same one this file
+gives: compile in a container whose libc CUDA understands.
+
+`-allow-unsupported-compiler` is **not** an alternative to any of this. It
+silences wall 1 and then fails inside libstdc++ on GCC 14 and 15:
 
 ```
 /usr/include/x86_64-linux-gnu/c++/14/bits/c++config.h(827): error:
     user-defined literal operator not found
     typedef __decltype(0.0bf16) __bfloat16_t;
 ```
-
-CUDA 12.6 cannot parse the `__bf16` type newer libstdc++ uses. Measured by
-compiling and linking the same program with GCC 13 (works, and the binary runs),
-GCC 14 on `ubuntu:24.04` (fails), and GCC 15 on `ubuntu:25.10` (fails).
