@@ -674,6 +674,25 @@
           </div>
         </article>
 
+        <article class="fcard">
+          <div class="fcard-head"><span><span class="idx">06</span> / Continuous integration</span><span>setup-cudamgr@v1</span></div>
+          <div class="fcard-body">
+            <div>
+              <h3>A toolkit on a runner, without root</h3>
+              <p>An action installs the same way you do, then exports <code>CUDA_HOME</code>, <code>CUDA_PATH</code> and <code>LD_LIBRARY_PATH</code> and puts <code>nvcc</code> on <code>$GITHUB_PATH</code>. Its three outputs — <code>version</code>, <code>cuda-version</code>, <code>cuda-home</code> — are what the rest of the job reads, so nothing is discovered by guessing.</p>
+              <p>No action, or a different CI? <code>cudamgr env --shell github &gt;&gt; "$GITHUB_ENV"</code> writes the same variables in the format a runner reads. Hosted runners have no GPU, so this is for building — run the binary on a GPU runner. And <code>doctor</code> will already have told you the runner's default gcc is too new for the toolkit, before you spend the download.</p>
+            </div>
+            <pre class="snippet" tabindex="0" role="region" aria-label="GitHub Actions example: install a CUDA toolkit with the setup-cudamgr action, add a compiler CUDA accepts, then compile a kernel against it"><code><span class="c"># .github/workflows/build.yml</span>
+<span class="y">steps</span>:
+  - uses: cudamgr/setup-cudamgr@v1
+    with:
+      cuda: <span class="p">12.6</span>
+  <span class="c"># the runner's gcc is newer than CUDA accepts</span>
+  - run: sudo apt-get install -y g++-13
+  - run: nvcc -ccbin g++-13 kernel.cu -o kernel</code></pre>
+          </div>
+        </article>
+
       </div>
     </div>
   </section>
