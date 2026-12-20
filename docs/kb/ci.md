@@ -146,3 +146,17 @@ rolling-release distro has to do, so the job tests the advice it gives.
 Do not reach for `-allow-unsupported-compiler` or `nvcc -ptx` here. Both were
 tried on the runner and both fail, for the reasons in
 [toolchain-compatibility.md](toolchain-compatibility.md).
+
+## A `run:` block that is a script needs `shell: bash`
+
+`release.yml` builds four targets from one matrix, and the macOS/Linux default
+shell is bash while windows-latest defaults to PowerShell. A single command works
+either way; the moment the step grows into `set -eu` and `if ... fi`, PowerShell
+fails to parse it and the Windows job dies with `ParserError` while the other
+three pass (run 50625842265, `0.6.0`). Add `shell: bash` when the step stops being
+one command — Git Bash is on the runners.
+
+**Why it matters:** the failing platform was the one nobody was watching, and the
+change that broke it was meant to be irrelevant to it. Read the job list, not just
+the overall red mark: three green builds next to one red is a shell problem far
+more often than a code problem.

@@ -104,6 +104,11 @@ jobs:
         uses: Swatinem/rust-cache@v2
 
       - name: Build
+        # `shell: bash` is required, not cosmetic: the default shell on
+        # windows-latest is PowerShell, and PowerShell cannot parse `set -eu` /
+        # `if ... fi`. Omitting it broke the Windows build the first time this
+        # step became a script (run 50625842265). Git Bash is on the runners.
+        shell: bash
         env:
           RUSTFLAGS: ${{ matrix.rustflags }}
         run: |
