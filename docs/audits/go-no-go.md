@@ -1,0 +1,72 @@
+# Go/no-go — the T−24h gate, run early
+
+**Date:** 2026-12-20 ~22:55 IST (17:25 UTC)
+**Launch:** Wed 2026-12-23, 00:01 PT = **13:31 IST**
+**Release under test:** `v0.6.3` (latest), tree clean at `86a8d96`
+
+**Verdict: GO on the product. The listing is one paste away from competitive, and
+that paste is the user's to make.**
+
+Everything a visitor can touch works, on every platform we claim, from the
+published artifacts. Two listing fields are still empty and both are web-only —
+they cannot be set by API and they are the difference between a launch that
+converts and one that looks abandoned.
+
+## Product — every check green
+
+| Check | Result | Evidence |
+|---|---|---|
+| Latest release matches the newest CHANGELOG entry | `v0.6.3` = `## [0.6.3]` | `gh release view` |
+| `install.sh` on x86_64 resolves and installs | `Installed cudamgr v0.6.3` | live one-liner, empty `HOME` |
+| `install.sh` on **aarch64** resolves and installs | `Installed cudamgr v0.6.3 (aarch64-unknown-linux-musl)`, checksum verified | `uname` shim + real release |
+| The installed ARM binary is ARM and runs | `ELF 64-bit LSB, ARM aarch64, statically linked` → `cudamgr 0.6.3` | same run |
+| ARM resolves NVIDIA's ARM redist, not x86 | `download_bytes=80784272` = `linux-aarch64` sum | [run 50655978344](https://github.com/cudamgr/cudamgr/actions/runs/50655978344) |
+| The published `.exe` runs on Windows and takes its Windows branch | 4/4 assertions PASS | [run 50656005900](https://github.com/cudamgr/cudamgr/actions/runs/50656005900) |
+| The setup action works against the current release | success | `setup-action` |
+| Test suite | **242 passing** | `cargo test` |
+| Clippy | clean, Linux **and** `x86_64-pc-windows-gnu` | `-D warnings` |
+| CI + CodeQL on `main` | success | latest runs |
+| Site is correct and live | `What 0.6`, `ARM is verified under emulation`; no `x86_64 only` | `curl https://cudamgr.github.io/` |
+| README platform table | `Linux aarch64 ✅` | `README.md` |
+
+The two things that were wrong on the site a day ago — the limits section claiming
+`x86_64 only` and the install gallery card advertising `v0.1.0` — are fixed and
+verified live.
+
+## Listing — `1371497`, scheduled, no blockers
+
+| Field | State | Action |
+|---|---|---|
+| Date | 2026-12-23 | — |
+| Tagline | `nvm for CUDA — switch toolkit versions in one command` (53 chars) | — |
+| Description | 479 chars | — |
+| Gallery | 6 × 1270×760, all ready | — |
+| Thumbnail | set | — |
+| Categories | **`Command Line Tools` only** | add `Engineering & Development` (confirmed to exist via `get_categories`) |
+| `videoUrl` | **empty**, still editable | upload `assets/video/cudamgr-launch.mp4` to YouTube, then set it |
+| `commentBody` | **empty** — cannot be set by API | paste [`launch/first-comment-short.md`](../../launch/first-comment-short.md) (784 chars) the moment it goes live |
+| Assessment | `no_known_blockers`, 0 findings | — |
+
+The first comment is the highest-value item on that list: it appears on 70% of
+Product-of-the-Day winners and launches with a strong one average 166% more
+upvotes (`launch/producthunt-playbook.md` has the numbers and sources).
+
+## What is not verified, stated plainly
+
+- **A real GPU compile.** The host has GCC 16 and glibc 2.44, both of which CUDA
+  12.x refuses; the compile path is proven inside `ubuntu:24.04` and on runners,
+  not on this machine.
+- **ARM on real ARM hardware.** Everything above ran under emulation. A Jetson or
+  Grace box would turn that into a real result.
+- **Windows registry round-trip.** `REG_EXPAND_SZ` writes are modelled, not
+  exercised against a live hive; a Windows VM with a GPU is the only fix, and it
+  is priced in `LAUNCH.md`.
+- **The cuDNN install itself on ARM.** The plan resolves the right archive; the
+  744 MB install has not been run there.
+
+## One operational note
+
+The first `windows-binary` dispatch sat `queued` with zero jobs for ~40 minutes
+and had to be re-dispatched; the second run passed in ~90 seconds. That is GitHub
+scheduling, not a flake in the test. If a launch-day check looks stuck with no
+jobs, cancel and re-run before assuming the product is broken.

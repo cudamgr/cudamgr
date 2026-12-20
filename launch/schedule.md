@@ -13,7 +13,7 @@ entire launch day is an afternoon-then-next-morning rather than an all-nighter.
 
 | Time | Task |
 |---|---|
-| Any | **Go/no-go gate.** `curl -s https://api.github.com/repos/cudamgr/cudamgr/releases/latest \| grep tag_name` must report the same version as `CHANGELOG.md`'s newest entry. As of 20 Dec both say `v0.5.9`. The maker comment and the installer must name the same version, or the comment promises a build the script will not install. |
+| Any | **Go/no-go gate — run 20 Dec, verdict GO: see [`docs/audits/go-no-go.md`](../docs/audits/go-no-go.md).** `curl -s https://api.github.com/repos/cudamgr/cudamgr/releases/latest \| grep tag_name` must report the same version as `CHANGELOG.md`'s newest entry. As of 20 Dec both say `v0.5.9`. The maker comment and the installer must name the same version, or the comment promises a build the script will not install. |
 | Any | `curl -fsSL …/install.sh \| sh` on a **clean VM** with no Rust and no CUDA. Then run `cudamgr --version`. If this fails, postpone. |
 | Any | Run `install 12.6 --minimal`, `pin`, `env`, `current`, `uninstall` end to end and screen-record it, even if only as a fallback clip. |
 | Any | Ask the Product Hunt listing to be re-checked: gallery order, video, tagline, the URL, and that the install command in the description is the current one. |
