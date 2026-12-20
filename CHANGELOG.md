@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `tests/shells/run.sh` now also checks that the hook fires: with two versions
+  installed and a project pinned to the older one, `cd` into it must switch
+  `CUDA_HOME` in bash, zsh and fish. Each shell uses a different mechanism
+  (`PROMPT_COMMAND`, `add-zsh-hook chpwd`, `--on-variable PWD`), so the unit tests
+  cannot cover it. Verified against the released 0.6.7 binary in Alpine:
+  `before=11.8.0 after=12.6.3` in all three, 6/6 checks.
+
 ## [0.6.7] - 2026-12-20
 
 ### Fixed

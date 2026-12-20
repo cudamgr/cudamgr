@@ -88,6 +88,66 @@ test -n "$CUDA_HOME"; and test "$first" = 1; and test "$second" = 1; and test "$
 FISH
 chmod +x "$work/check.bash" "$work/check.zsh"
 
+# --- second phase: the hook actually switches on `cd` ------------------------
+#
+# The flagship claim is "cd into a project and the right toolkit is selected".
+# `cudamgr init` renders a hook per shell and each uses a different mechanism
+# (`add-zsh-hook chpwd`, fish's `--on-variable PWD`, bash's `PROMPT_COMMAND`), so
+# only the real shell shows whether it fires. bash's runs from `PROMPT_COMMAND`,
+# which is invoked here the way an interactive shell would.
+
+home2="$work/home2"
+mkdir -p "$home2/.cudamgr/versions/11.8.0/bin" "$home2/.cudamgr/versions/11.8.0/lib64" \
+         "$home2/.cudamgr/versions/12.6.3/bin" "$home2/.cudamgr/versions/12.6.3/lib64" \
+         "$home2/.local/share/cudamgr" "$work/proj"
+cat > "$home2/.local/share/cudamgr/registry.json" <<'JSON'
+{"versions":[
+ {"version":"11.8.0","install_path":"HOME2/.cudamgr/versions/11.8.0","is_active":true,"install_date":"2026-01-01T00:00:00Z","size_bytes":1},
+ {"version":"12.6.3","install_path":"HOME2/.cudamgr/versions/12.6.3","is_active":false,"install_date":"2026-01-01T00:00:00Z","size_bytes":1}
+],"active_version":"11.8.0"}
+JSON
+sed -i "s|HOME2/|$home2/|g" "$home2/.local/share/cudamgr/registry.json"
+echo "12.6.3" > "$work/proj/.cuda-version"
+
+cat > "$work/pin.bash" <<'BASH'
+#!/usr/bin/env bash
+bin="$1"
+eval "$("$bin" init bash)"
+before="${CUDA_HOME:-}"
+cd "$PIN_PROJ" || exit 1
+eval "${PROMPT_COMMAND:-:}"   # what an interactive bash does before each prompt
+after="${CUDA_HOME:-}"
+echo "bash before=${before##*/} after=${after##*/}"
+[ "${after##*/}" = "12.6.3" ]
+BASH
+
+cat > "$work/pin.zsh" <<'ZSH'
+#!/usr/bin/env zsh
+bin="$1"
+eval "$("$bin" init zsh)"
+before="${CUDA_HOME:-}"
+cd "$PIN_PROJ" || exit 1
+after="${CUDA_HOME:-}"
+echo "zsh before=${before##*/} after=${after##*/}"
+[[ "${after##*/}" = "12.6.3" ]]
+ZSH
+
+cat > "$work/pin.fish" <<'FISH'
+set bin $argv[1]
+$bin init fish | source
+set before "$CUDA_HOME"
+cd "$PIN_PROJ"
+set after "$CUDA_HOME"
+echo "fish before="(path basename "$before")" after="(path basename "$after")
+test (path basename "$after") = 12.6.3
+FISH
+chmod +x "$work/pin.bash" "$work/pin.zsh"
+# The rendered hook calls `cudamgr env` by name, not by absolute path, so the binary
+# has to be reachable as `cudamgr`. Without this the hook fails silently (its stderr
+# is redirected) and every pin check reports an empty CUDA_HOME for the wrong reason.
+mkdir -p "$work/bin"
+cp "$bin" "$work/bin/cudamgr"
+
 fail=0
 ran=0
 run_shell() { # name, interpreter, script
@@ -106,14 +166,37 @@ run_shell() { # name, interpreter, script
     fi
 }
 
+run_pin() { # name, interpreter, script
+    local name="$1" interp="$2" script="$3"
+    if ! command -v "$interp" >/dev/null 2>&1; then
+        printf '%-22s SKIP (no %s)\n' "$name: pin on cd" "$interp"
+        return 0
+    fi
+    ran=$((ran + 1))
+    if env -i HOME="$home2" PIN_PROJ="$work/proj" \
+            PATH="$work/bin:/usr/bin:/bin:/usr/local/bin" TERM=dumb \
+            "$interp" "$script" "$bin"; then
+        printf '%-22s PASS\n' "$name: pin on cd"
+    else
+        printf '%-22s FAIL (.cuda-version was not applied by the hook)\n' "$name: pin on cd"
+        fail=1
+    fi
+}
+
 run_shell "bash" bash "$work/check.bash"
 run_shell "zsh" zsh "$work/check.zsh"
 run_shell "fish" fish "$work/check.fish"
 
+run_pin "bash" bash "$work/pin.bash"
+run_pin "zsh" zsh "$work/pin.zsh"
+run_pin "fish" fish "$work/pin.fish"
+
 [ "$ran" -gt 0 ] || die "no shell was available to test"
 echo
 if [ "$fail" -ne 0 ]; then
-    echo "a shell accumulated a duplicate toolkit entry: applying env twice must be a no-op the second time."
+    echo "a check above failed: applying env twice must be a no-op the second time, and"
+    echo "a pinned project must be applied by the hook on cd."
     exit 1
 fi
-echo "$ran shell(s) kept exactly one toolkit entry after applying env twice."
+echo "$ran checks passed across the shells installed here: env is idempotent, and a"
+echo "pinned .cuda-version is applied on cd."
