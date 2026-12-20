@@ -69,6 +69,11 @@ jobs:
           - os: windows-latest
             target: x86_64-pc-windows-msvc
             asset: cudamgr-x86_64-pc-windows-msvc.exe
+            # Link the C runtime statically. Rust's MSVC target links
+            # VCRUNTIME140.dll by default, which is *not* part of a fresh Windows
+            # install: the exe dies with "VCRUNTIME140.dll was not found" before
+            # printing a single line, on exactly the machine a new user has.
+            rustflags: -C target-feature=+crt-static
     steps:
       - uses: actions/checkout@v4
 
@@ -85,6 +90,8 @@ jobs:
         uses: Swatinem/rust-cache@v2
 
       - name: Build
+        env:
+          RUSTFLAGS: ${{ matrix.rustflags }}
         run: cargo build --release --locked --target ${{ matrix.target }}
 
       - name: Package
@@ -97,6 +104,18 @@ jobs:
             *windows*) cp "target/${{ matrix.target }}/release/cudamgr.exe" "dist/${name}" ;;
             *)         cp "target/${{ matrix.target }}/release/cudamgr"     "dist/${name}" ;;
           esac
+          # A release that needs the VC++ redistributable is not shippable: the
+          # import table names VCRUNTIME140.dll, and Windows refuses to start a
+          # binary whose imports it cannot resolve. `+crt-static` above is what
+          # removes it; this is the assertion that it stayed removed. Byte-level
+          # because the name lives in the import table as a plain string and the
+          # runners do not all expose dumpbin on PATH.
+          if [ "${{ matrix.target }}" = "x86_64-pc-windows-msvc" ]; then
+            if grep -aq 'VCRUNTIME140' "dist/${name}"; then
+              echo "::error file=${name}::imports VCRUNTIME140.dll, so it needs the Visual C++ redistributable and will not start on a clean Windows install"
+              exit 1
+            fi
+          fi
           # Also ship a tarball: cargo-binstall and package managers prefer one.
           if [ "${name%.exe}" != "$name" ]; then
             (cd dist && 7z a "${name%.exe}.zip" "$name" >/dev/null)

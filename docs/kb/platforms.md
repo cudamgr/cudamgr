@@ -76,6 +76,44 @@ write cannot reach the already-running shell, so `use` said "added to your PATH"
 process environment is the mirror image of the same bug on a fresh terminal. The union
 is the only answer that is true for both questions.
 
+## The release exe must not need the VC++ redistributable
+
+Rust's `x86_64-pc-windows-msvc` target links the C runtime **dynamically** by
+default, so a plain `cargo build --release` produces an exe whose import table
+names `VCRUNTIME140.dll`. That file is not part of a fresh Windows install — it
+arrives with the Visual C++ Redistributable, which is common but not guaranteed.
+On a machine without it the process dies before `main` with
+
+```
+The code execution cannot proceed because VCRUNTIME140.dll was not found.
+```
+
+which is the worst possible first impression, and this was true of every release
+up to `0.5.6`: nobody had executed the `.exe`, so nobody saw it. It is visible
+without Windows, from the artifact:
+
+```
+$ objdump -p cudamgr-x86_64-pc-windows-msvc.exe | grep 'DLL Name'
+    DLL Name: VCRUNTIME140.dll        <-- remove this
+    DLL Name: api-ms-win-crt-heap-l1-1-0.dll
+    ...
+```
+
+The fix is one flag, `-C target-feature=+crt-static`, which links the runtime in
+and drops the whole `api-ms-win-crt-*` set with it. `release.yml` sets it in the
+matrix entry for the Windows target only, and the packaging step asserts the name
+is gone before the asset is uploaded — a byte-level `grep -a`, because the import
+table is plain strings and the runners do not all put `dumpbin` on `PATH`.
+
+Two consequences worth knowing:
+
+- Anything the `cc` crate builds for that target sees `CARGO_CFG_TARGET_FEATURE`
+  and picks `/MT` too, which is what keeps static linking consistent. Setting
+  `RUSTFLAGS` in the step's `env` (not globally) keeps Linux builds unaffected.
+- `+crt-static` on MSVC is safe for an ordinary binary; it becomes awkward only
+  for a `cdylib` or for code that must share a heap with a host process. Neither
+  applies here.
+
 ## Compiling Windows code without a Windows machine
 
 `#[cfg(windows)]` blocks are invisible to a Linux `cargo check`, which is how a
@@ -110,20 +148,27 @@ Two limits worth knowing:
 
 ## Verified, unverified, and how to tell
 
-**Backed by a real run:** Linux x86_64 only. The release audit installed v0.1.1 into an
-isolated `HOME`, ran `doctor`, `install 11.8 --minimal` to 6/6, `use`, `current`, `list`,
-`env` and `init`, and checked `nvcc --version` after `eval`
-(`docs/audits/release-v0.1.1.md` §3a-3g).
+**Backed by a real run on Linux:** the release audit installed v0.1.1 into an
+isolated `HOME` and ran `doctor`, `install 11.8 --minimal` to 6/6, `use`,
+`current`, `list`, `env` and `init`, checking `nvcc --version` after `eval`
+(`docs/audits/release-v0.1.1.md` §3a-3g). `CI` runs the suite on `ubuntu-latest`
+**and** `ubuntu-22.04`, the latter to catch accidental use of a newer glibc
+symbol before a user on 22.04 hits it.
 
-**Compiled but not executed:** every `#[cfg(windows)]` path, via
-`cargo clippy --target x86_64-pc-windows-gnu` (see the cross-check section above) and the
-`windows-latest` CI job. Compiling proves the code is well-formed; it proves nothing about
-behaviour.
+**Backed by a real run on Windows:** `CI` runs `cargo test` on `windows-latest`,
+which executes **222 tests** there (212 lib + 8 + 2 as of `0.5.6`) and passes.
+This section used to say "compiled but not executed", and that was wrong — the
+`cfg(windows)` code paths are executed, on real Windows, on every push. The
+distinction that remains is between *a test process* and *a user's machine*:
+nothing in CI has a GPU, a CUDA toolkit, or an interactive PowerShell profile, so
+the installer, the registry writes and the PowerShell rendering are exercised by
+tests rather than by a person installing the product.
 
-**Not backed by any run:** every Windows behaviour in the table above, `install.ps1` end
-to end, the registry writes, and PowerShell rendering. `LAUNCH.md:44-56` says this
-directly, and `docs/audits/windows.md:6-13` records that the audit host had no Windows
-machine, no PowerShell and no GPU.
+**Not backed by any run:** `install.ps1` end to end on a real machine, and the
+`PATH`/registry writes against a live `HKCU\Environment` that something else also
+mutates. `LAUNCH.md:44-56` says this directly, and `docs/audits/windows.md:6-13`
+records that the audit host had no Windows machine, no PowerShell and no GPU. A
+Windows VM with a GPU is the remaining gap, and it is the only way to close it.
 
 **What the tests actually do.** The PowerShell tests (`session.rs:614-729`) are Rust
 models: a small `-like` matcher (`:563-585`) and a reimplementation of the filter

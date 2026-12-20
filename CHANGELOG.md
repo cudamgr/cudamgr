@@ -6,6 +6,28 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.7] - 2026-12-20
+
+### Fixed
+
+- The Windows `.exe` no longer requires the Visual C++ redistributable. Rust's
+  MSVC target links `VCRUNTIME140.dll` dynamically by default, and that file is
+  not part of a fresh Windows install, so the program died before printing a
+  line with "VCRUNTIME140.dll was not found" on exactly the machine a new user
+  has. Every release up to `0.5.6` had this, because nobody had executed the
+  `.exe` — it is visible from the artifact's import table without Windows, which
+  is how it was found. The release build now links the runtime statically
+  (`-C target-feature=+crt-static`) for the Windows target only, and the
+  packaging step fails the release if `VCRUNTIME140` comes back.
+
+### Changed
+
+- `docs/kb/platforms.md` no longer claims Windows is "compiled but not executed".
+  `CI` runs `cargo test` on `windows-latest` and executes 222 tests there on
+  every push; what remains unverified is a person installing the product on a
+  machine with a GPU, not the code paths themselves.
+
+
 ## [0.5.6] - 2026-12-20
 
 ### Fixed
