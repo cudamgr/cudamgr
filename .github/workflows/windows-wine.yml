@@ -1,0 +1,30 @@
+name: windows-binary
+
+# Runs the *published* Windows executable off Windows, under Wine.
+#
+# `cargo test` on windows-latest covers Windows logic. It does not run the
+# artifact we ship. This does, which is how the missing VCRUNTIME140 dependency
+# would have been caught by a person instead of by reading an import table — and
+# the first thing it does is check that `init` renders a PowerShell hook, because
+# that decision is made by `cfg(windows)`.
+#
+# Not part of `CI`: the Wine image is ~1.5 GB, and a pull that size does not
+# belong on every pull request. Weekly, and on demand.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 7 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  published-exe:
+    name: published .exe, under Wine
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: It runs, and its Windows branch is the one that runs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: ./tests/windows-wine/run.sh

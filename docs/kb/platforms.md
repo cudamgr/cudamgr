@@ -183,9 +183,21 @@ asset and `SHA256SUMS`. It installs, it verifies the hash, it reaches the
 `ExpandString` branch, and it refuses a corrupt asset, a missing `SHA256SUMS` and
 a sums file with no entry for the asset — leaving no binary behind in each case.
 
+**Executed, but under Wine:** the published `.exe`, by
+`tests/windows-wine/run.sh` (`windows-binary`, weekly and on demand). It starts,
+prints its version, emits one valid `--json` envelope, recognises a Windows host,
+and — the assertion that matters — `init` renders a **PowerShell** hook, so the
+`cfg(windows)` branch in `src/config/session.rs` is the one that runs. Before
+`0.5.7` this binary would not have started at all on a machine without the VC++
+redistributable.
+
+Wine is not Windows and this does not pretend otherwise: it closes "never
+executed", not "verified on Windows".
+
 **Not backed by any run:** those same writes against a *live* `HKCU\Environment`
-that something else also mutates, and `install.ps1` on a real Windows machine
-where the registry provider is real rather than mocked. `LAUNCH.md:44-56` says this directly, and `docs/audits/windows.md:6-13`
+that something else also mutates, PowerShell parsing what we emit, a real GPU, and
+`install.ps1` on a real Windows machine where the registry provider is real rather
+than mocked. `LAUNCH.md:44-56` says this directly, and `docs/audits/windows.md:6-13`
 records that the audit host had no Windows machine, no PowerShell and no GPU. A
 Windows VM with a GPU is the remaining gap, and it is the only way to close it.
 

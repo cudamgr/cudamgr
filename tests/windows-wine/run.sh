@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# Run the Windows binary off Windows, under Wine, and check what only it can show.
+#
+#   ./tests/windows-wine/run.sh                     # the latest release's .exe
+#   ./tests/windows-wine/run.sh path/to/cudamgr.exe # a specific build
+#
+# `cargo test` on windows-latest covers Windows *logic*. It does not run the
+# artifact we publish: the .exe from the release, with its static CRT and its
+# import table. Wine is not Windows, and this does not pretend otherwise — but it
+# executes the shipped binary end to end, which nothing else in this repository
+# does, and it needs no Windows licence.
+#
+# What it is actually good for: `cudamgr init` decides which shell to render from
+# the platform, and on Windows that must be PowerShell. Here that decision runs.
+set -uo pipefail
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+repo="$(cd "$here/../.." && pwd)"
+
+image="scottyhardy/docker-wine:latest"
+work="$(mktemp -d)"
+# `mktemp -d` is 0700. The Wine image runs as an unprivileged user, so it cannot
+# traverse a 0700 directory even though Docker itself mounted it as root — and
+# the symptom is not "permission denied", it is wine printing nothing at all.
+chmod 755 "$work"
+trap 'rm -rf "$work"' EXIT
+
+die() { echo "error: $*" >&2; exit 1; }
+
+command -v docker >/dev/null 2>&1 || die "docker is required"
+
+# --- the binary under test ---------------------------------------------------
+
+exe="${1:-}"
+if [ -z "$exe" ]; then
+    repo_slug="${CUDAMGR_REPO:-cudamgr/cudamgr}"
+    auth=()
+    [ -n "${GITHUB_TOKEN:-}" ] && auth=(-H "Authorization: Bearer $GITHUB_TOKEN")
+    tag="$(curl -fsSL "${auth[@]}" "https://api.github.com/repos/$repo_slug/releases/latest" \
+        | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -1)"
+    [ -n "$tag" ] || die "could not read the latest release tag"
+    echo "binary: $repo_slug $tag (published executable)"
+    curl -fsSL -o "$work/cudamgr.exe" \
+        "https://github.com/$repo_slug/releases/download/$tag/cudamgr-x86_64-pc-windows-msvc.exe" \
+        || die "could not download the Windows asset"
+    exe="$work/cudamgr.exe"
+else
+    [ -f "$exe" ] || die "no such file: $exe"
+    cp "$exe" "$work/cudamgr.exe"
+    echo "binary: $exe"
+fi
+
+# --- assertions --------------------------------------------------------------
+#
+# One container per assertion would pay Wine's prefix setup each time, so all of
+# them run in one shell inside one container and report back with markers.
+
+script="$work/inside.sh"
+cat > "$script" <<'INSIDE'
+export WINEDEBUG=-all
+exe=/w/cudamgr.exe
+fail=0
+check() { # label, condition-already-evaluated-in-$ok, detail
+    if [ "$2" = ok ]; then printf '%-38s PASS\n' "$1"; else printf '%-38s FAIL %s\n' "$1" "$3"; fail=1; fi
+}
+
+out="$(wine "$exe" --version 2>/dev/null | tr -d '\r')"
+case "$out" in cudamgr\ *) ok=ok ;; *) ok=no ;; esac
+check "prints its version on Windows" "$ok" "got: ${out:-<empty>}"
+
+out="$(wine "$exe" list --json 2>/dev/null | tr -d '\r')"
+if [ -n "$out" ] && printf '%s' "$out" | grep -q '"schema_version": 1' \
+   && printf '%s' "$out" | grep -q '"ok": true'; then ok=ok; else ok=no; fi
+check "list --json is one valid envelope" "$ok" "got: ${out:0:80}"
+
+# The decision this test exists for: on Windows the default shell is PowerShell.
+out="$(wine "$exe" init 2>/dev/null | tr -d '\r')"
+if printf '%s' "$out" | grep -q 'PROFILE' && printf '%s' "$out" | grep -qi 'powershell'; then ok=ok; else ok=no; fi
+check "init renders a PowerShell hook" "$ok" "got: $(printf '%s' "$out" | head -1)"
+
+# doctor judges the host, so a non-zero exit is fine here; the document is the point.
+out="$(wine "$exe" doctor --json 2>/dev/null | tr -d '\r')"
+if [ -n "$out" ] && printf '%s' "$out" | grep -q '"name": "Windows"'; then ok=ok; else ok=no; fi
+check "doctor sees a Windows host" "$ok" "got: $(printf '%s' "$out" | head -c 80)"
+
+exit "$fail"
+INSIDE
+
+chmod +x "$script"
+docker run --rm -v "$work:/w:ro" -v "$script:/inside.sh:ro" "$image" bash /inside.sh
+rc=$?
+
+echo
+if [ "$rc" -ne 0 ]; then
+    echo "the shipped Windows binary misbehaved under Wine"
+    exit 1
+fi
+echo "the shipped Windows binary runs, and its Windows branch is the one that runs."
