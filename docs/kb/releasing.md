@@ -68,11 +68,29 @@ Overrides, both scripts:
 | `CUDAMGR_VERSION` | pin a tag, e.g. `v0.1.1`; skips resolution | `install.sh:70`, `install.ps1:50` |
 | `CUDAMGR_LIBC` | `musl` (default) or `gnu` on Linux; anything else fails | `install.sh:38-42` |
 | `CUDAMGR_INSTALL_DIR` | destination directory | `install.sh:17`, `install.ps1:33-37` |
+| `CUDAMGR_BASE_URL` | replace the download root, for a mirror or an air-gapped install. The checksum is still enforced through it. | `install.sh:96` |
 
 Both scripts refuse to install without a checksum: `install.sh:100-115` fails when
 `SHA256SUMS` cannot be fetched, has no line for the asset, or the digest differs; no
 `sha256sum`/`shasum` is also a failure (`:107-109`). `install.ps1:68-84` does the same with
 `Get-FileHash`.
+
+## The documented one-liner serves install.sh from `main`
+
+`curl .../main/install.sh | sh` is what the README tells people to run, so
+**install.sh is live the moment it lands on `main`** — unlike the binary, it needs
+no release and no tag. A breaking bug in it affects every new install immediately,
+and reverting it takes another push to `main`.
+
+That is the usual trade-off for shell installers and it is what users expect, but
+two consequences are worth holding onto:
+
+- Treat a change to `install.sh` as a release-level change, not a docs change. It
+  gets the same scrutiny and the same run before it merges: `tests/install-sh/run.sh`
+  executes its happy path and all three refusals against a local server.
+- A release can be undone by tagging; an installer cannot. If one is ever broken
+  on `main`, the fastest fix is a revert, not a discussion, and `CUDAMGR_VERSION`
+  is the escape hatch for anyone pinned mid-flight.
 
 ## Published, not drafted
 

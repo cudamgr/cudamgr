@@ -66,7 +66,9 @@ cargo install --path .        # from a checkout
 ```
 
 Both scripts download a prebuilt binary from GitHub Releases, verify its published SHA256, and drop
-it in `~/.local/bin` (or `%LOCALAPPDATA%\cudamgr\bin`). No Rust toolchain needed.
+it in `~/.local/bin` (or `%LOCALAPPDATA%\cudamgr\bin`). No Rust toolchain needed. A mirror or an
+air-gapped install can point the Linux script elsewhere with `CUDAMGR_BASE_URL=<url>`; the checksum
+is still enforced against whatever serves the file.
 
 Then install the shell hook once, so `.cuda-version` is applied automatically when you `cd`:
 
