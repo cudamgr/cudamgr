@@ -6,6 +6,24 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.9] - 2026-12-20
+
+### Changed
+
+- `list` marks the version `cudamgr use` picked as `(selected)`, not `(active)`.
+  It printed `(active)` for the selection and `(active in PATH)` for the system
+  toolkit in the same output, so "active" meant two things at once — usually the
+  moment after `install`, when nothing is on `PATH` yet. `current` already called
+  it selected. The JSON `active` field keeps its shape; see
+  [docs/kb/json-schema.md](docs/kb/json-schema.md) for exactly which question it
+  answers in `installed[]` versus `detected[]`.
+
+### Added
+
+- [docs/audits/first-run.md](docs/audits/first-run.md): the install → `doctor` →
+  `install` → `use` → `env` path, run against the published release with an empty
+  `HOME`, including what it does not cover.
+
 ## [0.5.8] - 2026-12-20
 
 ### Fixed
