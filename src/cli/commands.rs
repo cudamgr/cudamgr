@@ -746,11 +746,24 @@ impl CommandHandler for InstallHandler {
         // Short-circuit before any network call when the version is present.
         if !self.args.force {
             if let Some(existing) = registry.find_version(&self.args.version) {
-                return Err(CudaMgrError::Cli(format!(
-                    "CUDA {} is already installed at {}. Use --force to reinstall.",
+                // A registered version whose nvcc is gone is not "already
+                // installed" in any sense the caller cares about: an interrupted
+                // install, a deleted file or a half-extracted tree leaves exactly
+                // this state, and `list` already flags it. Refusing here sent
+                // people to `--force` — or worse, made them believe they were
+                // fine. Repair it instead, and say so.
+                if has_nvcc(&existing.install_path) {
+                    return Err(CudaMgrError::Cli(format!(
+                        "CUDA {} is already installed at {}. Use --force to reinstall.",
+                        existing.version,
+                        existing.install_path.display()
+                    )));
+                }
+                OutputFormatter::warning(&format!(
+                    "CUDA {} is registered at {} but its nvcc is missing; repairing it instead of skipping.",
                     existing.version,
                     existing.install_path.display()
-                )));
+                ));
             }
         }
 
@@ -1823,12 +1836,11 @@ impl ListHandler {
                 for v in &registry.versions {
                     let size_gb = v.size_bytes / (1024 * 1024 * 1024);
                     let size_str = format!("{} GB", size_gb);
-                    let nvcc_path = v.install_path.join("bin").join(if cfg!(windows) {
-                        "nvcc.exe"
+                    let nvcc_str = if has_nvcc(&v.install_path) {
+                        "✓"
                     } else {
-                        "nvcc"
-                    });
-                    let nvcc_str = if nvcc_path.exists() { "✓" } else { "no" };
+                        "no"
+                    };
                     let active = if v.is_active { " (selected)" } else { "" };
                     println!(
                         "  {:<10} {:<12} {:<8} {}{}",
@@ -1841,12 +1853,7 @@ impl ListHandler {
                 }
             } else {
                 for v in &registry.versions {
-                    let nvcc_path = v.install_path.join("bin").join(if cfg!(windows) {
-                        "nvcc.exe"
-                    } else {
-                        "nvcc"
-                    });
-                    let nvcc_ok = nvcc_path.exists();
+                    let nvcc_ok = has_nvcc(&v.install_path);
                     // "(selected)", not "(active)": an installed version is
                     // active only once `eval "$(cudamgr env)"` has run, and
                     // `list` already prints "(active in PATH)" for the system
@@ -2232,5 +2239,45 @@ mod pinned_missing_tests {
         let msg = pinned_missing_message(Path::new("/r/.cuda-version"), "12.6", &[]);
         assert!(msg.contains("cudamgr install 12.6"), "{msg}");
         assert!(msg.contains("remove that file"), "{msg}");
+    }
+}
+
+/// Does this install actually contain the compiler?
+///
+/// `list` uses the same test to print `[no nvcc - reinstall with --force]`, and
+/// `install` uses it to decide between "already installed" and "this tree is
+/// broken, rebuild it". One definition, so the two cannot disagree.
+pub(crate) fn nvcc_in(install_path: &std::path::Path) -> std::path::PathBuf {
+    install_path
+        .join("bin")
+        .join(if cfg!(windows) { "nvcc.exe" } else { "nvcc" })
+}
+
+/// Whether the toolkit at this path can compile anything.
+pub(crate) fn has_nvcc(install_path: &std::path::Path) -> bool {
+    nvcc_in(install_path).is_file()
+}
+
+#[cfg(test)]
+mod repair_tests {
+    use super::{has_nvcc, nvcc_in};
+
+    #[test]
+    fn an_empty_tree_is_not_an_install() {
+        let dir = std::env::temp_dir().join("cudamgr-repair-empty");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("bin")).unwrap();
+        assert!(!has_nvcc(&dir));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_tree_with_the_compiler_is_an_install() {
+        let dir = std::env::temp_dir().join("cudamgr-repair-full");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("bin")).unwrap();
+        std::fs::write(nvcc_in(&dir), b"not a real compiler").unwrap();
+        assert!(has_nvcc(&dir));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

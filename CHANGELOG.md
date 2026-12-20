@@ -6,6 +6,28 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-12-20
+
+### Fixed
+
+- `install` no longer answers "already installed" about a toolkit that cannot
+  compile. If the registered tree has lost `bin/nvcc` — an interrupted extract, a
+  deleted file, a half-written tree — it now says so and rebuilds instead of
+  refusing and leaving `--force` as the only way out. The same `has_nvcc` test
+  drives the `[no nvcc]` marker in `list`, so the two views cannot disagree.
+- Installing over an existing directory now clears it first. Extraction only
+  overwrites the files an archive contains, so `install 12.6 --full` followed by
+  `install 12.6 --minimal --force` used to leave the full components on disk
+  while reporting the `minimal` profile. A prefix that exists is now one this run
+  produced, which is the same promise `InstallGuard` already made for failures.
+  Verified by planting a file in `versions/12.6.3/bin/` and installing over it.
+
+### Changed
+
+- `docs/kb/invariants.md` now records both, and corrects an earlier note that
+  claimed unregistered directories are adopted at load time. They are not: the
+  registry is read from disk and never scanned.
+
 ## [0.6.1] - 2026-12-20
 
 ### Fixed

@@ -91,6 +91,29 @@ impl Installer for DefaultInstaller {
     }
 
     async fn execute_plan(&self, plan: &InstallationPlan) -> CudaMgrResult<()> {
+        // Start from a clean prefix when one is already there.
+        //
+        // Reachable in two ways that both matter: `--force` over a healthy
+        // install, and an unregistered leftover directory from an interrupted
+        // run. Extraction only overwrites the files an archive contains, so
+        // without this a `--full` tree followed by `--minimal --force` keeps the
+        // full components on disk while claiming to be minimal — `list` would
+        // report a toolkit that does not match what was asked for. Removing it
+        // first is the same promise InstallGuard makes for failures: a prefix
+        // that exists is a prefix this run produced.
+        if plan.install_path.exists() {
+            tracing::info!(
+                "Removing existing tree at {} before extracting",
+                plan.install_path.display()
+            );
+            std::fs::remove_dir_all(&plan.install_path).map_err(|e| {
+                CudaMgrError::Install(InstallError::Installation(format!(
+                    "Failed to clear the existing install at {}: {}",
+                    plan.install_path.display(),
+                    e
+                )))
+            })?;
+        }
         std::fs::create_dir_all(&plan.install_path).map_err(|e| {
             CudaMgrError::Install(InstallError::Installation(format!(
                 "Failed to create install directory: {}",

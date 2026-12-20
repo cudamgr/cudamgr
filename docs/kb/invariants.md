@@ -166,3 +166,34 @@ because nothing they typed mentioned that version.
 It is also retriggered by the shell hook on every `cd`, so the message has to be
 worth reading every time. Regression test:
 `pinned_missing_tests` in `src/cli/commands.rs`.
+
+## A prefix that exists is one this run produced
+
+`execute_plan` deletes any existing tree at the install path before extracting
+(`install/mod.rs`), and the `InstallGuard` deletes it again if anything fails. So
+the directory either holds exactly the artifacts this install wrote, or it does
+not exist.
+
+**Why:** extraction only overwrites the files an archive contains. Without the
+clear, `install 12.6 --full` followed by `install 12.6 --minimal --force` leaves
+the full components on disk while the profile says `minimal` — a toolkit that does
+not match what was asked for, which is the one thing a version manager must never
+produce. Verified by planting a file in `versions/12.6.3/bin/` and installing over
+it: the file is gone afterwards.
+
+## There is no adoption of unregistered directories
+
+`VersionRegistry::load` reads the registry file and nothing else. It does **not**
+scan `<install dir>/versions/` and adopt what it finds, so a directory left behind
+by an interrupted run is invisible to `list` until the next successful install
+writes its entry. (An earlier note in this repo claimed otherwise; it was wrong.
+The registry entry that appeared to prove adoption was written by an install
+process that was still running.)
+
+**What that means in practice:** an interrupted install leaves an unregistered
+tree, and the next `install` of that version clears and rebuilds it, because of the
+invariant above. A *registered* tree that loses `bin/nvcc` is repaired rather than
+skipped — `install` prints a warning and proceeds instead of answering "already
+installed" about something that cannot compile (`has_nvcc` in
+`cli/commands.rs`, shared with the `[no nvcc]` marker in `list` so the two cannot
+disagree).
