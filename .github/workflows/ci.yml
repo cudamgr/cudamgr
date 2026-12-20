@@ -78,17 +78,18 @@ jobs:
             exit 1
           fi
 
-  installer-powershell:
-    name: install.ps1, off Windows
+  installers:
+    name: installers, off their platforms
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      # The Windows installer is the one file `cargo test` cannot reach, and it is
-      # the only way a Windows user gets the binary. PowerShell 7 ships on the
-      # runner, so it can be executed without a Windows machine: the network and
-      # the registry are mocked, everything else is real, against the release
-      # files users actually download.
-      - name: It installs what it can verify, and refuses what it cannot
+      # Neither installer can be reached by `cargo test`, and both are the first
+      # thing a user runs. Both are executed here: install.sh against a local
+      # server, install.ps1 under PowerShell 7 (which ships on this runner) with
+      # only the network and the registry mocked.
+      - name: install.sh verifies before it installs
+        run: ./tests/install-sh/run.sh
+      - name: install.ps1 installs what it can verify, and refuses what it cannot
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: ./tests/install-ps1/run.sh

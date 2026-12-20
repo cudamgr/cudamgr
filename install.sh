@@ -9,6 +9,11 @@
 # Environment variables:
 #   CUDAMGR_VERSION   version to install (default: latest release)
 #   CUDAMGR_INSTALL_DIR   destination directory (default: ~/.local/bin)
+#   CUDAMGR_LIBC      musl (default) or gnu
+#   CUDAMGR_BASE_URL  download root, for a mirror or an air-gapped install.
+#                     It replaces https://github.com/<repo>/releases/download/<version>
+#                     and must serve `<asset>` and `SHA256SUMS` side by side. The
+#                     checksum is still verified: a mirror cannot opt out of it.
 
 set -eu
 
@@ -85,7 +90,10 @@ if [ -z "$version" ]; then
     version="$resolved"
 fi
 
-base="https://github.com/${REPO}/releases/download/${version}"
+# A mirror is allowed to change where the bytes come from, never whether they are
+# verified. This is also the seam the test suite uses to point the installer at a
+# local server (tests/install-sh/run.sh).
+base="${CUDAMGR_BASE_URL:-https://github.com/${REPO}/releases/download/${version}}"
 asset="${BIN_NAME}-${target}"
 
 tmp_dir="$(mktemp -d)"
