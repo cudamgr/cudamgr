@@ -68,6 +68,12 @@ kills the step, which is the wrong outcome for a step whose job is to *report*.
 Gate on the exit code where you mean to gate (`jq -e '.ok'`), and tolerate it
 where you mean to report.
 
+Exactly *one* document, though — that is the whole contract. `0.5.3` fixed a case
+where the payload was printed and the failure envelope was added on top, putting
+two JSON values on stdout and making `jq .` reject the stream on precisely the
+machines where the report matters most. If you are adding a command that reports
+and then fails, it must emit once ([json-schema.md](json-schema.md)).
+
 ## Trap: a PATH in `$GITHUB_ENV` is silently discarded
 
 GitHub documents `$GITHUB_PATH` for directories and ignores `PATH` in
@@ -90,12 +96,23 @@ interpolation, so they can be extracted and run locally against a throwaway
 
 This found the `use --install` problem and the `&&` problem in one sitting.
 
-## What is still untested here
+## What a runner has now proven, and what it still has not
 
-The action has never run on a GitHub runner as of this writing — only its steps,
-locally, with a fake registry and a real local binary. The parts that only a
-runner can prove: `actions/checkout` + `uses: ./`, the real installer download,
-`windows-latest`'s Git Bash, and the `$GITHUB_PATH` behaviour on Windows.
+`cudamgr/setup-cudamgr` runs five jobs on every push, and all five pass: `linux /
+binary only`, `linux / one toolkit`, `linux / two toolkits`, `windows`, and
+`bad-profile` (a negative test — a missing toolkit must fail the job, not warn).
+That covers the real installer download, `actions/checkout`, `$GITHUB_ENV` and
+`$GITHUB_PATH` with a real runner reading the files, the `windows-latest` Git
+Bash, and switching default toolkits inside one job.
+
+Dogfooding lives in `.github/workflows/setup-action.yml` in this repository,
+which consumes the action at `@v1` exactly as a user would. It is a separate
+workflow from `CI` on purpose: a red action must not look like a red test suite.
+
+What is still unverified is a **GPU**. Nothing in this repository has executed a
+kernel on real hardware in CI; hosted runners have none, so the dogfood compile
+links a binary and runs it to assert the driverless path. `docs/audits/windows.md`
+tracks the same gap for Windows.
 
 ## Fact: the runner's GCC is usually newer than CUDA accepts
 
