@@ -78,6 +78,21 @@ jobs:
             exit 1
           fi
 
+  installer-powershell:
+    name: install.ps1, off Windows
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # The Windows installer is the one file `cargo test` cannot reach, and it is
+      # the only way a Windows user gets the binary. PowerShell 7 ships on the
+      # runner, so it can be executed without a Windows machine: the network and
+      # the registry are mocked, everything else is real, against the release
+      # files users actually download.
+      - name: It installs what it can verify, and refuses what it cannot
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: ./tests/install-ps1/run.sh
+
   minimum-rust-version:
     name: Minimum supported Rust
     runs-on: ubuntu-latest
