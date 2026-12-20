@@ -429,6 +429,7 @@ wheelso:x:999:mohak2
         assert!(!group_file_grants_root(GROUP_FILE, "nobody"));
     }
 
+    #[cfg(unix)]
     #[test]
     fn username_prefers_the_environment_then_passwd() {
         use super::pick_username;
@@ -583,6 +584,12 @@ fn current_username() -> String {
 }
 
 /// Precedence is the whole testable part: environment first, passwd second.
+///
+/// Unix-only: it exists to feed the `/etc/group` lookup, and Windows has no such
+/// file. Leaving it compiled on Windows made it dead code there, which `-D
+/// warnings` turns into a CI failure — the windows-latest job found that, not a
+/// local run, because the local target is the one that uses it.
+#[cfg(unix)]
 pub(crate) fn pick_username(from_env: Option<String>, from_passwd: Option<String>) -> String {
     from_env.or(from_passwd).unwrap_or_default()
 }

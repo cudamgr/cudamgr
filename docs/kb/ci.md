@@ -160,3 +160,24 @@ one command — Git Bash is on the runners.
 change that broke it was meant to be irrelevant to it. Read the job list, not just
 the overall red mark: three green builds next to one red is a shell problem far
 more often than a code problem.
+
+## Run the other platform's clippy before you push
+
+Both Windows targets are installed locally (`rustup target list --installed`), so
+`cargo clippy --target x86_64-pc-windows-gnu --all-targets -- -D warnings` runs
+the same analysis the windows-latest job does, in seconds, instead of one CI
+round-trip.
+
+Three failures so far were all this shape — code that is correct on Linux and
+dead, unused or unparseable on Windows:
+
+1. `pick_username` gated behind `#[cfg(unix)]` at the call site but not the
+   definition, so it was dead code on Windows (`-D dead-code` is implied by
+   `-D warnings`).
+2. A workflow `run:` block that grew into a bash script without `shell: bash`.
+3. Earlier, `std::os::unix` imports used in a test module that compiled on both.
+
+**Why it keeps happening:** the change is written on Linux, for a Linux problem,
+and the platform annotation is treated as an afterthought. If a new item, import
+or test only makes sense on Unix, the `#[cfg]` belongs on the *definition*, not
+just on the code that calls it.
