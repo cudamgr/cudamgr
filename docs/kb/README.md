@@ -23,6 +23,11 @@ environment renderer, because both have already shipped a bug that broke users.
 | [testing.md](testing.md) | What the suite covers, what it deliberately does not, how to reproduce a real install |
 | [triage.md](triage.md) | How to read a bug report, what to ask for, which logs answer which question |
 
+Not a KB page but the one to read before a launch:
+[`docs/audits/first-run.md`](../audits/first-run.md) — the install → `doctor` →
+`install` → `use` → `env` path run against the *published* release with an empty
+`HOME`, which is the only test that sees what a stranger sees.
+
 ## How this stays honest
 
 - Numbers (`82.5 MB across 6 components`, `4 MB binary`) come from a real run and

@@ -1785,7 +1785,7 @@ impl ListHandler {
                         "nvcc"
                     });
                     let nvcc_str = if nvcc_path.exists() { "✓" } else { "no" };
-                    let active = if v.is_active { " (active)" } else { "" };
+                    let active = if v.is_active { " (selected)" } else { "" };
                     println!(
                         "  {:<10} {:<12} {:<8} {}{}",
                         v.version,
@@ -1803,7 +1803,12 @@ impl ListHandler {
                         "nvcc"
                     });
                     let nvcc_ok = nvcc_path.exists();
-                    let active = if v.is_active { " (active)" } else { "" };
+                    // "(selected)", not "(active)": an installed version is
+                    // active only once `eval "$(cudamgr env)"` has run, and
+                    // `list` already prints "(active in PATH)" for the system
+                    // toolkit. Two meanings for one word is how a new user ends
+                    // up asking why nvcc is not on PATH after installing.
+                    let active = if v.is_active { " (selected)" } else { "" };
                     let nvcc_note = if nvcc_ok {
                         ""
                     } else {

@@ -146,6 +146,15 @@ data:
 `/opt/cuda`, conda toolkits, and anything else on the box, and a tool must not
 confuse "cudamgr installed this" with "this exists".
 
+**`active` means selected, not on PATH.** For `installed[]` it is true for the
+version `cudamgr use` chose, which is active only once `eval "$(cudamgr env)"`
+has run in that shell; for `detected[]` it is true when the toolkit's `bin/nvcc`
+is what `PATH` resolves right now. Two different questions share the word
+because the field predates the distinction and renaming it would break parsers,
+so `current` carries both separately — `on_path` is the PATH answer. Prose output
+marks the selected one `(selected)` and the on-PATH system toolkit
+`(active in PATH)` for the same reason.
+
 ### `current`
 
 `{ active, path, selected_by, nvcc_present, on_path }`, each nullable.
