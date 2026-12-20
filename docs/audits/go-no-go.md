@@ -47,6 +47,17 @@ Run after `0.6.4` shipped, from the published artifacts:
   variable`. That is the 0.6.4 fix seen from the outside: on 0.6.3 the same three
   visible slots held "GPU … detected", "NVIDIA driver … detected" and "Sufficient
   disk space available", so this real advice was rendered as "... and 1 more".
+- **The whole first-run chain, from published artifacts only:** the README
+  one-liner installed `0.6.4`, `cudamgr install 12.6 --minimal -y` fetched and
+  checksum-verified six archives (82.5 MB, `cuda_nvcc` among them), and
+  `scripts/gpu-smoke.sh` against that fresh prefix printed
+  `verdict: CORRECT` on the GTX 1650. Nothing in the chain used this repo's
+  working tree.
+- Activation behaves: `cudamgr current` reports `nvcc present` / `PATH not
+  active — run: eval "$(cudamgr env)"`, that eval puts the nvcc on PATH, and
+  evaluating it twice leaves one `cudamgr` entry in PATH rather than two.
+- Re-running `install` refuses with the path and the way out (`Use --force`).
+
 - `scripts/gpu-smoke.sh` on the host's GTX 1650: 12.6.3 (g++-13) and 11.8.0
   (g++-11, which is why the script picks the compiler) both return
   `sum 1649265868800 = expected 1649265868800`, `verdict: CORRECT`.
