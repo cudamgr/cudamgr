@@ -105,6 +105,19 @@ matrix entry for the Windows target only, and the packaging step asserts the nam
 is gone before the asset is uploaded — a byte-level `grep -a`, because the import
 table is plain strings and the runners do not all put `dumpbin` on `PATH`.
 
+Confirmed on the `0.5.7` artifact — the import table is now Windows system DLLs
+only:
+
+```
+advapi32, api-ms-win-core-synch-l1-2-0, bcrypt, bcryptprimitives,
+crypt32, kernel32, ntdll, ole32, shell32, ws2_32
+```
+
+`VCRUNTIME140` and the `api-ms-win-crt-*` set are both gone. The exe still has
+not been *executed* under Windows, so this is not proof that it works — it is
+proof that it can no longer fail for the most likely reason on a clean machine,
+which is the difference between a bug report on launch day and none.
+
 Two consequences worth knowing:
 
 - Anything the `cc` crate builds for that target sees `CARGO_CFG_TARGET_FEATURE`
