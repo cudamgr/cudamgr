@@ -295,9 +295,11 @@ behind *before* the download, so `doctor` reports all three — the driver ceili
 ## What it does not do
 
 No TensorRT yet — its SDK downloads are login-gated. cuDNN is verified on Linux
-x86_64 for both the cuda11 and cuda12 builds, not on Windows. x86_64 only;
-aarch64 is refused rather than downloading binaries that cannot run. No macOS:
-NVIDIA stopped shipping a modern toolkit after 10.2, and the binary says so.
+x86_64 for both the cuda11 and cuda12 builds, not on Windows. Linux aarch64
+shipped in 0.6: one static binary that resolves NVIDIA's `linux-aarch64` (Jetson)
+or `linux-sbsa` (Grace/Hopper) build per component, verified end to end under
+emulation rather than on hardware we own. No macOS: NVIDIA stopped shipping a
+modern toolkit after 10.2, and the binary says so.
 
 ## Trying it
 

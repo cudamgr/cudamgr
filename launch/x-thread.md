@@ -12,7 +12,7 @@ are under 280.
 
 ---
 
-**1/12 — 246 chars**
+**1/13 — 246 chars**
 
 Your machine has one nvcc. Your repos want different ones.
 
@@ -22,7 +22,7 @@ One binary. Linux and Windows.
 
 ---
 
-**2/12 — 248 chars**
+**2/13 — 248 chars**
 
 The failure mode is quiet.
 
@@ -30,7 +30,7 @@ Two toolkits installed, one nvcc on PATH, and nothing tells you which one won un
 
 ---
 
-**3/12 — 252 chars**
+**3/13 — 252 chars**
 
 nvidia-smi says "CUDA Version: 12.4".
 
@@ -40,7 +40,7 @@ Two different numbers that get confused constantly. cudamgr doctor prints the se
 
 ---
 
-**4/12 — 209 chars**
+**4/13 — 209 chars**
 
 No sudo, nothing system-wide.
 
@@ -48,7 +48,7 @@ Toolkits unpack under ~/.cudamgr/versions. Locked-down work laptop, no Docker, n
 
 ---
 
-**5/12 — 269 chars**
+**5/13 — 269 chars**
 
 A tool that downloads archives and unpacks them into your home directory should show its work.
 
@@ -56,13 +56,13 @@ Every artifact is checked against the SHA256 NVIDIA publishes in its redist mani
 
 ---
 
-**6/12 — 250 chars**
+**6/13 — 250 chars**
 
 It is machine-readable now, which is the part CI needs.
 
 cudamgr doctor --json prints one JSON document and nothing else. Gate on the GPU and driver before spending 700 MB on a toolkit your machine cannot run. Failures keep the same shape and exit 1.
 
-**7/12 — 175 chars**
+**7/13 — 175 chars**
 
 .nvmrc, but for CUDA.
 
@@ -72,7 +72,7 @@ Two repos, two toolkits, one shell, no export, no restart.
 
 ---
 
-**8/12 — 194 chars**
+**8/13 — 194 chars**
 
 Every other CUDA switcher is a bash script.
 
@@ -80,7 +80,7 @@ On Windows you get a 3 GB .exe per version and PATH archaeology in the registry.
 
 ---
 
-**9/12 — 272 chars**
+**9/13 — 272 chars**
 
 Install profiles, because 3.3 GB is a lot to find out you did not want.
 
@@ -90,19 +90,28 @@ install --dry-run prints the plan and downloads nothing. A dropped transfer resu
 
 ---
 
-**10/12 — 216 chars**
+**10/13 — 237 chars**
+
+Jetson and Grace are NVIDIA users too, and CudaMgr refused them until this week.
+
+0.6 adds Linux aarch64: one static binary that resolves linux-aarch64 (Jetson) or linux-sbsa (Grace/Hopper) per component. Same install line, no new flags.
+
+---
+
+**11/13 — 216 chars**
 
 cuDNN now installs. cudamgr cudnn install 9.5 --cuda 12.6 drops it into the toolkit you already have, so the same eval finds it.
 
 What it still does not do:
 
 - TensorRT
-- aarch64
+- prove the ARM build on real ARM hardware (it runs under emulation; if you have
+  a Jetson or a Grace box, that is the most useful bug report you can send)
 - macOS, CUDA left it after 10.2
 
 ---
 
-**11/12 — 264 chars**
+**12/13 — 264 chars**
 
 The wall nobody warns you about:
 
@@ -114,7 +123,7 @@ cudamgr doctor says so before the download.
 
 ---
 
-**12/12 — 274 chars (X counts each URL as 23, so this posts far shorter)**
+**13/13 — 274 chars (X counts each URL as 23, so this posts far shorter)**
 
 Install:
 
@@ -145,7 +154,10 @@ What do you actually use to juggle CUDA versions - update-alternatives, conda, o
   `~1.1 GB` and `~3.3 GB` figures are the documented profile sizes in README.md.
 - **Post 10 is non-negotiable.** Stating the limits up front is what makes the
   rest of the thread credible, and it pre-empts the gotcha replies. It now leads
-  with cuDNN shipping and keeps three limits: TensorRT, aarch64, macOS. Resumable
+  with cuDNN shipping and keeps three limits: TensorRT, unproven-on-real-ARM, macOS.
+  aarch64 is no longer a limit — it ships — so it moved out of the list and into the
+  news; what remains in its place is the honest version, that the ARM build has only
+  run under emulation. Resumable
   downloads shipped too, so they moved out of this post; the one clause about
   them lives in post 9. Do not trim the list to make room for the news — the list is
   the reason the news is believable.

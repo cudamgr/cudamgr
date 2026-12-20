@@ -78,9 +78,10 @@ will not downgrade to plain HTTP, and they stream into a `.part` file that is
 renamed into place only once the digest matches.
 
 What it does **not** do: no TensorRT yet — its SDK downloads are login-gated.
-x86_64 only; aarch64 is refused with a message rather than downloading binaries
-that cannot run. cuDNN installs on Windows but has only been verified on Linux
-x86_64, for both the cuda11 and cuda12 builds. macOS is not supported and will
+Linux aarch64 works as of 0.6, resolving NVIDIA's `linux-aarch64` (Jetson) or
+`linux-sbsa` (Grace/Hopper) build per component, but it has only been tested under
+emulation, not on a Jetson or a Grace box. cuDNN installs on Windows but has only
+been verified on Linux x86_64, for both the cuda11 and cuda12 builds. macOS is not supported and will
 not be: NVIDIA stopped shipping a modern toolkit after 10.2. It is Apache-2.0
 and it ships no NVIDIA binaries.
 
