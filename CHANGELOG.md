@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.6.6] - 2026-12-20
+
+### Fixed
+
+- The symlink test added in `0.6.5` failed on `windows-latest`: `#[cfg(unix)]` was
+  on the `symlink` call but not on the test, so on Windows the link never existed
+  and the assertion failed for a reason unrelated to the code. Tests only, no
+  behaviour change, but it is why `0.6.5`'s CI was red.
+
 ## [0.6.5] - 2026-12-20
 
 ### Added

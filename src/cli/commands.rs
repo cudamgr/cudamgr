@@ -2434,13 +2434,17 @@ mod orphan_dirs_tests {
 
     /// A registry entry that reaches the same directory through a symlink is the
     /// same tree, and real homes do symlink things.
+    ///
+    /// `#[cfg(unix)]` on the test, not only on the `symlink` call: gating just the
+    /// call leaves `link` nonexistent on Windows, so the assertion fails there for
+    /// a reason that has nothing to do with the code under test. CI said so.
+    #[cfg(unix)]
     #[test]
     fn a_symlinked_registry_entry_matches_the_real_path() {
         let dir = std::env::temp_dir().join(format!("cudamgr-orphan-{}", std::process::id()));
         let real = dir.join("real");
         let link = dir.join("link");
         std::fs::create_dir_all(&real).expect("temp dir");
-        #[cfg(unix)]
         std::os::unix::fs::symlink(&real, &link).expect("symlink");
 
         let on_disk = vec![("12.6.3".to_string(), real.clone())];
