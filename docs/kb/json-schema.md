@@ -69,6 +69,25 @@ Rules the tests enforce:
   containing this, and a machine does not care about the extra bytes.
 - The exit code is unchanged by `--json`. A failure is still **1**; `ok` is a
   convenience, not a replacement for the code.
+- **Still exactly one document when a command succeeds and then fails.** `doctor`
+  is the case that matters: it prints the `SystemReport` and *then* returns an
+  error when the verdict is `Incompatible`, because it has nothing left to do but
+  say so. Emitting an error envelope on top of that payload put two documents on
+  stdout, and `jq .` rejects the stream outright — the one shape a `jq` consumer
+  cannot handle. The payload wins: it already carries the findings that explain
+  the failure (`compatibility_status`), the exit code carries the verdict, and
+  the human-readable reason goes to stderr. `json::should_emit_error` is the
+  rule, and there is a test that concatenating the two shapes is *not* valid
+  JSON, so nobody re-introduces it by accident.
+
+  ```console
+  $ cudamgr doctor --json > report.json; echo $?
+  1
+  $ jq -e . report.json >/dev/null && echo "one valid document"
+  one valid document
+  $ jq -r .data.compatibility_status report.json
+  Incompatible
+  ```
 
 ## Per-command payloads
 

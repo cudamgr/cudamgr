@@ -6,6 +6,28 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.3] - 2026-12-20
+
+### Fixed
+
+- `--json` output is one document on stdout again. A command that printed its
+  payload and *then* failed printed a second document on top of it, so
+  `cudamgr doctor --json | jq .` failed with a parse error instead of reporting
+  the system. `doctor` is the command that does this by design: it reports the
+  machine and only afterwards returns an error when the verdict is
+  `Incompatible`. The payload is now the whole document for that run — it already
+  contains `compatibility_status` and the findings behind it — and the non-zero
+  exit code plus stderr carry the rest. There is a test asserting that
+  concatenating the payload and the error envelope is not valid JSON, so the
+  shape cannot come back.
+- The CDN-less install path no longer reports a stale checksum after a resumed
+  download (see `0.4.0` for the resume itself).
+
+### Changed
+
+- `package.homepage` now points at <https://cudamgr.github.io> rather than
+  duplicating `repository`, which is what crates.io displays.
+
 ## [0.5.2] - 2026-12-20
 
 ### Fixed

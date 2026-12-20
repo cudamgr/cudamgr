@@ -37,6 +37,14 @@ pub const ENV_VAR: &str = "CUDAMGR_JSON";
 /// exactly one process, one parse, and one output stream.
 static JSON_MODE: AtomicBool = AtomicBool::new(false);
 
+/// Set once a document has reached stdout. A command can succeed at producing
+/// its payload and *then* decide the run failed - `doctor` does exactly that:
+/// it reports the system, and returns an error when the verdict is
+/// "incompatible". Without this flag that produced two documents on one stream,
+/// which is not valid JSON for a `jq` consumer and broke the promise in the
+/// module docs above.
+static EMITTED: AtomicBool = AtomicBool::new(false);
+
 /// Turn machine-readable output on or off. Called once from `Cli::execute`.
 pub fn set_enabled(on: bool) {
     JSON_MODE.store(on, Ordering::Relaxed);
@@ -148,18 +156,51 @@ pub fn emit<T: Serialize>(command: &'static str, data: T) -> crate::error::CudaM
     let envelope = Envelope::ok(command, data);
     let text = render(&envelope).map_err(|e| crate::error::CudaMgrError::Cli(e.to_string()))?;
     print!("{}", text);
+    EMITTED.store(true, Ordering::Relaxed);
     Ok(())
+}
+
+/// Has a document already gone to stdout in this process?
+pub fn has_emitted() -> bool {
+    EMITTED.load(Ordering::Relaxed)
+}
+
+/// Whether `main` should print a failure envelope, given what stdout already
+/// holds. Split out from [`emit_error`] so the rule is a pure function that can
+/// be tested without touching the process-wide flag.
+///
+/// One document per run is the contract: a second one is unparseable for a
+/// reader that expects a single value, which is every `jq` filter in the wild.
+pub fn should_emit_error(already_emitted: bool) -> bool {
+    !already_emitted
 }
 
 /// Print a failure envelope. Used by `main` when the run ends in an error, so a
 /// CI job gets a parsable reason on stdout *and* the exit code stays non-zero.
-pub fn emit_error(command: &'static str, error: &CudaMgrError) {
+///
+/// Returns whether anything was written. When the command already printed its
+/// payload, the payload *is* the document: `doctor` prints the whole report and
+/// only then fails because the verdict is "incompatible", and that report already
+/// carries the findings which explain the failure. The non-zero exit code carries
+/// the verdict, and `main` puts the message on stderr. Writing a second document
+/// on top of the payload would leave two JSON values on one stream, which no `jq`
+/// filter accepts.
+pub fn emit_error(command: &'static str, error: &CudaMgrError) -> bool {
+    if !should_emit_error(has_emitted()) {
+        return false;
+    }
+
     let body = ErrorBody {
         kind: error_kind(error),
         message: error.to_string(),
     };
-    if let Ok(text) = render(&failure(command, body)) {
-        print!("{}", text);
+    match render(&failure(command, body)) {
+        Ok(text) => {
+            print!("{}", text);
+            EMITTED.store(true, Ordering::Relaxed);
+            true
+        }
+        Err(_) => false,
     }
 }
 
@@ -257,5 +298,58 @@ mod tests {
         set_enabled(false);
         assert!(!enabled());
         set_enabled(previous);
+    }
+
+    #[test]
+    fn a_failure_envelope_is_only_written_when_stdout_is_still_empty() {
+        // The whole point: a reader that expects one JSON value must get one.
+        assert!(
+            should_emit_error(false),
+            "an untouched stdout gets the error"
+        );
+        assert!(
+            !should_emit_error(true),
+            "a command that already printed its payload must not get a second document"
+        );
+    }
+
+    #[test]
+    fn doctor_emits_one_payload_then_fails_without_a_second_document() {
+        // Reproduces the shape `doctor --json` has on a machine whose verdict is
+        // "incompatible": it prints the report, then returns an error. Before the
+        // guard this put two documents on stdout and `jq -e .` rejected the
+        // stream. Asserted through `render` because the real functions write to
+        // the process's stdout and the flag is shared across parallel tests.
+        let report = serde_json::json!({"compatibility_status": "Incompatible"});
+        let payload = render(&Envelope::ok("doctor", &report)).expect("renders");
+
+        let error = CudaMgrError::System(crate::error::SystemError::Incompatible(
+            "System compatibility check failed".to_string(),
+        ));
+        let failure_doc = render(&failure(
+            "doctor",
+            ErrorBody {
+                kind: error_kind(&error),
+                message: error.to_string(),
+            },
+        ))
+        .expect("renders");
+
+        // Both shapes are individually valid...
+        let parsed_payload: serde_json::Value =
+            serde_json::from_str(&payload).expect("payload parses");
+        assert_eq!(parsed_payload["ok"], true);
+        assert_eq!(
+            parsed_payload["data"]["compatibility_status"],
+            "Incompatible"
+        );
+        let parsed_failure: serde_json::Value =
+            serde_json::from_str(&failure_doc).expect("failure parses");
+        assert_eq!(parsed_failure["ok"], false);
+
+        // ...and concatenating them is not, which is what the guard prevents.
+        let concatenated = format!("{}{}", payload, failure_doc);
+        assert!(serde_json::from_str::<serde_json::Value>(&concatenated).is_err());
+        assert!(!should_emit_error(true));
     }
 }

@@ -1,12 +1,12 @@
 [package]
 name = "cudamgr"
-version = "0.5.2"
+version = "0.5.3"
 edition = "2021"
 rust-version = "1.89"
 license = "Apache-2.0"
 description = "Install and switch between CUDA toolkit versions without root or system-wide changes"
 repository = "https://github.com/cudamgr/cudamgr"
-homepage = "https://github.com/cudamgr/cudamgr"
+homepage = "https://cudamgr.github.io"
 documentation = "https://github.com/cudamgr/cudamgr/blob/main/DEVELOPER.md"
 readme = "README.md"
 keywords = ["cuda", "nvidia", "gpu", "version-manager", "cli"]

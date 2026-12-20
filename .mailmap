@@ -1,0 +1,16 @@
+# Commit identity map.
+#
+# Git records whatever the local config said at commit time, and a tool run with
+# a `-c user.email=...` override or a throwaway CI identity can leave commits
+# attributed to a robot that nobody reads. Everything in this repository was
+# written by the maintainer, so collapse the aliases onto one human: the address
+# that is verified on the GitHub account, which is what earns the contribution
+# graph and the "authored by" credit.
+#
+# Add a line here rather than rewriting history when a new alias shows up.
+
+Mohak Gupta <mohakgupta0981@gmail.com> <lukiod@users.noreply.github.com>
+Mohak Gupta <mohakgupta0981@gmail.com> <mohak@users.noreply.github.com>
+Mohak Gupta <mohakgupta0981@gmail.com> <84954628+lukiod@users.noreply.github.com>
+Mohak Gupta <mohakgupta0981@gmail.com> <cudamgr@users.noreply.github.com>
+Mohak Gupta <mohakgupta0981@gmail.com> <noreply@github.com>

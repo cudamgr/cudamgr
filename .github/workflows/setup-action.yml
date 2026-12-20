@@ -48,16 +48,39 @@ jobs:
       - name: doctor already told us about the compiler before we downloaded
         run: |
           set -euo pipefail
-          # The point of `doctor` is to answer this *before* a 700 MB download.
-          # On this image the answer is "your default gcc is too new for CUDA
-          # 12.6", and that is recorded in the JSON rather than discovered at
-          # compile time. This is the prediction the next step then relies on.
-          cudamgr doctor --json 2>/dev/null | jq -c '{
+          # The point of `doctor` is to answer this *before* a 700 MB download, and
+          # on this image the answer is "your default gcc is too new for CUDA
+          # 12.6". A hosted runner has no GPU either, so the verdict is
+          # "incompatible" and the command exits 1.
+          #
+          # That makes this the sharpest check of the JSON contract we have: the
+          # run fails, and stdout must *still* be exactly one parsable document
+          # with the findings in it. `jq -e .` is the assertion - it rejects a
+          # stream of two documents, which is what a command that prints its
+          # payload and then errors used to produce.
+          set +e
+          out=$(cudamgr doctor --json 2>/dev/null)
+          rc=$?
+          set -e
+
+          echo "$out" | jq -e . >/dev/null
+          echo "$out" | jq -c '{
+            status: .data.compatibility_status,
             compiler: .data.system_info.compiler.name,
             version: .data.system_info.compiler.version,
             compatible: .data.system_info.compiler.is_compatible
           }'
-          cudamgr doctor --json 2>/dev/null | jq -e '.data.system_info.compiler.version != null'
+
+          # The prediction the compiler step below relies on.
+          echo "$out" | jq -e '.data.system_info.compiler.is_compatible == false'
+          echo "$out" | jq -e '.data.system_info.compiler.version != null'
+
+          # Exit code and verdict have to agree, whichever way this image goes.
+          case "$rc" in
+            0) echo "$out" | jq -e '.data.compatibility_status != "Incompatible"' ;;
+            1) echo "$out" | jq -e '.data.compatibility_status == "Incompatible"' ;;
+            *) echo "doctor exited $rc, which the contract does not define" >&2; exit 1 ;;
+          esac
 
       - name: A supported host compiler, the way a user on a new distro gets one
         run: |

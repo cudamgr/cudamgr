@@ -30,7 +30,9 @@ async fn main() -> ExitCode {
         Err(error) => {
             // In JSON mode the caller gets a parsable document on stdout as well
             // as the non-zero exit code, so a CI job can say *why* it failed
-            // without regexing stderr.
+            // without regexing stderr. Exactly one document, though: a command
+            // like `doctor` prints its payload and then fails on the verdict, and
+            // in that case the payload is the document and this is a no-op.
             if cudamgr::cli::json::enabled() {
                 cudamgr::cli::json::emit_error(command, &error);
             }
