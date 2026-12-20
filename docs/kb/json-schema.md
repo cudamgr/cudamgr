@@ -125,6 +125,13 @@ schema_version, tool, tool_version, command: "doctor", ok, data:
 Note `compatibility_status` serialises as its Rust variant name, which is what
 `jq` matches on. If it ever needs renaming, rename the enum, not the JSON.
 
+`recommendations` **may be empty**, and on a healthy host it now is: until
+`0.6.4` it was never empty because it carried a confirmation for each thing that
+was fine ("GPU … detected", "NVIDIA driver … detected", "Sufficient disk space
+available"), which the summary already printed. Those live in `system_info` and
+`compatibility_status` instead. Do not treat an empty array as a failed probe;
+`warnings` and `errors` are where problems appear.
+
 ### `list`
 
 Always carries `active`, `installed[]`, `detected[]`. `available[]` and
