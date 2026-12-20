@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- `tests/no_shell_test.rs` failed on `windows-latest` since it was added: its
+  allowlist compared `/`-separated paths against a Windows `Path::display()`, so the
+  legitimate `cmd /C ver` exemption never matched and the guard flagged it. The
+  path is normalised now, with a test that fails on Linux if that regresses. Caught
+  only because the run that introduced the guard was never confirmed.
+
 ### Changed
 
 - Prose in the README, docs, launch material and code comments no longer uses the

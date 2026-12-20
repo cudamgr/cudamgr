@@ -38,6 +38,13 @@ const ALLOWED_LINES: &[(&str, &str, &str)] = &[(
      arguments are a fixed literal, so nothing is interpolated",
 )];
 
+/// Source paths are compared against a `/`-separated allowlist, and Windows
+/// `Path::display()` uses backslashes. Splitting this out gives the rule a test that
+/// fails on Linux too, since a string can be normalised anywhere.
+fn normalize_separators(path: &str) -> String {
+    path.replace('\\', "/")
+}
+
 fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
@@ -68,11 +75,17 @@ fn no_production_code_runs_a_command_through_a_shell() {
         let Ok(text) = std::fs::read_to_string(path) else {
             continue;
         };
+        // Normalise separators: `display()` yields `system\\distro.rs` on Windows,
+        // which never matched the `/`-separated entries below. That made the
+        // legitimate `cmd /C ver` exemption fail there, so the guard flagged it and
+        // turned windows-latest red for a day without anyone noticing, because the
+        // run that introduced it was never confirmed.
         let relative = path
             .strip_prefix(&root)
             .unwrap_or(path)
             .display()
             .to_string();
+        let relative = normalize_separators(&relative);
         // A file that *is* a test module declares its `#[cfg(test)]` in the parent
         // (`cli/mod.rs` has `#[cfg(test)] mod tests;`), so no inline marker exists.
         if path.file_name().is_some_and(|name| name == "tests.rs") {
@@ -139,4 +152,15 @@ fn no_production_code_runs_a_command_through_a_shell() {
          Command::new instead, so no shell parses them:\n{}",
         offenders.join("\n")
     );
+}
+
+#[test]
+fn windows_separators_normalise_to_the_allowlist_form() {
+    assert_eq!(
+        normalize_separators(r"system\distro.rs"),
+        "system/distro.rs",
+        "a Windows path must match the allowlist, or the legitimate cmd /C ver \
+         exemption silently stops working there"
+    );
+    assert_eq!(normalize_separators("system/distro.rs"), "system/distro.rs");
 }
