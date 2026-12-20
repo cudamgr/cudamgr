@@ -18,6 +18,7 @@ grep -rc '#\[test\]\|#\[tokio::test\]' src tests --include=*.rs | awk -F: '{s+=$
 | Unit tests, in-crate | `#[cfg(test)]` modules under `src/`: `cli/tests.rs`, `config/session.rs`, `config/tests.rs`, `config/path.rs`, `install/mod.rs`, `install/redist.rs`, `install/downloader.rs`, `system/tests.rs`, `system/platform_tests.rs`, `system/executable.rs`, `system/gpu.rs`, `system/cuda.rs`, `version/registry.rs`, `fsutil.rs` | anything `pub` or local to the crate |
 | CLI binary tests | `tests/cli_integration_test.rs`, 8 tests | the real executable, via `env!("CARGO_BIN_EXE_cudamgr")` (`:9-11`) |
 | Library integration | `tests/integration_test.rs`, 2 tests | the crate as a dependency (`:1-3`) |
+| Shell suites, outside `cargo test` | `tests/install-ps1/run.sh` (CI job `install.ps1, off Windows`) | the Windows installer, under `pwsh` on Linux, against the real release files |
 
 At the time of writing: 124 `#[test]` and 6 `#[tokio::test]` in `src/`, 10 in `tests/`. The CLI
 tests spawn the built binary rather than `cargo run`, which the module docstring justifies —
@@ -100,14 +101,25 @@ directories, so deleting them is a complete cleanup.
    for producing a report and an exit code, not for being right about your card
    (`tests/cli_integration_test.rs:144-161` accepts either outcome). `LAUNCH.md:221-224` prices
    a GPU runner as the fix.
-2. **Real Windows, PowerShell, or registry semantics.** The PowerShell tests are Rust models of
-   `-like` and of the filter (`session.rs:563-604`); nothing executes PowerShell.
-   `write_user_path` has no test at all — `path.rs:227-247` tests only
-   `has_expansion_reference`. CI runs `cargo test` on `windows-latest` (`ci.yml:29`, `:59-60`),
-   so `cfg(windows)` code compiles and any test that reaches it runs, but none reaches the
-   registry write. See [platforms.md](platforms.md).
-3. **The network.** No test issues an HTTP request: `CompatibilityRegistry::new` loads from
-   cache or built-in defaults and never fetches (`system/compatibility.rs:52-69`). Manifest
+2. **Real Windows and registry semantics.** The in-crate PowerShell tests are Rust models of
+   `-like` and of the filter (`session.rs:563-604`); `write_user_path` has no unit test at all —
+   `path.rs:227-247` tests only `has_expansion_reference`. CI runs `cargo test` on
+   `windows-latest` (`ci.yml`), so `cfg(windows)` code compiles and any test that reaches it
+   runs, but none reaches the registry write.
+
+   **What changed:** `install.ps1` is now *executed*, off Windows, by
+   `tests/install-ps1/run.sh` — PowerShell 7 ships on Ubuntu runners. The network and
+   `HKCU:\Environment` are mocked; the installer's own version resolution, `SHA256SUMS`
+   lookup, `Get-FileHash`, move and PATH branch selection all run for real, and the three
+   refusal paths are asserted to leave no binary behind. What is still mocked is the part
+   that only Windows can answer: whether a `REG_EXPAND_SZ` write through the registry provider
+   actually round-trips. See [platforms.md](platforms.md).
+3. **The network, in `cargo test`.** No unit or integration test issues an HTTP request:
+   `CompatibilityRegistry::new` loads from cache or built-in defaults and never fetches
+   (`system/compatibility.rs:52-69`). The one suite that does use the network is
+   `tests/install-ps1/run.sh`, deliberately: it downloads the current release's asset and
+   `SHA256SUMS` so the installer is tested against what users actually get, and that also
+   makes a release with mismatched checksums fail CI. Manifest
    drift, API rate limits, a moved CDN path and the contents of a real archive are therefore
    untested by `cargo test`. `DEVELOPER.md:140-152` lists the rest of the known gaps: proxy
    support, TensorRT, and the Windows `PATH` registry path. Resumable downloads are unit-tested

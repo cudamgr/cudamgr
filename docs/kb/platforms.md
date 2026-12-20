@@ -177,9 +177,15 @@ nothing in CI has a GPU, a CUDA toolkit, or an interactive PowerShell profile, s
 the installer, the registry writes and the PowerShell rendering are exercised by
 tests rather than by a person installing the product.
 
-**Not backed by any run:** `install.ps1` end to end on a real machine, and the
-`PATH`/registry writes against a live `HKCU\Environment` that something else also
-mutates. `LAUNCH.md:44-56` says this directly, and `docs/audits/windows.md:6-13`
+**Backed by a real run, off Windows:** `install.ps1`, executed under PowerShell 7
+on an Ubuntu runner by `tests/install-ps1/run.sh` against the current release's
+asset and `SHA256SUMS`. It installs, it verifies the hash, it reaches the
+`ExpandString` branch, and it refuses a corrupt asset, a missing `SHA256SUMS` and
+a sums file with no entry for the asset — leaving no binary behind in each case.
+
+**Not backed by any run:** those same writes against a *live* `HKCU\Environment`
+that something else also mutates, and `install.ps1` on a real Windows machine
+where the registry provider is real rather than mocked. `LAUNCH.md:44-56` says this directly, and `docs/audits/windows.md:6-13`
 records that the audit host had no Windows machine, no PowerShell and no GPU. A
 Windows VM with a GPU is the remaining gap, and it is the only way to close it.
 
