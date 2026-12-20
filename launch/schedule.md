@@ -13,8 +13,9 @@ entire launch day is an afternoon-then-next-morning rather than an all-nighter.
 
 | Time | Task |
 |---|---|
-| Any | **Go/no-go gate — run 20 Dec, verdict GO: see [`docs/audits/go-no-go.md`](../docs/audits/go-no-go.md).** `curl -s https://api.github.com/repos/cudamgr/cudamgr/releases/latest \| grep tag_name` must report the same version as `CHANGELOG.md`'s newest entry (at the 20 Dec run: `v0.6.3`). The maker comment and the installer must name the same version, or the comment promises a build the script will not install. Re-check on the morning of the launch — releases move, this line does not. |
-| Any | `curl -fsSL …/install.sh \| sh` on a **clean VM** with no Rust and no CUDA. Then run `cudamgr --version`. If this fails, postpone. |
+| Any | **Go/no-go gate — run 20 Dec, verdict GO: see [`docs/audits/go-no-go.md`](../docs/audits/go-no-go.md).** `curl -s https://api.github.com/repos/cudamgr/cudamgr/releases/latest \| grep tag_name` must report the same version as `CHANGELOG.md`'s newest entry (at the 20 Dec run: `v0.6.4`). The maker comment and the installer must name the same version, or the comment promises a build the script will not install. Re-check on the morning of the launch — releases move, this line does not. |
+| Any | **Upload the video.** [`launch/youtube-upload.md`](youtube-upload.md) has the title, description, tags and settings, all measured. Then set `videoUrl` on listing `1371497` — empty, and the field is the difference between a launch that converts and one that looks abandoned. |
+| Any | `curl -fsSL …/install.sh \| sh` on a **clean VM** with no Rust and no CUDA. Then run `cudamgr --version`. If this fails, postpone. Already passed on `0.6.4` in an empty `HOME` with the binary landing in `~/.local/bin`; this row is the second pair of eyes, on a machine that is not this one. |
 | Any | Run `install 12.6 --minimal`, `pin`, `env`, `current`, `uninstall` end to end and screen-record it, even if only as a fallback clip. |
 | Any | Ask the Product Hunt listing to be re-checked: gallery order, video, tagline, the URL, and that the install command in the description is the current one. |
 | Any | Stage `first-comment.md` in a text file. Do not retype it live. |
