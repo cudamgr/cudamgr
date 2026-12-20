@@ -1045,6 +1045,12 @@ impl CudnnHandler {
             }
         }
 
+        // cuDNN extracts into the toolkit's own include/ and lib/, which is the same
+        // tree `cudamgr install <same version> --force` rewrites. Take the install
+        // lock for that destination so the two cannot interleave, rather than only
+        // locking where this bug happened to be reported.
+        let _lock = crate::install::lock::InstallLock::acquire(&plan.cuda_dir).await?;
+
         let downloader = PackageDownloader::new();
         let metadata = cudnn::install(&plan, &downloader, &config.cache_dir).await?;
 
@@ -2196,6 +2202,10 @@ impl CommandHandler for DownloadHandler {
             let version_dir = base_dir.join(&full_version);
             std::fs::create_dir_all(&version_dir)
                 .map_err(|e| CudaMgrError::Cli(format!("Create version dir: {}", e)))?;
+            // Same artifact paths as `install`, so the same lock: a second download of
+            // this version waits instead of racing on the `.part` file. Held per
+            // version so downloading two versions at once still runs in parallel.
+            let _lock = crate::install::lock::InstallLock::acquire(&version_dir).await?;
 
             for artifact in &artifacts {
                 let filename = match artifact.file_name() {

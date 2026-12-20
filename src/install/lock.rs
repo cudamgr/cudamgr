@@ -110,8 +110,10 @@ impl InstallLock {
             Err(std::fs::TryLockError::WouldBlock) => {
                 // Nothing on stdout: a JSON consumer gets exactly one document there,
                 // and this is progress information, not output.
+                // One wording for install, cuDNN and download: they share the lock,
+                // and "installing" would be a lie in two of the three.
                 eprintln!(
-                    "  Waiting for another cudamgr that is installing {} to finish (lock {})",
+                    "  Waiting for another cudamgr to finish with {} (lock {})",
                     tree.display(),
                     path.display()
                 );

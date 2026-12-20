@@ -6,6 +6,20 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.6.13] - 2026-12-21
+
+### Fixed
+
+- `cudnn install` and `download` take the same destination lock that `install` takes
+  in `0.6.12`, so the two remaining ways to write into a toolkit tree at the same time
+  as something else are closed. cuDNN extracts into the toolkit's own `include/` and
+  `lib/`, which `install <same version> --force` rewrites; `download` writes the same
+  `<artifact>.part` paths under its output directory. Both were checked by holding the
+  lock with `flock` and watching the command wait, rather than by trusting the wiring.
+- The waiting line is one sentence for all three commands, "Waiting for another
+  cudamgr to finish with <path> (lock <path>)", because it said "installing" for a
+  download.
+
 ## [0.6.12] - 2026-12-21
 
 ### Fixed
