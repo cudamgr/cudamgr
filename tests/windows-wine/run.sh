@@ -103,7 +103,14 @@ exit "$fail"
 INSIDE
 
 chmod +x "$script"
-docker run --rm -v "$work:/w:ro" -v "$script:/inside.sh:ro" "$image" bash /inside.sh
+# `seccomp=unconfined`: on a GitHub runner the default Docker profile makes
+# wineserver fail immediately with `wine: socket : Function not implemented`,
+# which reads like a bug in our binary and is not. This container runs a Wine
+# prefix and one offline executable; nothing else is loosened.
+docker run --rm \
+    --security-opt seccomp=unconfined \
+    -v "$work:/w:ro" -v "$script:/inside.sh:ro" \
+    "$image" bash /inside.sh
 rc=$?
 
 echo
