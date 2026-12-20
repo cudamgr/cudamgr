@@ -232,6 +232,12 @@ sudo apt-get install -y g++-13
 nvcc -ccbin g++-13 hello.cu -o hello
 ```
 
+That command is Debian and Ubuntu's. It is not portable, which is the part that
+bites: Arch's official repos carry no GCC 13 at all — its `gcc` is 16 — so on Arch
+you either take one from the AUR or build inside a container that has it. `cudamgr
+doctor` prints whichever of those sentences fits the machine it is running on,
+because the wrong one sends you looking for a package that does not exist.
+
 The first answer search engines give you is `-allow-unsupported-compiler`. It has
 not worked since GCC 14: it silences that `#error` and then fails inside
 libstdc++ on a type CUDA's parser does not know.

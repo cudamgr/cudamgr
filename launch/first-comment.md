@@ -5,9 +5,11 @@ anything else. Product Hunt's own guidance treats a missing maker comment as a
 gap, and it is the only place on the page where a visitor hears from a person
 instead of a tagline.
 
-Rewritten for **0.5.4**, which is what the listing should ship with. The version
-in this comment and the version `install.sh` resolves must be the same number —
-see the gate in the notes. It is also the one place the **setup action** gets
+Written against **0.5.9** (released 20 Dec), and phrased so the version number is
+the only thing that dates it: re-read it against whatever `releases/latest`
+reports on launch morning and change the number, not the argument. The version in
+this comment and the version `install.sh` resolves must be the same number — see
+the gate in the notes. It is also the one place the **setup action** gets
 explained, because the listing description is at its character limit and the
 action is the thing a working engineer will act on fastest.
 
@@ -100,10 +102,11 @@ conda, or Docker? Genuinely curious which one I should support best.
   curl -s https://api.github.com/repos/cudamgr/cudamgr/releases/latest \
     | grep -o '"tag_name": *"[^"]*"'
   ```
-  It must print `v0.5.4`. If it prints anything older, either publish that
-  release first or rename the version in this comment to whatever it does print.
-  If what it prints is older than `v0.5.0`, delete the CI paragraph as well —
-  `env --shell github` did not exist before it.
+  As of 20 Dec it prints `v0.5.9`. Whatever it prints is the number this comment
+  must say; if it is older than the last release in `CHANGELOG.md`, cut that
+  release rather than editing the comment down. If it prints something older than
+  `v0.5.0`, delete the CI paragraph as well — `env --shell github` did not exist
+  before it.
 - **The limits paragraph stays.** It is the single most credibility-generating
   block on the page, and it pre-empts the replies that would otherwise be
   gotchas. Do not let anyone edit it out for being "negative". cuDNN and

@@ -13,7 +13,7 @@ entire launch day is an afternoon-then-next-morning rather than an all-nighter.
 
 | Time | Task |
 |---|---|
-| Any | **Go/no-go gate.** `curl -s https://api.github.com/repos/cudamgr/cudamgr/releases/latest \| grep tag_name` must report `v0.4.0`. As of 19 Dec it reports `v0.3.0`; `v0.4.0` is tagged in `Cargo.toml` and needs its release cut. The maker comment and the installer must name the same version, or the comment promises a build the script will not install. |
+| Any | **Go/no-go gate.** `curl -s https://api.github.com/repos/cudamgr/cudamgr/releases/latest \| grep tag_name` must report the same version as `CHANGELOG.md`'s newest entry. As of 20 Dec both say `v0.5.9`. The maker comment and the installer must name the same version, or the comment promises a build the script will not install. |
 | Any | `curl -fsSL …/install.sh \| sh` on a **clean VM** with no Rust and no CUDA. Then run `cudamgr --version`. If this fails, postpone. |
 | Any | Run `install 12.6 --minimal`, `pin`, `env`, `current`, `uninstall` end to end and screen-record it, even if only as a fallback clip. |
 | Any | Ask the Product Hunt listing to be re-checked: gallery order, video, tagline, the URL, and that the install command in the description is the current one. |
@@ -84,7 +84,7 @@ from. **One channel per day**, never two on the same day.
 | **Sat 26 Dec** | **r/cuda** (`reddit.md` §3) | Small, technical, forgiving of a tool post if the internals are real. Ask for corrections on the component table. |
 | **Sun 27 Dec** | **r/rust** (`reddit.md` §4) | Weekend is good for a technical post. Lead with the bug, not the tool. |
 | **Mon 28 Dec** | **r/LocalLLaMA** (`reddit.md` §1) | Weekday morning US. Post as a guide. Only link the tool in a reply if asked. |
-| **Tue 29 Dec** | **Cut `v0.4.1`** if the week produced a real bug | Ship the fixes people reported. This is the single strongest signal that the launch was not a one-off. |
+| **Tue 29 Dec** | **Cut a patch release** if the week produced a real bug | Ship the fixes people reported. This is the single strongest signal that the launch was not a one-off. |
 | **Tue 29 Dec** | Newsletter slots (`LAUNCH.md` item 11) | Confirm rates before paying; one slot, judge on installs. |
 | **Wed 30 Dec** | **r/MachineLearning** (`reddit.md` §2) | `[P]` prefix, disclosure first line. Strictest of the four; read the sidebar again before posting. |
 | **Wed 30 Dec** | **Retro** | Write down: the recurring questions, the top three complaints, and which channel drove installs. That document is more valuable than the launch. |
