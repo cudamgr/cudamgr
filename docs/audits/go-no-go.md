@@ -2,7 +2,9 @@
 
 **Date:** 2026-12-20 ~22:55 IST (17:25 UTC)
 **Launch:** Wed 2026-12-23, 00:01 PT = **13:31 IST**
-**Release under test:** `v0.6.3` (latest), tree clean at `86a8d96`
+**Release under test:** `v0.6.3`, tree clean at `86a8d96` — re-verified on
+`v0.6.4` at `0de0ffa` (see "Re-verified on 0.6.4" below); the table is the
+original run and is left as a record
 
 **Verdict: GO on the product. The listing is one paste away from competitive, and
 that paste is the user's to make.**
@@ -24,6 +26,7 @@ converts and one that looks abandoned.
 | The published `.exe` runs on Windows and takes its Windows branch | 4/4 assertions PASS | [run 50656005900](https://github.com/cudamgr/cudamgr/actions/runs/50656005900) |
 | The setup action works against the current release | success | `setup-action` |
 | Test suite | **242 passing** | `cargo test` |
+| A real GPU compiles and runs a kernel with our toolkit | `verdict: CORRECT` for 12.6.3 and 11.8.0 | `scripts/gpu-smoke.sh` on a GTX 1650 |
 | Clippy | clean, Linux **and** `x86_64-pc-windows-gnu` | `-D warnings` |
 | CI + CodeQL on `main` | success | latest runs |
 | Site is correct and live | `What 0.6`, `ARM is verified under emulation`; no `x86_64 only` | `curl https://cudamgr.github.io/` |
@@ -32,6 +35,21 @@ converts and one that looks abandoned.
 The two things that were wrong on the site a day ago — the limits section claiming
 `x86_64 only` and the install gallery card advertising `v0.1.0` — are fixed and
 verified live.
+
+## Re-verified on 0.6.4
+
+Run after `0.6.4` shipped, from the published artifacts:
+
+- The README one-liner (`raw.githubusercontent.com/cudamgr/cudamgr/main/install.sh`)
+  installs `cudamgr 0.6.4` into an empty `HOME`. Note it lands in `~/.local/bin`,
+  not `~/.cudamgr/bin` — an easy thing to test wrong.
+- `doctor` in that clean `HOME` prints `Next Steps: 1. Set CUDA_HOME environment
+  variable`. That is the 0.6.4 fix seen from the outside: on 0.6.3 the same three
+  visible slots held "GPU … detected", "NVIDIA driver … detected" and "Sufficient
+  disk space available", so this real advice was rendered as "... and 1 more".
+- `scripts/gpu-smoke.sh` on the host's GTX 1650: 12.6.3 (g++-13) and 11.8.0
+  (g++-11, which is why the script picks the compiler) both return
+  `sum 1649265868800 = expected 1649265868800`, `verdict: CORRECT`.
 
 ## Listing — `1371497`, scheduled, no blockers
 
