@@ -129,7 +129,8 @@ related non-bugs: a compute capability below what the toolkit supports (`command
 and a compiler newer than the toolkit accepts, which `doctor` reports as a warning that names the
 fix (`sudo apt-get install -y g++-13`, then `nvcc -ccbin g++-13`; `docs/audits/release-v0.1.1.md`
 §3c has a GCC 16 example). Do not suggest `-allow-unsupported-compiler`: it fails inside
-libstdc++ on `__bf16` instead, measured on GCC 14 and 15 ([ci.md](ci.md)).
+libstdc++ on `__bf16` instead, measured on GCC 14 and 15
+([toolchain-compatibility.md](toolchain-compatibility.md)).
 
 ## Before you reproduce
 

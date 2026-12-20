@@ -1,0 +1,168 @@
+# Toolchain compatibility: the three gates between you and `nvcc`
+
+Installing a toolkit and *compiling* with it are different problems, and
+`cudamgr` answers both. This page is the maintainer's record of the second one,
+because two of the three gates are undocumented in NVIDIA's own material and
+each one costs an afternoon if you find it yourself.
+
+Nothing here is speculation. Every row in the tables below was produced by
+compiling and linking the same program on the image named in the row.
+
+## The three gates
+
+| Gate | What decides it | Can you fix it? |
+|---|---|---|
+| 1. Driver | `nvidia-smi`'s "CUDA Version" is the newest toolkit your **driver** can run. Installing a newer toolkit succeeds and fails at run time. | Update the driver, or install an older toolkit |
+| 2. Compiler | CUDA 12.x refuses a host GCC newer than 13 (`crt/host_config.h`) | Yes — install a GCC it accepts, pass `-ccbin` |
+| 3. libc headers | At glibc **2.41+**, CUDA 12.x cannot parse the system's math headers | No — not on that machine. Work around it with a container |
+
+Gate 1 is the one people know about, and the only one `cudamgr` can fix for you
+by choosing a different toolkit. Gates 2 and 3 are why a `cudamgr install` can
+succeed and `nvcc` still refuse to work, and they need different answers:
+a compiler is something you **install**, a libc is something you **work around**.
+
+## Gate 2: the GCC version check
+
+```
+/usr/local/cuda/include/crt/host_config.h:143:2: error:
+    #error -- unsupported GNU version! gcc versions later than 13 are not supported!
+```
+
+The check is a hard `#error` on the *major* compiler version. Ubuntu 24.04 ships
+GCC 13 as `gcc`, so it passes by default; 24.10 and later ship 14 or 15, and
+fail.
+
+```bash
+sudo apt-get install -y g++-13
+nvcc -ccbin g++-13 hello.cu -o hello
+```
+
+`-ccbin` is an `nvcc` flag, not a `cudamgr` one — this is the same command you
+would run at a terminal.
+
+### `-allow-unsupported-compiler` does not work
+
+It is the first thing search results suggest, and it has not worked since GCC
+14. It silences gate 2 and then fails inside libstdc++:
+
+```
+/usr/include/x86_64-linux-gnu/c++/14/bits/c++config.h(827): error:
+    user-defined literal operator not found
+    typedef __decltype(0.0bf16) __bfloat16_t;
+```
+
+CUDA 12.6 cannot parse the `__bf16` type that newer libstdc++ declares. The flag
+trades a clear error for a confusing one. Measured on GCC 14 and GCC 15; both
+fail identically.
+
+## Gate 3: glibc's math headers
+
+At glibc **2.41 and newer**, CUDA 12.x's `math_functions.h` and glibc's
+`bits/mathcalls.h` both declare `rsqrt`, `cospif`, `sinpif` and friends, and
+disagree about `noexcept`:
+
+```
+/usr/include/x86_64-linux-gnu/bits/mathcalls.h(206): error:
+    exception specification is incompatible with that of previous function
+    "rsqrt" (declared at math_functions.h:591)
+```
+
+This is **not** a compiler problem. It happens with every host compiler,
+including the GCC 13 that fixes gate 2:
+
+| glibc | Image | GCC 13 | GCC 14 / 15 | `nvcc -ptx` |
+|---|---|---|---|---|
+| 2.39 | `ubuntu:24.04` | **compiles, links, runs** | `__bf16` (gate 2/3 mix) | ok |
+| 2.41 | `ubuntu:25.04` | 4 × `noexcept` | fails | fails |
+| 2.42 | `ubuntu:25.10` | 6 × `noexcept` | fails | fails |
+
+Measured 2026-12-20 against CUDA 12.6.3, compiling and linking:
+
+```cuda
+#include <cstdio>
+#include <cuda_runtime.h>
+__global__ void add(int* a, int* b, int* c) { c[0] = a[0] + b[0]; }
+int main() {
+    int n = 0;
+    cudaError_t e = cudaGetDeviceCount(&n);
+    std::printf("cudaGetDeviceCount -> %s (%d devices)\n", cudaGetErrorString(e), n);
+    (void)&add;
+    return 0;
+}
+```
+
+### No flag fixes it, and `-ptx` does not dodge it
+
+Each of these was tried and none of them helped:
+`-std=c++17`, `--expt-relaxed-constexpr`, `-D__CUDA_NO_MATH_FUNCTIONS__`,
+`-Xcompiler -fno-exceptions`. `nvcc -ptx` fails too, because the host
+preprocessor runs even for device-only output — so a "we only need PTX" build is
+not an escape hatch.
+
+CUDA 12.6 is what was measured. Whether a later toolkit fixed this was not
+measured here, so do not claim it either way in a reply.
+
+### The workaround: compile in an image whose libc CUDA understands
+
+The toolkit files are fine; only the host headers fight. Mount the installed
+toolkit into an older base image:
+
+```bash
+docker run --rm \
+  -v "$CUDA_HOME:/cuda:ro" \
+  -v "$PWD:/src" -w /src \
+  ubuntu:24.04 bash -c '
+    apt-get update -qq && apt-get install -y -qq g++-13
+    PATH=/cuda/bin:$PATH nvcc -ccbin g++-13 hello.cu -o hello'
+```
+
+This is exactly what `cudamgr`'s own CI does (`.github/workflows/setup-action.yml`),
+so it is a tested path rather than advice.
+
+Verified end to end on 2026-12-20, on a host whose own `nvcc` cannot compile
+(glibc 2.44): the command above produced a 1.0 MB `hello`, and running that
+binary on the host printed `cudaGetDeviceCount -> no error (1 devices)` against a
+GTX 1650 on driver 620.85.02. Compiling in the container does not stop the
+result from using the real GPU, which is the thing worth knowing.
+
+## What `cudamgr doctor` reports
+
+Gate 1 and gate 2 in the text view; all three in `--json`:
+
+```
+cudamgr doctor --json | jq '.data.system_info | {
+    cuda_driver_max: .driver.max_cuda_version,
+    compiler: .compiler.is_compatible,
+    glibc: .glibc.can_compile_cuda12 }'
+```
+
+| Field | Means |
+|---|---|
+| `driver.max_cuda_version` | Gate 1: newest toolkit this driver runs |
+| `compiler.is_compatible` | Gate 2: `false` → install a GCC 13 (§ above) |
+| `glibc.can_compile_cuda12` | Gate 3: `false` → build in a container |
+
+`compiler` is absent when no compiler is installed at all; `glibc` is absent on
+musl hosts, Windows and macOS, where this conflict does not exist. Absent means
+"not applicable", never "fine".
+
+## Why `doctor` is the right place for this
+
+Both compile gates are decided by the **host**, and both are cheap to detect,
+while the consequence is a 700 MB download and a failed build an hour later. So
+they are reported before the download, alongside the driver check that
+`cudamgr` was built around. A version manager that installs a toolkit you cannot
+compile with has not done its job.
+
+## Where the code is
+
+| File | Responsibility |
+|---|---|
+| `src/system/compiler.rs` | Detects gcc/clang/MSVC, parses versions, applies the GCC 13 band |
+| `src/system/glibc.rs` | Reads the host libc, applies the 2.41 threshold, and explains it |
+| `src/system/report.rs` | Turns both into the warnings and the `--json` fields above |
+
+`src/system/glibc.rs` carries the same measurement table in its module docs and
+asserts it in tests, so changing the threshold means changing a test that quotes
+the evidence. That is deliberate: this knowledge was expensive, and the next
+person should inherit the receipts rather than the conclusion.

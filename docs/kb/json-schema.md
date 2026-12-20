@@ -107,7 +107,8 @@ static musl build by default, and that build reads the host's glibc by asking
 `ldd`, so an Ubuntu machine reports its glibc whichever binary it runs. `can_compile_cuda12: false` means CUDA 12.x's
 `math_functions.h` and this glibc's `bits/mathcalls.h` disagree about `noexcept`,
 which no host compiler and no flag can fix — build in a container with an older
-libc. Measured boundary and the table are in [ci.md](ci.md).
+libc. Measured boundary and the table are in
+[toolchain-compatibility.md](toolchain-compatibility.md).
 
 `data` is the `SystemReport` that the text view is built from — the same
 `Serialize` type, not a parallel DTO that can drift (`src/system/report.rs`).

@@ -17,6 +17,7 @@ environment renderer, because both have already shipped a bug that broke users.
 | [invariants.md](invariants.md) | The properties that must hold across every change, and the bugs that taught us |
 | [install-pipeline.md](install-pipeline.md) | Redist manifest → plan → download → verify → extract → merge → registry |
 | [shell-activation.md](shell-activation.md) | `env`, `init`, `use`, `pin`, the hook, and per-shell rendering |
+| [toolchain-compatibility.md](toolchain-compatibility.md) | The three gates between an install and a working `nvcc`: driver, GCC, glibc — with the measurements |
 | [platforms.md](platforms.md) | What differs on Windows, and what is still unverified |
 | [releasing.md](releasing.md) | Tag → CI → release → installer resolution, and the two rules that bit us |
 | [testing.md](testing.md) | What the suite covers, what it deliberately does not, how to reproduce a real install |

@@ -227,6 +227,41 @@ Found a problem? See [SECURITY.md](SECURITY.md).
 
 Requires Rust 1.89+ to build from source, or no toolchain at all when installing a release binary.
 
+### When `nvcc` refuses to compile
+
+Installing a toolkit and being able to compile with it are two different
+problems. Two of the three gates are decided by your **host**, and `cudamgr
+doctor` reports both before you download anything:
+
+```console
+$ cudamgr doctor --json | jq '.data.system_info | {
+    driver: .driver.max_cuda_version,
+    compiler: .compiler.is_compatible,
+    glibc: .glibc.can_compile_cuda12 }'
+{
+  "driver": "13.5",
+  "compiler": false,
+  "glibc": false
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `driver` | The newest CUDA this **driver** can run — not the toolkit you installed |
+| `compiler` | `false`: this GCC is too new for CUDA 12.x |
+| `glibc` | `false`: this libc cannot parse CUDA 12.x headers at all |
+
+- **`compiler: false`** — CUDA 12.x accepts GCC 13 or older.
+  `sudo apt-get install -y g++-13` and build with `nvcc -ccbin g++-13`. Do not
+  use `-allow-unsupported-compiler`; it fails later inside libstdc++.
+- **`glibc: false`** — glibc 2.41 and newer conflict with CUDA 12.x's math
+  headers for *every* compiler, and no flag fixes it. Compile inside an image
+  whose libc CUDA understands, with your toolkit mounted in:
+  `docker run --rm -v "$CUDA_HOME:/cuda:ro" -v "$PWD:/src" -w /src ubuntu:24.04 bash -c 'apt-get update -qq && apt-get install -y -qq g++-13 && PATH=/cuda/bin:$PATH nvcc -ccbin g++-13 hello.cu -o hello'`
+
+Both are measured, not guessed: [docs/kb/toolchain-compatibility.md](docs/kb/toolchain-compatibility.md)
+has the images, the compiler versions and the exact errors.
+
 ## Where things live
 
 | Path | Contents |

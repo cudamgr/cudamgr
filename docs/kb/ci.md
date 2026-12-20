@@ -114,58 +114,35 @@ kernel on real hardware in CI; hosted runners have none, so the dogfood compile
 links a binary and runs it to assert the driverless path. `docs/audits/windows.md`
 tracks the same gap for Windows.
 
-## Fact: compiling CUDA 12.6 on a current runner is blocked by two walls
+## Fact: a current runner cannot compile CUDA 12.6 natively
 
-They are separate problems with separate answers, and conflating them cost a day.
+Two host-side walls, and they need different answers. The full measurements,
+images and exact errors are in
+[toolchain-compatibility.md](toolchain-compatibility.md); what matters here is
+only the consequence for a CI job:
 
-**Wall 1: the GCC version check.** `host_config.h` refuses anything past GCC 13:
+- **Too-new GCC** — `host_config.h` refuses anything past GCC 13. Installing
+  `g++-13` clears it.
+- **glibc 2.41+** — CUDA 12.x cannot parse the system math headers for *any*
+  compiler, and no flag fixes it. `g++-13` does not clear this one.
 
-```
-#error -- unsupported GNU version! gcc versions later than 13 are not supported!
-```
-
-**Wall 2: glibc's math headers.** At glibc **2.41 and newer**, `math_functions.h`
-and `bits/mathcalls.h` disagree about `noexcept` on `rsqrt`, `cospif`, `sinpif`
-and friends, for *every* host compiler:
-
-```
-/usr/include/x86_64-linux-gnu/bits/mathcalls.h(206): error:
-    exception specification is incompatible with that of previous function "rsqrt"
-```
-
-Measured, same program, same toolkit:
-
-| glibc | GCC 13 | GCC 14 | GCC 15 | `nvcc -ptx` |
-|---|---|---|---|---|
-| 2.39 (`ubuntu:24.04`) | **compiles, links, runs** | `__bf16` | `__bf16` | ok |
-| 2.41 (`ubuntu:25.04`) | 4x `noexcept` | — | — | fails |
-| 2.42 (`ubuntu:25.10`) | 6x `noexcept` | — | — | fails |
-
-So `-ccbin g++-13` is necessary and **not sufficient**: it clears wall 1 and then
-wall 2 stops you. There is no flag for wall 2 — `-std=c++17`,
-`--expt-relaxed-constexpr`, `-D__CUDA_NO_MATH_FUNCTIONS__` and
-`-Xcompiler -fno-exceptions` were each tried and none of them help. `-ptx` does
-not dodge it either, because the host preprocessor runs for device-only output.
-
+`ubuntu-latest` is now past 2.41, so a runner cannot compile natively at all.
 That is why the compile step in `setup-action.yml` runs `nvcc` **inside**
 `ubuntu:24.04`, with the toolkit the action installed mounted read-only from the
-runner. Same files, a libc the headers understand; a missing header or library
-still fails the job, which is the point of the check.
+runner:
 
-### What the no-root tool can and cannot do about it
-
-`doctor` answers both halves before the download. `--json` reports
-`system_info.compiler.is_compatible: false` for the GCC wall, and since `0.5.5`
-it also reports `system_info.glibc` (`src/system/glibc.rs`), whose
-`can_compile_cuda12` is the glibc wall as a boolean. The text view names the fix
-for each, because the two fixes are different: a compiler is something you
-install, a libc is something you work around.
-
-`-allow-unsupported-compiler` is **not** an alternative to any of this. It
-silences wall 1 and then fails inside libstdc++ on GCC 14 and 15:
-
+```bash
+docker run --rm \
+  -v "$CUDA_HOME:/cuda:ro" \
+  -v /tmp/kernel.cu:/kernel.cu:ro \
+  -v /tmp/in-container.sh:/inner.sh:ro \
+  ubuntu:24.04 bash /inner.sh
 ```
-/usr/include/x86_64-linux-gnu/c++/14/bits/c++config.h(827): error:
-    user-defined literal operator not found
-    typedef __decltype(0.0bf16) __bfloat16_t;
-```
+
+Same files, a libc the headers understand; a missing header or library still
+fails the job, which is what keeps the check honest. It is also what a user on a
+rolling-release distro has to do, so the job tests the advice it gives.
+
+Do not reach for `-allow-unsupported-compiler` or `nvcc -ptx` here. Both were
+tried on the runner and both fail, for the reasons in
+[toolchain-compatibility.md](toolchain-compatibility.md).
