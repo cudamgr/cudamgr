@@ -3,6 +3,7 @@ use crate::cli::output::OutputFormatter;
 use crate::error::{CudaMgrError, CudaMgrResult, InstallError, VersionError};
 use async_trait::async_trait;
 use clap::Subcommand;
+use std::path::PathBuf;
 
 use crate::config::path::PathManager;
 use crate::config::session::VersionSource;
@@ -1855,6 +1856,59 @@ impl ListHandler {
     }
 
     /// List CUDA versions currently installed (cudamgr registry + system-detected).
+    /// Toolkit directories this registry does not know about.
+    ///
+    /// The registry lives at `dirs::data_local_dir()/cudamgr/registry.json`, so an
+    /// exported `XDG_DATA_HOME` decides where it is (`docs/kb/testing.md`). Install
+    /// CUDA with one value and later run without it - a different shell, cron,
+    /// `sudo`, or an XDG change - and the tree is still on disk while `list`
+    /// reports nothing. Nothing adopts those directories (that is deliberate), so
+    /// the only honest thing to do is say they exist and where the registry was
+    /// looked for.
+    fn unregistered_toolkit_dirs(
+        on_disk: Vec<(String, PathBuf)>,
+        registered: &[PathBuf],
+    ) -> Vec<(String, PathBuf)> {
+        let mut out: Vec<(String, PathBuf)> = on_disk
+            .into_iter()
+            .filter(|(_, path)| {
+                let canonical = std::fs::canonicalize(path).ok();
+                !registered.iter().any(|known| {
+                    known == path
+                        || std::fs::canonicalize(known)
+                            .ok()
+                            .zip(canonical.as_ref())
+                            .is_some_and(|(a, b)| a == *b)
+                })
+            })
+            .collect();
+        out.sort();
+        out
+    }
+
+    /// Directory names under `<install root>/versions`, sorted. A missing or
+    /// unreadable root is not an error here: `list` must still print what the
+    /// registry says.
+    fn toolkit_dirs_on_disk() -> Vec<(String, PathBuf)> {
+        let Ok(root) = crate::config::cudamgr_root() else {
+            return Vec::new();
+        };
+        let Ok(entries) = std::fs::read_dir(root.join("versions")) else {
+            return Vec::new();
+        };
+        let mut out: Vec<(String, PathBuf)> = entries
+            .filter_map(|entry| entry.ok())
+            .map(|entry| entry.path())
+            .filter(|path| path.is_dir())
+            .filter_map(|path| {
+                let name = path.file_name()?.to_string_lossy().into_owned();
+                Some((name, path))
+            })
+            .collect();
+        out.sort();
+        out
+    }
+
     fn list_installed(registry: &VersionRegistry, verbose: &bool) -> CudaMgrResult<()> {
         let detected = CudaInstallation::detect_all_installations()?;
 
@@ -1953,6 +2007,44 @@ impl ListHandler {
                     active
                 );
             }
+        }
+
+        // Directories under the install root that the registry does not list. Show
+        // them only when there are some: on a healthy machine this is empty, so it
+        // costs nothing, and when it is not, it is the whole story.
+        let registered: Vec<PathBuf> = registry
+            .versions
+            .iter()
+            .map(|v| v.install_path.clone())
+            .collect();
+        let on_disk = Self::toolkit_dirs_on_disk();
+        let orphans = Self::unregistered_toolkit_dirs(on_disk, &registered);
+        if !orphans.is_empty() {
+            let root = crate::config::cudamgr_root()
+                .map(|r| r.join("versions").display().to_string())
+                .unwrap_or_else(|_| "~/.cudamgr/versions".to_string());
+            println!();
+            if orphans.len() == 1 {
+                println!("  ⚠️  1 directory under {root} is not in the registry:");
+            } else {
+                println!(
+                    "  ⚠️  {} directories under {root} are not in the registry:",
+                    orphans.len()
+                );
+            }
+            for (_, path) in orphans.iter().take(5) {
+                println!("      {}", path.display());
+            }
+            if orphans.len() > 5 {
+                println!("      ... and {} more", orphans.len() - 5);
+            }
+            println!(
+                "      CudaMgr reads its registry from {}, which follows XDG_DATA_HOME.",
+                VersionRegistry::default_path().display()
+            );
+            println!(
+                "      Re-run with the same XDG_DATA_HOME you installed under, or reinstall with --force; these trees are never adopted silently."
+            );
         }
 
         if !has_registry && !has_detected {
@@ -2293,6 +2385,58 @@ pub(crate) fn nvcc_in(install_path: &std::path::Path) -> std::path::PathBuf {
 /// Whether the toolkit at this path can compile anything.
 pub(crate) fn has_nvcc(install_path: &std::path::Path) -> bool {
     nvcc_in(install_path).is_file()
+}
+
+#[cfg(test)]
+mod orphan_dirs_tests {
+    use super::ListHandler;
+    use std::path::PathBuf;
+
+    /// A tree the registry lists must not be reported as an orphan, or every
+    /// healthy `list` prints a warning and the warning becomes noise.
+    #[test]
+    fn registered_trees_are_not_orphans() {
+        let on_disk = vec![
+            ("11.8.0".to_string(), PathBuf::from("/h/.cudamgr/versions/11.8.0")),
+            ("12.6.3".to_string(), PathBuf::from("/h/.cudamgr/versions/12.6.3")),
+        ];
+        let registered = vec![
+            PathBuf::from("/h/.cudamgr/versions/11.8.0"),
+            PathBuf::from("/h/.cudamgr/versions/12.6.3"),
+        ];
+        assert!(ListHandler::unregistered_toolkit_dirs(on_disk, &registered).is_empty());
+    }
+
+    /// The case that motivated this: a toolkit tree on disk, an empty registry
+    /// because `XDG_DATA_HOME` pointed somewhere else.
+    #[test]
+    fn unlisted_trees_are_reported_and_sorted() {
+        let on_disk = vec![
+            ("9.9.9".to_string(), PathBuf::from("/h/.cudamgr/versions/9.9.9")),
+            ("8.8.8".to_string(), PathBuf::from("/h/.cudamgr/versions/8.8.8")),
+        ];
+        let found = ListHandler::unregistered_toolkit_dirs(on_disk, &[]);
+        let names: Vec<&str> = found.iter().map(|(n, _)| n.as_str()).collect();
+        assert_eq!(names, vec!["8.8.8", "9.9.9"], "sorted, both present");
+    }
+
+    /// A registry entry that reaches the same directory through a symlink is the
+    /// same tree, and real homes do symlink things.
+    #[test]
+    fn a_symlinked_registry_entry_matches_the_real_path() {
+        let dir = std::env::temp_dir().join(format!("cudamgr-orphan-{}", std::process::id()));
+        let real = dir.join("real");
+        let link = dir.join("link");
+        std::fs::create_dir_all(&real).expect("temp dir");
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&real, &link).expect("symlink");
+
+        let on_disk = vec![("12.6.3".to_string(), real.clone())];
+        let registered = vec![link];
+        let found = ListHandler::unregistered_toolkit_dirs(on_disk, &registered);
+        assert!(found.is_empty(), "same tree through a symlink: {found:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
 
 #[cfg(test)]

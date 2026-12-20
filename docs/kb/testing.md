@@ -67,6 +67,11 @@ did with `HOME=/var/tmp/cm-verify/home` and `XDG_DATA_HOME=/var/tmp/cm-verify/xd
 toolkit lands in your real `~/.cudamgr`; with only `HOME` set while `XDG_DATA_HOME` is exported
 in your shell, `list` still reads your real registry.
 
+`list` now says so itself: if `<install root>/versions` holds directories the
+registry does not list, it prints them with the registry path it read (0.6.5). That
+turns "my installs vanished" into "your `XDG_DATA_HOME` moved", without adopting
+anything.
+
 **The suite does none of this.** No test sets `HOME` or `XDG_DATA_HOME`; the only temporary
 directories are per-test helpers for file operations (`config/session.rs:368-374`,
 `install/mod.rs:601`). Isolation is a manual procedure, not a property the tests enforce.

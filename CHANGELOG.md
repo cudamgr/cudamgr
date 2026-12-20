@@ -6,6 +6,20 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.6.5] - 2026-12-20
+
+### Added
+
+- `list` now reports toolkit directories under `~/.cudamgr/versions` that the
+  registry does not contain, and names the registry file it read. The registry
+  lives at `dirs::data_local_dir()/cudamgr/registry.json`, so it follows
+  `XDG_DATA_HOME`: install with one value and later run under another (a
+  different shell, cron, `sudo`, or an XDG change) and the tree is still on disk
+  while `list` reports nothing. Nothing adopts those directories — that is
+  deliberate — so the least it can do is say they exist and where it looked.
+  Found while building an ARM cuDNN verification: an exported `XDG_DATA_HOME`
+  meant a `HOME=`-only test still read the real registry.
+
 ## [0.6.4] - 2026-12-20
 
 ### Fixed
