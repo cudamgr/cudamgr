@@ -101,7 +101,7 @@ fn every_source_file_has_an_area() {
     let mut uncovered: Vec<String> = Vec::new();
     let mut checked = 0usize;
 
-    for root in ["src", "tests", "scripts"] {
+    for root in ["src", "tests", "scripts", ".githooks"] {
         let base = manifest_dir().join(root);
         let mut stack = vec![base];
         while let Some(dir) = stack.pop() {

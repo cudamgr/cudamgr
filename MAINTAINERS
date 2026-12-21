@@ -92,6 +92,7 @@ M:	Mohak Gupta <mohakgupta0981@gmail.com>
 S:	Maintained
 F:	tests/
 F:	scripts/
+F:	.githooks/
 P:	docs/kb/testing.md
 
 PACKAGING, CI AND RELEASES
