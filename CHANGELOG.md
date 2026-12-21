@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.6.21] - 2026-12-21
+
 ### Fixed
 
 - `cudamgr init powershell` printed a hook that is not valid PowerShell:

@@ -200,8 +200,16 @@ isolated `HOME` and ran `doctor`, `install 11.8 --minimal` to 6/6, `use`,
 **and** `ubuntu-22.04`, the latter to catch accidental use of a newer glibc
 symbol before a user on 22.04 hits it.
 
-**Backed by a real run on Windows:** `CI` runs `cargo test` on `windows-latest`,
-which executes **224 tests** there (214 lib + 8 + 2 as of `0.5.7`) and passes.
+**Backed by a real run on Windows:** since 0.6.20 the `upstream` workflow installs
+CUDA 12.6.3 from NVIDIA's servers on `windows-latest`, then verifies it: `nvcc.exe` runs,
+the header and `cudart64_12.dll` are where `verify` looks, `env --shell powershell`
+activates it in a real pwsh, and the `$PROFILE` hook parses and fires on `Set-Location`.
+Measured 2026-12-21: 21 s to install, 799 MB on disk. Compiling a kernel there is refused
+by nvcc because the image's MSVC (19.52) is newer than CUDA 12.6 supports, so "Windows
+compile" is still unverified rather than broken.
+
+`CI` also runs `cargo test` on `windows-latest`,
+which executes **263 tests** there (263 lib plus the integration suites as of `0.6.21`) and passes.
 This section used to say "compiled but not executed", and that was wrong, the
 `cfg(windows)` code paths are executed, on real Windows, on every push. The
 distinction that remains is between *a test process* and *a user's machine*:

@@ -200,6 +200,28 @@ Two details that took a run to get right:
   the failing step uploads those files as an artifact, so a red run is diagnosable
   without reproducing it.
 
+### The Windows half
+
+The same workflow has a `windows-install` job, and it exists because nothing had ever
+installed a real toolkit on Windows. Measured on `windows-latest` on 2026-12-21:
+
+| Step | Result |
+|---|---|
+| `install 12.6.3 --minimal` | 21 s, 799 MB on disk |
+| `verify` | ok: `nvcc.exe`, `include\cuda_runtime.h`, `cudart64_12.dll` |
+| `env --shell powershell` | activated in a real pwsh; `nvcc` on PATH reports `cuda_12.6.r12.6/compiler.35059454_0` |
+| the `$PROFILE` hook | parses, defines `__cudamgr_hook`, and activates on `Set-Location` |
+| `verify --compile` | refused by nvcc: the image's MSVC is 19.52, newer than CUDA 12.6 supports |
+
+The last row is a fact about the image, not about the toolkit, and the step reports it as a
+warning instead of failing. It is the same class of finding as GCC 16 on a modern Linux
+host, and it means "Windows compile" stays unverified until an image ships an MSVC inside
+CUDA 12.6's band.
+
+There is no sandbox on Windows on purpose: `dirs::home_dir()` reads a Win32 known folder
+that no environment variable redirects, so the job installs into the runner's profile. That
+is what a user gets, and a disposable runner is the only safe place to do it unattended.
+
 The job is not on `push` on purpose: it downloads from someone else's servers, and
 upstream does not change between two commits. Running it by hand:
 
