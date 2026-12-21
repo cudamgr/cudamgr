@@ -100,6 +100,26 @@ nvcc --version
 printing the plan (`commands.rs:657-660`). Everything the run creates is under the two temporary
 directories, so deleting them is a complete cleanup.
 
+## Hostile input, and the bug it found on day one
+
+`tests/adversarial.rs` is the layer between examples and a fuzzer. It feeds truncations
+and pseudo-random bytes to the parsers that read things this program does not control:
+NVIDIA's index, `registry.json`, and version strings in it. The generator is 12 lines of
+xorshift and a fixed seed, so a failure is reproducible without installing a shrinker.
+`proptest` would find more, and it is a dependency plus a nightly toolchain in CI; the
+trade is written down here so the next person can revisit it.
+
+It found a real bug on the first run. The registry loader accepted
+`install_path: "<root>/versions/../../VICTIM"`, and `uninstall` deleted that directory:
+the containment check was `starts_with`, which compares components, so the traversal
+passed while resolving outside the tree. Reproduced against the published `0.6.14`, and
+`0.6.15` drops the entry instead. Two lessons, both now enforced:
+
+- A document being valid JSON says nothing about whether its contents are safe to act
+  on. Corruption and hostility are different tests; the loader had one and not the other.
+- The boundary is the syscall that uses a value, not the parser that produced it. Hence
+  the same rule in two places.
+
 ## Three things the suite deliberately cannot cover
 
 1. **A GPU, a driver, or a working `nvcc`.** Hosted CI runners have none, so `doctor` is tested
