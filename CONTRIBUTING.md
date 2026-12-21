@@ -57,7 +57,49 @@ explaining why is acceptable. Blanket allows at module or crate level are not.
 - Anything touching archive extraction or PATH handling needs a test with a
   hostile input, not just the happy path.
 
+## Who owns the file you are changing
+
+`MAINTAINERS` maps every source path to an area, an owner and the document to read
+before touching it:
+
+```bash
+./scripts/get-maintainer.sh src/install/lock.rs
+```
+
+That prints the area, the maintainer, the status and the `docs/kb/` page for it. A
+file that matches no area fails a test, so the map cannot silently rot.
+
 ## Commit messages
 
 Conventional Commits style is appreciated (`feat:`, `fix:`, `docs:`, `test:`,
-`refactor:`), but the important part is that the subject says what changed.
+`refactor:`), but the important part is the body, which follows the order the Linux
+kernel asks for in `Documentation/process/submitting-patches.rst` because that order
+survives review:
+
+1. **The problem.** What was wrong, and how it was observed. A one line fix still
+   needs this: if there is no problem worth describing, there is no fix.
+2. **The impact on a user.** Name the command and the message they saw. "Two installs
+   of one version, one exits 1 with `Rename ... No such file or directory`" is a bug
+   report the commit answers; "the downloader was improved" is not.
+3. **The evidence.** Numbers, exit codes, the test that fails without the change. If
+   you claim a thing is faster or smaller, show the measurement, and say what it
+   costs.
+4. **What you did, in plain English,** then the detail a reviewer needs to check it.
+
+Imperative mood in the subject: `fix(install): ...`, not "fixed" or "fixes". One
+logical change per commit, so `git bisect` and `git revert` stay usable. Every commit
+must leave `cargo fmt`, `clippy -D warnings` and `cargo test` passing.
+
+When a change repairs something an earlier commit broke, add the kernel's `Fixes:`
+tag. It is what makes a fix backportable without reading the diff:
+
+```
+Fixes: bc01517 ("fix(install): two installs of one version no longer share a .part file")
+```
+
+At least 12 characters of the sha, the subject in quotes, and the tag on one line
+without wrapping so scripts can parse it.
+
+If the change teaches something the next person needs, update the `docs/kb/` page for
+the area (step 3 of the workflow above names it). A fix is not finished until it is
+written down where the next reader will look.

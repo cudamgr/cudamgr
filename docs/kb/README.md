@@ -19,6 +19,7 @@ environment renderer, because both have already shipped a bug that broke users.
 | [network.md](network.md) | Proxies, certificates and offline behaviour, with the proxy matrix measured against a released binary |
 | [shell-activation.md](shell-activation.md) | `env`, `init`, `use`, `pin`, the hook, and per-shell rendering |
 | [toolchain-compatibility.md](toolchain-compatibility.md) | The three gates between an install and a working `nvcc`: driver, GCC, glibc, with the measurements |
+| [process.md](process.md) | How this project is run: ownership, commit contract, and what was borrowed from the kernel |
 | [platforms.md](platforms.md) | What differs on Windows, and what is still unverified |
 | [releasing.md](releasing.md) | Tag → CI → release → installer resolution, and the two rules that bit us |
 | [testing.md](testing.md) | What the suite covers, what it deliberately does not, how to reproduce a real install |

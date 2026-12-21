@@ -1,0 +1,133 @@
+List of maintainers
+===================
+
+This file is adapted from the Linux kernel's MAINTAINERS, with the same letters
+and one difference: there is no mailing list, so there is no `L:` entry. Every
+area is reachable through the issue tracker and through a pull request.
+
+Why it exists. The kernel has one file, roughly 31k lines with about 10k `F:`
+patterns, whose only job is to answer "who do I talk to about this path". At this
+size a contributor can read the code, but at kernel size nobody can hold the map
+in their head. This project is nowhere near that, and the file is still worth
+having: it says which document explains each area, and `scripts/get-maintainer.sh`
+uses it to answer the same question for a given file. Unlike a comment in a
+README, it is machine readable, so a test can check it is still accurate.
+
+Descriptions of section entries
+-------------------------------
+
+	M: *Maintainer*: FullName <address@domain>
+	   The person who reviews and merges changes in this area.
+	S: *Status*, one of:
+	   Maintained:	someone actively looks after this.
+	   Odd Fixes:	it is looked after, but only obvious fixes are expected.
+	   Orphan:	no current maintainer. Improvements welcome, and taking the
+			role is the fastest way to get a change merged.
+	F: *Files*: one path or glob per line. A trailing slash means the whole
+	   directory tree. These are the patterns the lookup script matches.
+	P: *Profile*: the document that explains how this area works and what
+	   will bite you. Every P: must exist, which is checked by a test.
+
+Entries are ordered by how likely a change is to touch them, not alphabetically,
+because a person looking for one of the four core areas should find it first.
+
+Maintainers List
+----------------
+
+CORE TYPES, ERRORS AND FILESYSTEM HELPERS
+M:	Mohak Gupta <mohakgupta0981@gmail.com>
+S:	Maintained
+F:	src/lib.rs
+F:	src/error.rs
+F:	src/fsutil.rs
+P:	docs/kb/architecture.md
+
+VERSION REGISTRY
+M:	Mohak Gupta <mohakgupta0981@gmail.com>
+S:	Maintained
+F:	src/version/
+P:	docs/kb/invariants.md
+
+INSTALL PIPELINE (manifest, plan, extract, lock)
+M:	Mohak Gupta <mohakgupta0981@gmail.com>
+S:	Maintained
+F:	src/install/mod.rs
+F:	src/install/redist.rs
+F:	src/install/lock.rs
+P:	docs/kb/install-pipeline.md
+
+NETWORK TRANSPORT AND PROXIES
+M:	Mohak Gupta <mohakgupta0981@gmail.com>
+S:	Maintained
+F:	src/install/downloader.rs
+P:	docs/kb/network.md
+
+CLI AND OUTPUT CONTRACT
+M:	Mohak Gupta <mohakgupta0981@gmail.com>
+S:	Maintained
+F:	src/cli/
+F:	src/main.rs
+P:	docs/kb/json-schema.md
+
+SHELL ACTIVATION (env, init, pin, use)
+M:	Mohak Gupta <mohakgupta0981@gmail.com>
+S:	Maintained
+F:	src/config/
+P:	docs/kb/shell-activation.md
+
+PLATFORM DETECTION AND THE WINDOWS REGISTRY
+M:	Mohak Gupta <mohakgupta0981@gmail.com>
+S:	Maintained
+F:	src/system/
+P:	docs/kb/platforms.md
+
+cuDNN
+M:	Mohak Gupta <mohakgupta0981@gmail.com>
+S:	Maintained
+F:	src/install/cudnn.rs
+P:	docs/kb/cudnn-plan.md
+
+TEST SUITE AND SHELL CONTRACTS
+M:	Mohak Gupta <mohakgupta0981@gmail.com>
+S:	Maintained
+F:	tests/
+F:	scripts/
+P:	docs/kb/testing.md
+
+PACKAGING, CI AND RELEASES
+M:	Mohak Gupta <mohakgupta0981@gmail.com>
+S:	Maintained
+F:	.github/
+F:	install.sh
+F:	scripts/install.sh
+P:	docs/kb/releasing.md
+
+DOCUMENTATION AND THE KNOWLEDGE BASE
+M:	Mohak Gupta <mohakgupta0981@gmail.com>
+S:	Maintained
+F:	docs/
+F:	README.md
+F:	DEVELOPER.md
+F:	CONTRIBUTING.md
+F:	CHANGELOG.md
+P:	docs/kb/process.md
+
+LAUNCH MATERIAL
+M:	Mohak Gupta <mohakgupta0981@gmail.com>
+S:	Odd Fixes
+F:	launch/
+F:	assets/
+P:	launch/schedule.md
+
+Project-wide infrastructure that is not an area of the product
+--------------------------------------------------------------
+
+The following are deliberately not in an F: pattern, because they are read by
+tooling rather than reviewed as product code. Adding one of these to an area
+would make the lookup pretend a build script is a subsystem:
+
+	Cargo.toml, Cargo.lock, deny.toml, rust-toolchain.toml, .gitignore
+	SECURITY.md, CODE_OF_CONDUCT.md, LICENSE
+
+Changes to those go in as part of whichever change needs them, and there is one
+reviewer either way.

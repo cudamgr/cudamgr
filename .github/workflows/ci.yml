@@ -128,6 +128,19 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: ./tests/install-ps1/run.sh
 
+      # `tests/maintainers_test.rs` parses MAINTAINERS with its own small parser, so
+      # the script a human runs is the one thing that could disagree with the test
+      # without either failing. This is the cheapest way to keep them honest.
+      - name: get-maintainer.sh resolves a path to its area
+        run: |
+          ./scripts/get-maintainer.sh src/install/lock.rs | tee /tmp/area.txt
+          grep -q 'INSTALL PIPELINE' /tmp/area.txt
+          grep -q 'docs/kb/install-pipeline.md' /tmp/area.txt
+          if ./scripts/get-maintainer.sh Cargo.toml; then
+            echo 'Cargo.toml is not an area; the lookup should have failed'
+            exit 1
+          fi
+
   minimum-rust-version:
     name: Minimum supported Rust
     runs-on: ubuntu-latest

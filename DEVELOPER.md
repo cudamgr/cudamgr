@@ -28,6 +28,20 @@ CudaMgr is built using a modular architecture with clear separation of concerns:
          └─────────────────┘    └─────────────────┘
 ```
 
+## 🗺️ Who owns what
+
+`MAINTAINERS` maps every source path to an area, an owner, a status and the
+`docs/kb/` page to read first, the same way the Linux kernel does it:
+
+```bash
+./scripts/get-maintainer.sh src/install/lock.rs
+```
+
+Run it on the files you expect to touch before you start, and read the page it
+prints. `tests/maintainers_test.rs` fails if a source file belongs to no area, so the
+map cannot go stale without CI saying so. The process behind this, and what was
+borrowed from the kernel, is in [docs/kb/process.md](docs/kb/process.md).
+
 ## 📁 Project Structure
 
 ```

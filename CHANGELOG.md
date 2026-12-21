@@ -6,6 +6,25 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `MAINTAINERS` and `scripts/get-maintainer.sh`, adapted from the Linux kernel's
+  `MAINTAINERS` and `get_maintainer.pl`: one file that maps every source path to an
+  area, an owner, a status and the `docs/kb/` page to read first. The letters are the
+  same on purpose, and `get-maintainer.sh <path>` answers the question for a file.
+  There is no `L:` mailing list entry, because there is no mailing list.
+- `tests/maintainers_test.rs` keeps the map honest: every file under `src/`, `tests/`
+  and `scripts/` must belong to an area, every `P:` must exist, every area must name a
+  maintainer and a status from the kernel's vocabulary, and no pattern may use a
+  Windows separator. It found four uncovered files the first time it ran, which is
+  what it is for.
+- `docs/kb/process.md`: what was taken from the kernel's process documents and what
+  was deliberately left, with the source documents named so a disagreement can be
+  checked rather than argued.
+- `CONTRIBUTING.md` now states the commit contract in the order the kernel asks for
+  (problem, user visible impact, evidence, then the change), including the `Fixes:`
+  tag that makes a fix backportable.
+
 ## [0.6.14] - 2026-12-21
 
 ### Fixed
