@@ -204,3 +204,16 @@ The candidate is worth actually using before promoting it, because the things th
 are not the things CI checks: run `cudamgr install` with the release binary, `cudamgr
 doctor`, and `eval "$(cudamgr env)"` in a fresh shell. That is what
 `docs/audits/first-run.md` records, and it takes five minutes.
+
+## The gate before anything is announced
+
+When a release is going to be announced, four numbers have to agree: the tag the API calls
+latest, the tag `install.sh` resolves by redirect, the newest `CHANGELOG.md` entry and the
+crate version. `scripts/check-launch.sh` compares all four and fails on a mismatch, and on
+a release with fewer than four assets.
+
+It is not in CI because it would be red between releases, where `CHANGELOG.md` has an
+`Unreleased` section and the API still points at the previous tag. It is for the end of a
+release and the morning of an announcement. The failure it exists for has happened once:
+`v0.1.1` was tagged, left as a draft, `install.sh` served `v0.1.0`, and the launch copy
+promised a version whose `LICENSE` bug aborted the install.

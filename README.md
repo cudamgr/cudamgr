@@ -1,8 +1,9 @@
 # CudaMgr
 
-**Install and switch between CUDA toolkit versions, no sudo, no 5 GB system installer, nothing installed outside your home directory.**
+**Install and switch between CUDA toolkit versions, no sudo, no 4.4 GB system installer, nothing installed outside your home directory.**
 
 [![CI](https://github.com/cudamgr/cudamgr/actions/workflows/ci.yml/badge.svg)](https://github.com/cudamgr/cudamgr/actions/workflows/ci.yml)
+[![upstream](https://github.com/cudamgr/cudamgr/actions/workflows/upstream.yml/badge.svg)](https://github.com/cudamgr/cudamgr/actions/workflows/upstream.yml)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![Discord](https://img.shields.io/badge/Discord-Join%20Community-7289DA?style=flat&logo=discord&logoColor=white)](https://discord.gg/Kr7NdB5Qvu)
 
@@ -122,11 +123,15 @@ eval "$(cudamgr init)"        # add the printed lines to your shell profile
 `install` defaults to the **toolkit** profile: compiler, runtime and the core maths libraries.
 Use `--minimal` when you only need `nvcc` and headers, or `--full` for everything NVIDIA publishes.
 
-| Profile | Approx. download | Contents |
-|---|---|---|
-| `--minimal` | ~85 MB | `nvcc`, `cudart`, CCCL headers, `nvrtc`, `nvtx` |
-| *(default)* | ~1.1 GB | Minimal + cuBLAS, cuFFT, cuSOLVER, cuSPARSE, cuRAND, NPP |
-| `--full` | ~3.3 GB | Everything except driver libraries, Nsight, docs and demos |
+Measured with `install 12.6 --dry-run --json` on 21 December 2026, which resolves to
+12.6.3. NVIDIA's own installer for that version is 4.4 GB on Linux and 3.2 GB on Windows
+by `HEAD` request, so the minimal profile is about 2% of it.
+
+| Profile | Download | Components | Contents |
+|---|---|---|---|
+| `--minimal` | 82.5 MB | 6 | `nvcc`, `cudart`, CCCL headers, `nvrtc`, `nvtx` |
+| *(default)* | 1.7 GB | 17 | Minimal + cuBLAS, cuFFT, cuSOLVER, cuSPARSE, cuRAND, NPP |
+| `--full` | 1.8 GB | 24 | Everything except driver libraries, Nsight, docs and demos |
 
 GPU driver libraries are **never** installed, they belong to your system driver, and putting a
 second copy on `LD_LIBRARY_PATH` is how you break a working desktop.
@@ -235,6 +240,12 @@ current directory → the version set by `cudamgr use`.
   version and never touches anything outside that directory.
 - HTTPS only, with connect and read timeouts; redirects may not downgrade to plain HTTP.
 - State files are written atomically, so an interrupted run cannot corrupt your registry.
+
+**Tested against NVIDIA, not against fixtures.** A weekly job installs a real toolkit from
+NVIDIA's servers, runs `cudamgr verify`, and compiles a kernel with the `nvcc` it just
+downloaded, on Linux and on Windows (`.github/workflows/upstream.yml`). A moved redist URL
+or a changed manifest fails that job before it reaches you. Measured 21 December 2026:
+11 s and 550 MB on `ubuntu-22.04`, 21 s and 799 MB on `windows-latest`.
 
 Found a problem? See [SECURITY.md](SECURITY.md).
 

@@ -77,12 +77,24 @@ These are not checkable from this repository and were not touched:
 ## How to re-run this before pasting
 
 ```sh
+./scripts/check-launch.sh
+```
+
+It reads the tag the API calls latest, the tag `install.sh` resolves, the newest
+`CHANGELOG.md` entry and the crate version, and fails if any disagree or if the release
+has fewer than four `cudamgr-*` assets. Measured on this date: all four say `v0.6.21`,
+exit 0. Adding a fake `0.6.22` heading to the changelog makes it print `CHANGELOG
+v0.6.22 <-- the newest entry is not the latest release` and exit 1.
+
+The same reads by hand, if the script itself is in doubt:
+
+```sh
 curl -s https://api.github.com/repos/cudamgr/cudamgr/releases/latest | jq -r .tag_name
 grep -m1 '^## \[0' CHANGELOG.md
 curl -sI https://github.com/cudamgr/cudamgr/releases/latest | grep -i '^location'
 ```
 
-All three must agree. If the first is older than the second, cut the release rather than
+All of them must agree. If the first is older than the second, cut the release rather than
 editing the copy down, which is the failure this file exists to prevent: `v0.1.1` was
 tagged but left as a draft, `install.sh` resolved `v0.1.0`, and the launch comment
 promised a version whose `LICENSE` bug aborted the install.
