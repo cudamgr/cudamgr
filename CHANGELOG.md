@@ -6,6 +6,20 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.7.5] - 2026-12-21
+
+**Objective:** A first run ends with the one command that starts it, naming the newest version the driver can actually run.
+
+### Added
+
+- **`doctor` told you everything about the machine and never what to type.** On a machine
+  with a driver and no toolkit, the first Next Step is now
+  ``Start here: `cudamgr install 13.5 --minimal`, then `cudamgr verify 13.5 --compile`.``
+  The version is the driver's own ceiling, so it cannot be one that fails to load. The step
+  is absent when a toolkit is already installed or no driver was found, since neither is a
+  first run. Three tests hold those three states; the fourth case, a manifest of a machine
+  with a system CUDA and no managed one, is the run this repository makes every day.
+
 ## [0.7.4] - 2026-12-21
 
 **Objective:** The first ten minutes are written down and checked against the binary, so a new user is not reading a stale page.

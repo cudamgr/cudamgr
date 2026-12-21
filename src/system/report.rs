@@ -199,6 +199,28 @@ impl SystemReportGenerator {
             }
         }
 
+        // A machine with a driver and no toolkit is the state this tool exists to change,
+        // and the report used to end without ever naming the command that does it. The
+        // newest version the driver supports is the right suggestion: anything newer cannot
+        // load, and anything older is a guessing game. It goes first because `doctor` shows
+        // three steps and this is the only one a first run needs.
+        if cuda_detection.installations.is_empty() {
+            if let Some(ceiling) = system_info
+                .driver
+                .as_ref()
+                .and_then(|driver| driver.max_cuda_version.as_deref())
+            {
+                recommendations.insert(
+                    0,
+                    format!(
+                        "Start here: `cudamgr install {ceiling} --minimal`, then \
+                         `cudamgr verify {ceiling} --compile`. {ceiling} is the newest your \
+                         driver can run."
+                    ),
+                );
+            }
+        }
+
         // Check glibc, which can veto compilation entirely - and does so before
         // any compiler gets a say.
         if let Some(glibc) = &system_info.glibc {
@@ -749,6 +771,88 @@ mod tests {
                 "a confirmation is not a next step: {entry:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_machine_with_no_toolkit_is_told_what_to_type() {
+        let (mut recommendations, mut warnings, mut errors) = (Vec::new(), Vec::new(), Vec::new());
+        SystemReportGenerator::analyze_compatibility(
+            &system_info(StorageInfo::new(54, 100, "~/.cudamgr".to_string(), 15)),
+            &detection(),
+            &mut recommendations,
+            &mut warnings,
+            &mut errors,
+        );
+
+        let first = recommendations
+            .first()
+            .unwrap_or_else(|| panic!("no recommendations: {recommendations:?}"));
+
+        // The driver fixture says 12.9, and the command has to name that version twice:
+        // once to install it, once to prove it.
+        assert!(first.contains("cudamgr install 12.9"), "{first}");
+        assert!(first.contains("cudamgr verify 12.9 --compile"), "{first}");
+        assert!(first.starts_with("Start here:"), "it leads: {first}");
+    }
+
+    #[test]
+    fn a_machine_that_already_has_a_toolkit_is_not_told_to_start() {
+        let mut with_cuda = detection();
+        with_cuda.installations = vec![CudaInstallation {
+            version: "12.6".to_string(),
+            install_path: std::path::PathBuf::from("/opt/cuda"),
+            toolkit_path: std::path::PathBuf::from("/opt/cuda"),
+            runtime_version: Some("12.6".to_string()),
+            driver_version: Some("576.52".to_string()),
+            install_date: chrono::Utc::now(),
+            size_bytes: 0,
+            is_active: true,
+            components: Vec::new(),
+        }];
+
+        let (mut recommendations, mut warnings, mut errors) = (Vec::new(), Vec::new(), Vec::new());
+        SystemReportGenerator::analyze_compatibility(
+            &system_info(StorageInfo::new(54, 100, "~/.cudamgr".to_string(), 15)),
+            &with_cuda,
+            &mut recommendations,
+            &mut warnings,
+            &mut errors,
+        );
+
+        assert!(
+            !recommendations
+                .iter()
+                .any(|entry| entry.contains("Start here")),
+            "a machine with a toolkit is not a first run: {recommendations:?}"
+        );
+    }
+
+    #[test]
+    fn without_a_driver_there_is_no_version_to_suggest() {
+        let mut bare = system_info(StorageInfo::new(54, 100, "~/.cudamgr".to_string(), 15));
+        bare.driver = None;
+
+        let (mut recommendations, mut warnings, mut errors) = (Vec::new(), Vec::new(), Vec::new());
+        SystemReportGenerator::analyze_compatibility(
+            &bare,
+            &detection(),
+            &mut recommendations,
+            &mut warnings,
+            &mut errors,
+        );
+
+        assert!(
+            !recommendations
+                .iter()
+                .any(|entry| entry.contains("Start here")),
+            "nothing can be suggested before a driver exists: {recommendations:?}"
+        );
+        assert!(
+            recommendations
+                .iter()
+                .any(|entry| entry.contains("Install NVIDIA drivers")),
+            "the driver itself is the next step: {recommendations:?}"
+        );
     }
 
     /// A probe that could not read the volume is a warning that names the reason,

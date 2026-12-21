@@ -36,6 +36,18 @@ Three lines matter more than the rest.
   different afternoon. Step 6 is where they bite.
 - **Storage** is checked against the download, not against what is free after it.
 
+On a machine with no toolkit at all, the report ends with the command that starts you:
+
+```
+Next Steps:
+  1. Start here: `cudamgr install 13.5 --minimal`, then `cudamgr verify 13.5 --compile`.
+     13.5 is the newest your driver can run.
+```
+
+That version is read from the driver, not from a hard-coded list, and the suggestion is
+absent when a toolkit is already installed or when no driver was found, because neither is a
+first run.
+
 `cudamgr doctor --json` prints the same finding as one document, for a script that wants to
 gate on it.
 
