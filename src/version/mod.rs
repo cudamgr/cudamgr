@@ -1,6 +1,6 @@
 pub mod registry;
 
-use chrono::{DateTime, Utc};
+use crate::system::timestamp::Timestamp;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
@@ -10,6 +10,6 @@ pub struct VersionInfo {
     pub version: String,
     pub install_path: PathBuf,
     pub is_active: bool,
-    pub install_date: DateTime<Utc>,
+    pub install_date: Timestamp,
     pub size_bytes: u64,
 }

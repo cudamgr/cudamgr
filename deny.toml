@@ -7,11 +7,6 @@ yanked = "deny"
 unmaintained = "workspace"
 
 ignore = [
-    # chrono is used only to stamp install timestamps and to render them; it
-    # never parses untrusted input. Replacing it means changing the registry
-    # serialisation format, which is not a launch-week change. Tracked in
-    # LAUNCH.md as a follow-up.
-    "RUSTSEC-2026-0543",
     # curve25519-dalek 4.1.3, reached through ed25519-dalek and added for release
     # signing. The advisory is about the AVX-512 backend, which is only compiled when
     # the crate is built with `--cfg curve25519_dalek_backend="unstable_avx512"`. This

@@ -57,6 +57,7 @@
 use super::downloader::{self, PackageDownloader};
 use super::extract_archive;
 use crate::error::{CudaMgrError, CudaMgrResult, InstallError};
+use crate::system::timestamp::Timestamp;
 use crate::version::registry::version_key;
 use serde::{Deserialize, Serialize};
 use std::io::{IsTerminal, Write};
@@ -352,7 +353,7 @@ impl TensorrtPlan {
             wheel: self.wheel.filename.clone(),
             files: file_names.len(),
             file_names: file_names.to_vec(),
-            installed_at: Some(chrono::Utc::now()),
+            installed_at: Some(Timestamp::now()),
         }
     }
 
@@ -391,7 +392,7 @@ pub struct TensorrtMetadata {
     pub file_names: Vec<String>,
     /// When the merge happened. `None` in a record written without a clock.
     #[serde(default)]
-    pub installed_at: Option<chrono::DateTime<chrono::Utc>>,
+    pub installed_at: Option<Timestamp>,
 }
 
 /// Fetch and parse the index for one CUDA major.

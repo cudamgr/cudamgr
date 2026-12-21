@@ -9,6 +9,7 @@ pub mod gpu;
 pub mod report;
 pub mod security;
 pub mod storage;
+pub mod timestamp;
 pub mod visual_studio;
 pub mod wsl;
 
@@ -22,6 +23,7 @@ pub use gpu::*;
 pub use report::*;
 pub use security::*;
 pub use storage::*;
+pub use timestamp::*;
 pub use visual_studio::*;
 pub use wsl::*;
 

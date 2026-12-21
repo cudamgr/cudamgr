@@ -14,6 +14,7 @@ fn unknown_profile() -> String {
 
 use crate::config::CudaMgrConfig;
 use crate::error::{CudaMgrError, CudaMgrResult, InstallError};
+use crate::system::timestamp::Timestamp;
 use serde::{Deserialize, Serialize};
 use std::io;
 use std::io::{IsTerminal, Write};
@@ -228,7 +229,7 @@ impl Installer for DefaultInstaller {
             &plan.cuda_version,
             &plan.profile,
             plan.artifacts.len(),
-            chrono::Utc::now().to_rfc3339(),
+            Timestamp::now().to_string(),
         );
         if let Err(e) = marker.write(&plan.install_path) {
             tracing::warn!(

@@ -24,6 +24,7 @@
 use super::downloader::{self, PackageDownloader};
 use super::extract_archive;
 use crate::error::{CudaMgrError, CudaMgrResult, InstallError};
+use crate::system::timestamp::Timestamp;
 use crate::version::registry::version_key;
 use crate::version::VersionInfo;
 use serde::{Deserialize, Serialize};
@@ -216,7 +217,7 @@ impl CudnnInstallPlan {
             cuda_version: self.cuda_version.clone(),
             sha256: self.artifact.sha256.clone(),
             relative_path: self.artifact.relative_path.clone(),
-            installed_at: Some(chrono::Utc::now()),
+            installed_at: Some(Timestamp::now()),
         }
     }
 }
@@ -243,7 +244,7 @@ pub struct CudnnMetadata {
     pub relative_path: String,
     /// When the merge happened. `None` in a record written without a clock.
     #[serde(default)]
-    pub installed_at: Option<chrono::DateTime<chrono::Utc>>,
+    pub installed_at: Option<Timestamp>,
 }
 
 /// Platform keys to try for the target this binary was built for, in preference
@@ -1403,7 +1404,7 @@ mod tests {
             version: version.to_string(),
             install_path: PathBuf::from(format!("/tmp/cudamgr/versions/{}", version)),
             is_active: false,
-            install_date: chrono::Utc::now(),
+            install_date: Timestamp::now(),
             size_bytes: 0,
         }
     }
@@ -2008,7 +2009,7 @@ mod tests {
     fn the_metadata_file_round_trips() {
         let dir = temp_dir("metadata");
         let metadata = CudnnMetadata {
-            installed_at: Some(chrono::Utc::now()),
+            installed_at: Some(Timestamp::now()),
             ..metadata_for("9.5.0.50")
         };
 

@@ -6,6 +6,45 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-22
+
+**Objective:** Close the one security advisory carried as an exemption, by removing the crate instead of excusing it, without changing a single byte of what is already on disk.
+
+### Changed
+
+- **`chrono` is gone from the dependency tree, and with it the last advisory exemption.**
+  RUSTSEC-2026-0543 says chrono is unmaintained, all versions, no patched release to move
+  to. The old `deny.toml` entry argued it only stamped timestamps and never parsed
+  untrusted input, which was true and did not help: an abandoned date library in a binary
+  people keep installed is a future bug with nobody left to fix it.
+  `src/system/timestamp.rs` replaces it with the four things this project used a date
+  library for, in about 300 lines with tests. `cargo deny check` now passes with the
+  exemption deleted, which is what proves the crate left the tree rather than merely
+  stopped being called.
+
+### Added
+
+- **`docs/kb/dependencies.md` records the dependency policy and the triage order.** What
+  `deny.toml` allows and why, how each of the two advisories that reached the tree was
+  closed, and the five steps a new advisory goes through, including the rule that decides
+  an exemption: name the direction of failure, and "fails closed" is the only acceptable
+  answer.
+
+### Fixed
+
+- **Install timestamps sort by when they happened, not by how they are spelled.** A value
+  stored as text put `2026-12-21T00:00:00Z` after `2026-12-21T00:00:00.5Z`, because `Z`
+  sorts above `.`, so two installs a moment apart compared backwards. The new type keeps
+  numbers and renders text, and a test asserts both halves of that difference.
+
+### Compatibility
+
+- **No migration, because the on-disk format did not change.** Registry and record files
+  carry RFC 3339 strings and still load: a registry written by 0.11.1 was rewritten by the
+  0.12.0 binary and its `install_date` came back byte for byte identical. A stamp in any
+  other shape is refused with the offending value quoted in the error, rather than
+  defaulted to 1970.
+
 ## [0.11.1] - 2026-12-22
 
 **Objective:** The project states how it decides things, and offers itself to a neutral foundation in a draft anyone can check.

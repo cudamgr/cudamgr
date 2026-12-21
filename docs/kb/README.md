@@ -16,6 +16,7 @@ environment renderer, because both have already shipped a bug that broke users.
 | [json-schema.md](json-schema.md) | `--json` envelope, per-command payloads, and the one rule that keeps stdout parsable |
 | [invariants.md](invariants.md) | The properties that must hold across every change, and the bugs that taught us |
 | [security.md](security.md) | The threat model, the no-shell rule and its guard, the two real fixes, and how a report is answered |
+| [dependencies.md](dependencies.md) | What is allowed in the tree, the two advisories that hit it, how each was closed, and the triage order |
 | [install-pipeline.md](install-pipeline.md) | Redist manifest → plan → download → verify → extract → merge → registry |
 | [network.md](network.md) | Proxies, certificates and offline behaviour, with the proxy matrix measured against a released binary |
 | [shell-activation.md](shell-activation.md) | `env`, `init`, `use`, `pin`, the hook, and per-shell rendering |

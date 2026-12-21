@@ -656,6 +656,7 @@ mod tests {
     use crate::system::gpu::{GpuInfo, GpuVendor};
     use crate::system::security::{PathConfigInfo, SecurityInfo};
     use crate::system::storage::StorageInfo;
+    use crate::system::timestamp::Timestamp;
 
     fn system_info(storage: StorageInfo) -> SystemInfo {
         SystemInfo {
@@ -751,7 +752,7 @@ mod tests {
             toolkit_path: std::path::PathBuf::from("/opt/cuda"),
             runtime_version: Some("12.6".to_string()),
             driver_version: Some("576.52".to_string()),
-            install_date: chrono::Utc::now(),
+            install_date: Timestamp::now(),
             size_bytes: 0,
             is_active: true,
             components: Vec::new(),
@@ -804,7 +805,7 @@ mod tests {
             toolkit_path: std::path::PathBuf::from("/opt/cuda"),
             runtime_version: Some("12.6".to_string()),
             driver_version: Some("576.52".to_string()),
-            install_date: chrono::Utc::now(),
+            install_date: Timestamp::now(),
             size_bytes: 0,
             is_active: true,
             components: Vec::new(),

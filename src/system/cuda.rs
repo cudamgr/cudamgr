@@ -1,5 +1,5 @@
 use crate::error::{CudaMgrResult, SystemError};
-use chrono::{DateTime, Utc};
+use crate::system::timestamp::Timestamp;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -12,7 +12,7 @@ pub struct CudaInstallation {
     pub toolkit_path: PathBuf,
     pub runtime_version: Option<String>,
     pub driver_version: Option<String>,
-    pub install_date: DateTime<Utc>,
+    pub install_date: Timestamp,
     pub size_bytes: u64,
     pub is_active: bool,
     pub components: Vec<CudaComponent>,
@@ -77,7 +77,7 @@ impl CudaInstallation {
             toolkit_path,
             runtime_version: None,
             driver_version: None,
-            install_date: Utc::now(),
+            install_date: Timestamp::now(),
             size_bytes: 0,
             is_active: false,
             components: Vec::new(),
@@ -110,7 +110,7 @@ impl CudaInstallation {
         // Try to get install date from directory metadata
         if let Ok(metadata) = fs::metadata(path) {
             if let Ok(created) = metadata.created() {
-                installation.install_date = DateTime::from(created);
+                installation.install_date = Timestamp::from_system_time(created);
             }
         }
 

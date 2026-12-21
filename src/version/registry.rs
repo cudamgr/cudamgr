@@ -386,14 +386,13 @@ pub(crate) fn version_key(version: &str) -> Vec<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::Utc;
 
     fn info(version: &str) -> VersionInfo {
         VersionInfo {
             version: version.to_string(),
             install_path: PathBuf::from("/tmp/x"),
             is_active: false,
-            install_date: Utc::now(),
+            install_date: crate::system::timestamp::Timestamp::now(),
             size_bytes: 0,
         }
     }
@@ -481,7 +480,7 @@ mod tests {
             version: "12.0.3".to_string(),
             install_path: PathBuf::from("/opt/cuda/12.0.3"),
             is_active: true,
-            install_date: Utc::now(),
+            install_date: crate::system::timestamp::Timestamp::now(),
             size_bytes: 1_000_000,
         });
         reg.active_version = Some("12.0.3".to_string());

@@ -303,7 +303,7 @@ item, is more useful than quietly deleting the ones that shipped:
 | Proxy support | **no code was needed**: `reqwest` reads `HTTPS_PROXY`, `ALL_PROXY` and `NO_PROXY`, and `docs/kb/network.md` records what was measured instead of claiming a feature |
 | Self-update | **shipped 0.6.22**, signed since 0.7.0, and air-gapped updates since 0.10.0 |
 | Mirrors | **shipped 0.9.0** for the CUDA, cuDNN and TensorRT origins, plus `CUDAMGR_BASE_URL` for releases |
-| Drop `chrono` | **still open.** RustSec flags it (RUSTSEC-2026-0543); it is ignored in `deny.toml` because it only stamps timestamps and never parses untrusted input. Replacing it changes the registry format, so it needs a release with an objective and a migration, not a patch |
+| Drop `chrono` | **shipped 0.12.0.** RUSTSEC-2026-0543 (unmaintained, no patched version) is closed by removal rather than an ignore: `src/system/timestamp.rs` stamps and renders RFC 3339 itself, in about 300 lines with tests. The `deny.toml` exemption is gone, and a registry written by an earlier version still loads byte for byte |
 
 What is left that matters, in the order it should be done:
 
@@ -312,4 +312,5 @@ What is left that matters, in the order it should be done:
 2. **The TensorRT Python bindings**, as an explicit opt-in. `pip install tensorrt` already
    exists for people who want it, so the value here is matching the toolkit, not replacing
    pip.
-3. **Dropping `chrono`**, with a migration rather than a silent format change.
+3. **The TensorRT SDK headers**, which need an NVIDIA account and cannot be fetched
+   anonymously. The runtime ships; `NvInfer.h` and `trtexec` do not.

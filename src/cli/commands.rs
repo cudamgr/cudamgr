@@ -1,6 +1,7 @@
 use crate::cli::interactive::Interactive;
 use crate::cli::output::OutputFormatter;
 use crate::error::{CudaMgrError, CudaMgrResult, InstallError, VersionError};
+use crate::system::timestamp::Timestamp;
 use async_trait::async_trait;
 use clap::Subcommand;
 use std::path::PathBuf;
@@ -15,7 +16,6 @@ use crate::system::compatibility::{CompatibilityRegistry, REGISTRY};
 use crate::system::cuda::CudaInstallation;
 use crate::version::registry::{version_key, VersionRegistry};
 use crate::version::VersionInfo;
-use chrono::Utc;
 use std::io::{IsTerminal, Write};
 
 #[derive(Subcommand)]
@@ -1041,7 +1041,7 @@ impl CommandHandler for InstallHandler {
             version: plan.cuda_version.clone(),
             install_path: plan.install_path.clone(),
             is_active: false,
-            install_date: Utc::now(),
+            install_date: Timestamp::now(),
             size_bytes: plan
                 .download_size
                 .unwrap_or_else(|| dir_size(&plan.install_path)),
@@ -1720,7 +1720,7 @@ impl CommandHandler for UseHandler {
                         version: plan.cuda_version.clone(),
                         install_path: plan.install_path.clone(),
                         is_active: false,
-                        install_date: Utc::now(),
+                        install_date: Timestamp::now(),
                         size_bytes: 0,
                     };
                     let to_add = info.clone();
