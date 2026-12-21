@@ -6,6 +6,30 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.7.6] - 2026-12-21
+
+**Objective:** Inside a GPU container, `doctor` sees the driver instead of telling you to install one you already have.
+
+### Fixed
+
+- **Drivers from the 620 series onward were invisible to `doctor` when there was no `modinfo`
+  to fall back on.** Those drivers renamed the fields in `nvidia-smi`'s header from
+  `Driver Version:` and `CUDA Version:` to `KMD Version:` and `CUDA UMD Version:`. On a host
+  the module lookup covered for it; in a container there is no module, so a machine whose GPU
+  and driver both worked was told "No NVIDIA driver detected" and advised to install drivers.
+  Found by running the released binary in `ubuntu:24.04` with `--gpus all`, which is now a
+  fixture. Both headers are parsed, and a header with no version in it still yields nothing
+  rather than a guess.
+
+### Added
+
+- `docs/kb/containers.md`: what a container can and cannot see of the driver, the measured
+  before and after of this defect, the two flags that decide whether CUDA works, and the one
+  thing a container does not fix, which is the image's libc.
+- A container section in the first-run page, with the commands that were actually run.
+- `tests/docs_commands_test.rs` now also runs `sh -n` over every shell block on that page, so
+  a quoting error in an example fails the suite instead of a reader's afternoon.
+
 ## [0.7.5] - 2026-12-21
 
 **Objective:** A first run ends with the one command that starts it, naming the newest version the driver can actually run.

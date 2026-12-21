@@ -73,36 +73,14 @@ impl DriverInfo {
 
         let output_str = String::from_utf8_lossy(&output.stdout);
 
-        // Parse Driver Version
-        // Look for: "Driver Version: 576.52"
-        let driver_version = output_str
-            .lines()
-            .find(|line| line.contains("Driver Version:"))
-            .and_then(|line| {
-                let parts: Vec<&str> = line.split("Driver Version:").collect();
-                parts
-                    .get(1)
-                    .map(|v| v.split_whitespace().next().unwrap_or("").trim().to_string())
-            })
-            .ok_or_else(|| {
-                SystemError::DriverDetection("Could not parse driver version".to_string())
-            })?;
+        let driver_version = Self::parse_driver_version(&output_str).ok_or_else(|| {
+            SystemError::DriverDetection("Could not parse driver version".to_string())
+        })?;
 
-        // Parse CUDA Version
-        // Look for: "CUDA Version: 12.9"
-        let max_cuda_version = output_str
-            .lines()
-            .find(|line| line.contains("CUDA Version:"))
-            .and_then(|line| {
-                let parts: Vec<&str> = line.split("CUDA Version:").collect();
-                parts
-                    .get(1)
-                    .map(|v| v.split_whitespace().next().unwrap_or("").trim().to_string())
-            })
-            .or_else(|| {
-                // Fallback to table mapping if parsing fails
-                Self::get_max_cuda_version(&driver_version)
-            });
+        let max_cuda_version = Self::parse_cuda_version(&output_str)
+            // Fallback to the table compiled into the binary when the header does not
+            // state one, which happens on old drivers rather than new ones.
+            .or_else(|| Self::get_max_cuda_version(&driver_version));
 
         Ok(Self::new(
             driver_version,
@@ -110,6 +88,78 @@ impl DriverInfo {
             true, // Assuming modern drivers support CUDA
             max_cuda_version,
         ))
+    }
+
+    /// The driver version, from either table header.
+    ///
+    /// Two shapes exist and both are in the wild. Older drivers label the field:
+    ///
+    /// ```text
+    /// | NVIDIA-SMI 550.54.15   Driver Version: 550.54.15   CUDA Version: 12.4 |
+    /// ```
+    ///
+    /// The 620 series and CUDA 13.5 era drivers renamed them, and dropped the label from
+    /// the first number:
+    ///
+    /// ```text
+    /// | NVIDIA-SMI 620.85.02   KMD Version: 620.85.02   CUDA UMD Version: 13.5 |
+    /// ```
+    ///
+    /// The old parser looked only for "Driver Version:", so on a 620 driver it failed. On
+    /// a host the modinfo fallback hid that. Inside a container there is no modinfo, and
+    /// `doctor` reported "No NVIDIA driver detected" on a machine whose GPU, driver and
+    /// `nvidia-smi` all worked. Found by running the released binary in `ubuntu:24.04`
+    /// with `--gpus all`, which is now the fixture these tests use.
+    fn parse_driver_version(output: &str) -> Option<String> {
+        for marker in ["Driver Version:", "KMD Version:"] {
+            if let Some(version) = Self::value_after(output, marker) {
+                return Some(version);
+            }
+        }
+
+        // Last resort: the number that follows the tool's own name on the header line.
+        output.lines().find_map(|line| {
+            let rest = line.split("NVIDIA-SMI ").nth(1)?;
+            let token = rest.split_whitespace().next()?;
+            Self::looks_like_version(token).then(|| token.to_string())
+        })
+    }
+
+    /// The newest CUDA the driver supports, from either header.
+    ///
+    /// "CUDA Version:" is the old label, "CUDA UMD Version:" the 620-era one. The value is
+    /// what NVIDIA reports, not something this build decides, which is why it is preferred
+    /// over the compiled-in table.
+    fn parse_cuda_version(output: &str) -> Option<String> {
+        for marker in ["CUDA Version:", "CUDA UMD Version:"] {
+            if let Some(version) = Self::value_after(output, marker) {
+                return Some(version);
+            }
+        }
+        None
+    }
+
+    /// The first whitespace-delimited token after `marker`, when it looks like a version.
+    fn value_after(output: &str, marker: &str) -> Option<String> {
+        output
+            .lines()
+            .find(|line| line.contains(marker))
+            .and_then(|line| line.split(marker).nth(1))
+            .map(|rest| {
+                rest.split_whitespace()
+                    .next()
+                    .unwrap_or("")
+                    .trim()
+                    .to_string()
+            })
+            .filter(|candidate| Self::looks_like_version(candidate))
+    }
+
+    /// Digits and dots only, so a table border or a stray pipe is never read as a version.
+    fn looks_like_version(text: &str) -> bool {
+        !text.is_empty()
+            && text.chars().any(|c| c.is_ascii_digit())
+            && text.chars().all(|c| c.is_ascii_digit() || c == '.')
     }
 
     /// Detect driver via modinfo on Linux
@@ -280,6 +330,56 @@ fn user_facing_driver_version(raw: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The header two generations of drivers print, and the one that broke `doctor` in a
+    /// container. Both lines below are copied from real output: the first from a 550 driver,
+    /// the second from `nvidia-smi` on 620.85.02 inside `ubuntu:24.04` with `--gpus all`.
+    #[test]
+    fn both_nvidia_smi_headers_are_understood() {
+        let old = "| NVIDIA-SMI 550.54.15              Driver Version: 550.54.15      CUDA Version: 12.4     |";
+        assert_eq!(
+            DriverInfo::parse_driver_version(old).as_deref(),
+            Some("550.54.15")
+        );
+        assert_eq!(DriverInfo::parse_cuda_version(old).as_deref(), Some("12.4"));
+
+        let new = "| NVIDIA-SMI 620.85.02              KMD Version: 620.85.02     CUDA UMD Version: 13.5     |";
+        assert_eq!(
+            DriverInfo::parse_driver_version(new).as_deref(),
+            Some("620.85.02")
+        );
+        assert_eq!(DriverInfo::parse_cuda_version(new).as_deref(), Some("13.5"));
+    }
+
+    /// A header that names no field at all still carries the version next to NVIDIA-SMI.
+    #[test]
+    fn an_unlabelled_header_still_yields_the_version() {
+        let line = "| NVIDIA-SMI 620.85.02   |";
+        assert_eq!(
+            DriverInfo::parse_driver_version(line).as_deref(),
+            Some("620.85.02")
+        );
+        assert_eq!(DriverInfo::parse_cuda_version(line), None);
+    }
+
+    /// Table borders and prose must never be read as a version, or `doctor` would report a
+    /// driver named ".". This is the test that keeps the parser from getting clever.
+    #[test]
+    fn a_header_with_no_version_yields_nothing() {
+        for line in [
+            "| NVIDIA-SMI |",
+            "+-----------------------------------------------------------------------------------------+",
+            "Driver Version: unknown",
+            "",
+        ] {
+            assert_eq!(
+                DriverInfo::parse_driver_version(line),
+                None,
+                "read a version out of {line:?}"
+            );
+            assert_eq!(DriverInfo::parse_cuda_version(line), None, "{line:?}");
+        }
+    }
 
     /// A read-only audit finding (W-21) with a real consequence: the `NVTweak`
     /// fallback handed `31.0.15.3623` to a table keyed on `536.23`.

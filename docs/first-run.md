@@ -133,7 +133,36 @@ eval "$(cudamgr init)"
 a shell hook that reads that file on `cd` and activates the right toolkit, the way `.nvmrc`
 does for Node. Add the hook to your profile once.
 
-## 7. When it goes wrong
+## 7. Inside a container
+
+A container has no driver of its own. The host's is mounted in, which is why `--gpus all` is
+the flag that decides whether CUDA works at all:
+
+```sh
+docker run --rm --gpus all -v "$(command -v cudamgr)":/cudamgr:ro ubuntu:24.04 /cudamgr doctor
+```
+
+The binary is static, so it runs in any image with nothing installed. Measured on
+2026-12-21 in `ubuntu:24.04` with a 620.85.02 host driver, `doctor` reports the driver,
+CUDA 13.5 as the ceiling, and the same "Start here" step it gives on a fresh machine.
+
+Two shapes are usually right:
+
+```sh
+# Share one toolkit directory with the host, so the 700 MB is downloaded once.
+docker run --rm --gpus all -v "$HOME/.cudamgr":/root/.cudamgr ubuntu:24.04 \
+  sh -c 'cudamgr env 12.6 --shell bash'
+
+# Or use NVIDIA's images, which already contain a toolkit.
+docker run --rm --gpus all nvidia/cuda:12.6.3-devel-ubuntu22.04 nvcc --version
+```
+
+The image's libc still has to parse the toolkit's headers, so the glibc row in the table
+below applies inside the container too. [kb/containers.md](kb/containers.md) has the
+measurements, including the `nvidia-smi` header change that made an older build report no
+driver in a container at all.
+
+## 8. When it goes wrong
 
 | What you see | What it means | What to run |
 |---|---|---|
@@ -145,7 +174,7 @@ does for Node. Add the hook to your profile once.
 | Install aborts with a write error | The destination is not writable | Nothing to fix: `cudamgr` installs under `~/.cudamgr`, so a read-only `$HOME` is the cause |
 | `nvcc` still points at the old toolkit | The shell was not activated, or a system CUDA is earlier in `PATH` | `eval "$(cudamgr env)"` in this shell, then `cudamgr current` |
 
-## 8. Keep it current, and undo it
+## 9. Keep it current, and undo it
 
 ```sh
 cudamgr update --check

@@ -22,6 +22,7 @@ environment renderer, because both have already shipped a bug that broke users.
 | [toolchain-compatibility.md](toolchain-compatibility.md) | The three gates between an install and a working `nvcc`: driver, GCC, glibc, with the measurements |
 | [process.md](process.md) | How this project is run: ownership, commit contract, and what was borrowed from the kernel |
 | [platforms.md](platforms.md) | What differs on Windows, and what is still unverified |
+| [containers.md](containers.md) | What a container can see of the driver, the `nvidia-smi` header change that made `doctor` blind, and the two flags that matter |
 | [releasing.md](releasing.md) | Tag → CI → release → installer resolution, and the two rules that bit us |
 | [self-update.md](self-update.md) | `cudamgr update`: which release, which asset, which bytes are trusted, and how the file is replaced |
 | [testing.md](testing.md) | What the suite covers, what it deliberately does not, how to reproduce a real install |

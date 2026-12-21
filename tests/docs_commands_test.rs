@@ -233,6 +233,62 @@ fn the_extractor_finds_the_commands_written_in_prose_and_tables() {
     }
 }
 
+/// Every shell block on the page has to be valid shell.
+///
+/// Command check above proves each `cudamgr` line exists; this proves the block around it
+/// would not die at a quoting error, which is the mistake prose invites and no compiler
+/// catches. Skipped where there is no `sh`, since the page is read on Windows too.
+#[cfg(unix)]
+#[test]
+fn every_shell_block_parses() {
+    let mut blocks: Vec<(usize, String)> = Vec::new();
+    let mut current: Option<(usize, Vec<String>)> = None;
+
+    for (number, line) in PAGE.lines().enumerate() {
+        let trimmed = line.trim_start();
+        if trimmed.starts_with("```") {
+            if let Some((start, body)) = current.take() {
+                blocks.push((start, body.join("\n")));
+            } else if trimmed.starts_with("```sh") || trimmed.starts_with("```bash") {
+                current = Some((number + 1, Vec::new()));
+            }
+            continue;
+        }
+        if let Some((_, body)) = current.as_mut() {
+            body.push(line.to_string());
+        }
+    }
+
+    assert!(
+        blocks.len() >= 5,
+        "found only {} shell blocks, so the fence parser is broken",
+        blocks.len()
+    );
+
+    let dir = std::env::temp_dir().join(format!("cudamgr-docs-sh-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("temp dir");
+
+    let mut broken: Vec<String> = Vec::new();
+    for (index, (start, body)) in blocks.iter().enumerate() {
+        let file = dir.join(format!("block-{index}.sh"));
+        std::fs::write(&file, body).expect("write block");
+        let status = Command::new("sh")
+            .arg("-n")
+            .arg(&file)
+            .status()
+            .expect("run sh -n");
+        if !status.success() {
+            broken.push(format!("block at line {start}"));
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+
+    assert!(
+        broken.is_empty(),
+        "these blocks are not valid shell: {broken:?}"
+    );
+}
+
 #[test]
 fn every_relative_link_resolves() {
     // Links in a page are relative to the page, not to the repository root.
