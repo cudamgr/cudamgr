@@ -116,9 +116,36 @@ length. `Response::content_length()` reports the body a response carries and a
 `HEAD` response carries none, so the header is read directly; the first version of
 this code printed `0 B` for a 4.1 GB wheel.
 
-A real install is 4.1 GB downloaded, 6.7 GB on disk, roughly six times a cuDNN
-install. That is why it is an explicit command, why it prints the size before it
-starts, and why the confirmation names the platform tag.
+A real install on 2026-12-21, into CUDA 12.6.3, downloaded 4.39 GB, verified the
+published digest, extracted and merged **20 library files** in 6.6 GB under
+`versions/12.6.3/lib`:
+
+```
+  [1/2] Verifying and extracting tensorrt_cu12_libs-11.5.0.63-py3-none-manylinux_2_28_x86_64.whl ...
+  Merging TensorRT 11.5.0.63 into /home/mohak/.cudamgr/versions/12.6.3/lib ...
+✅ TensorRT 11.5.0.63 (manylinux_2_28_x86_64) installed into CUDA 12.6.3
+  /home/mohak/.cudamgr/versions/12.6.3/lib (20 library files)
+
+$ cudamgr tensorrt list
+  TensorRT     Platform                 CUDA       Files    Location
+  11.5.0.63    manylinux_2_28_x86_64    12.6.3     20       /home/mohak/.cudamgr/versions/12.6.3
+```
+
+The library loads, with the toolkit's library path and no cuDNN present in that
+tree:
+
+```console
+$ LD_LIBRARY_PATH=~/.cudamgr/versions/12.6.3/lib python3 -c \
+    "import ctypes; ctypes.CDLL('libnvinfer.so.11'); print('loaded')"
+loaded
+```
+
+That is `dlopen`, not inference. It does show the wheel is not missing a dependency
+that loading alone would catch, and it settles one of the open questions below.
+
+The wheel is removed from the cache after extraction, so the steady state is the
+6.6 GB in the toolkit and nothing else. Between the two there is a peak of roughly
+15 GB: 4.4 GB wheel, 6.7 GB extracted, 6.6 GB merged.
 
 ## Checking this page again
 
@@ -144,6 +171,7 @@ curl -s -o /dev/null -w '%{http_code}\n' https://developer.download.nvidia.com/c
 - **Whether the `-bindings` wheel is required for a C++-only user.** It is a
   separate artifact and is not downloaded here. The metapackage pins it, so adding
   Python bindings later is a decision rather than an obvious win.
-- **Whether `libnvinfer` loads without a matching cuDNN.** TensorRT uses cuDNN for
-  some layers, and install order between `cudnn install` and `tensorrt install` has
-  not been exercised. If a load fails without cuDNN, both pages need to say so.
+- **Whether `libnvinfer` loads without a matching cuDNN.** It does: `dlopen` of
+  `libnvinfer.so.11` succeeded in a toolkit with no cuDNN installed beside it. What
+  has not been exercised is running a layer that needs cuDNN, so an install order
+  between `cudnn install` and `tensorrt install` is still unstated.

@@ -19,7 +19,9 @@ All notable changes to this project are documented here. The format follows
   published `sha256` per file, which is enough for the same streamed verification
   every CUDA artifact gets. `--dry-run` prints the version, platform tag and
   download size before anything is fetched (11.5.0.63, `manylinux_2_28_x86_64`,
-  4.1 GB measured against the live index on 21 December 2026).
+  4.39 GB measured against the live index on 21 December 2026). A real install
+  merged 20 library files into CUDA 12.6.3, 6.6 GB in the toolkit, and
+  `libnvinfer.so.11` loads with the toolkit's library path and no cuDNN beside it.
 - **Version and platform are resolved, not assumed.** No version selects the newest
   published for that CUDA major; `11.5` selects the newest patch in that line. The
   platform tag is resolved per version, because coverage is not uniform: 11.5.0.63
