@@ -99,6 +99,7 @@ F:	src/install/tensorrt.rs
 P:	docs/kb/tensorrt.md
 F:	src/install/mirror.rs
 P:	docs/kb/network.md
+P:	docs/kb/performance.md
 
 TEST SUITE AND SHELL CONTRACTS
 M:	Mohak Gupta <mohakgupta0981@gmail.com>

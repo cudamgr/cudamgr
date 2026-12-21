@@ -210,6 +210,16 @@ else
     ok "the tag can be given on the command line"
 fi
 
+# The follow-up command has to keep the named release, or a mirror user is sent back to
+# GitHub by the very hint that is supposed to help them.
+target="$(fresh_target hint)"
+out="$(env -u CUDAMGR_VERSION "$target" update --check --version v9.9.9 2>&1)"
+if [[ "$out" == *"cudamgr update --yes --version v9.9.9"* ]]; then
+    ok "a named release stays named in the follow-up command"
+else
+    no "a named release stays named in the follow-up command" "$out"
+fi
+
 # A tag that is not a tag must be refused before any request is made.
 target="$(fresh_target badtag)"
 out="$(env -u CUDAMGR_VERSION "$target" update --check --version 'v9.9.9/../../etc/passwd' 2>&1)"

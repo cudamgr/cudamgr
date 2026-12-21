@@ -6,6 +6,33 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.10.1] - 2026-12-22
+
+**Objective:** The numbers a reader is invited to trust are measured ones, and a named release stays named in the command that installs it.
+
+### Added
+
+- **`docs/kb/performance.md` records time and disk, and says which numbers are not
+  measured.** A first install is when a person decides whether this tool is fast, and
+  until now the only figures in the repository were byte counts from manifests with no
+  elapsed time attached. The measured row: `--minimal`, 82.5 MB, 6 components, 45 seconds
+  on a link delivering 1.8 MB/s, verification under a second, 549 MB on disk afterwards,
+  observed with the 0.10.0 release binary in `ubuntu:24.04` as a non-root user with the
+  state directory bind mounted. The two larger profiles are listed as **not measured**,
+  with the reason: the link collapsed to 36 KB/s partway through and a stopwatch there
+  would have recorded the network rather than the tool.
+- The page gives the one command that finishes the table on any machine, and explains the
+  three quantities that are easy to confuse: bytes downloaded, disk after extraction, and
+  the peak during an install, which is close to three times the download because the
+  cache and the staging directory coexist with the finished tree.
+
+### Fixed
+
+- **`update --check --version` told the user to run `cudamgr update --yes`.** On a mirror
+  that command goes back to GitHub and defeats the flag that had just been used, so the
+  hint now carries the version it was given: `cudamgr update --yes --version v0.10.0`.
+  `tests/update/run.sh` grew a case that fails if the hint loses it again.
+
 ## [0.10.0] - 2026-12-21
 
 **Objective:** A machine with no route to GitHub updates itself from a mirror, and the signature still decides what runs.

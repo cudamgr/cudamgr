@@ -2896,7 +2896,13 @@ impl UpdateHandler {
             println!("  Latest    {}", outcome.latest);
             println!("  Asset     {}", outcome.asset);
             println!();
-            println!("  Install it with:  cudamgr update --yes");
+            // A named release has to stay named in the follow-up command: on a mirror,
+            // plain `update --yes` would go back to GitHub and fail, which is exactly the
+            // situation the flag exists for.
+            match self.args.version.as_deref() {
+                Some(tag) => println!("  Install it with:  cudamgr update --yes --version {}", tag),
+                None => println!("  Install it with:  cudamgr update --yes"),
+            }
         }
         Ok(())
     }
