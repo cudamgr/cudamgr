@@ -339,7 +339,7 @@ dependencies = [
 
 [[package]]
 name = "cudamgr"
-version = "0.6.23"
+version = "0.7.0-rc.1"
 dependencies = [
  "async-trait",
  "chrono",
