@@ -121,3 +121,86 @@ and once more through a command nobody thought of as a writer. So: when a fix cl
 one instance of a class of bug, the same turn names the other instances and either
 closes them or says why not. That is not in the kernel documents. It is what this
 repository needed.
+
+## How the kernel actually keeps 30 million lines moving
+
+Numbers below were counted on 21 December 2026 from `torvalds/linux` at master, or
+quoted from the document named. The mechanism is six things, and none of them is
+"Linus reads everything".
+
+### 1. One person merges, thousands decide
+
+Exactly one person can merge into mainline. In the 2.6.38 cycle, of about 9,500
+patches, 112 (roughly 1.3%) were chosen by Linus directly (`2.Process.rst`). The rest
+arrived through a chain of trust: a driver maintainer merges into a subsystem tree,
+a subsystem maintainer merges that into their tree, and Linus pulls the top of the
+chain. The document says the chain rarely exceeds two or three links.
+
+The map for that is `MAINTAINERS`, which is not prose: 31,068 lines, 3,408 sections,
+10,226 `F:` patterns, 4,509 maintainer lines and 2,077 distinct addresses. It is
+generated from nothing and checked by nothing except use, which is why it drifts, and
+why the kernel still keeps it: a slightly stale map beats no map.
+
+### 2. A rhythm everyone can plan around
+
+- Merge window: about two weeks, merging at a rate approaching 1,000 changes per day
+  (`2.Process.rst`). Feature code lands here or waits a cycle.
+- Stabilisation: six to ten weeks of `-rc` releases where only fixes are welcome.
+- Then a release, then stable backports for years on LTS lines.
+
+The rhythm is the reason a missed patch is not a crisis: the answer is "next window",
+which is a date, not a maybe.
+
+### 3. A rehearsal tree, so the merge window is a formality
+
+`linux-next` is assembled by a maintainer whose job is to run everyone's trees
+together before Linus sees them. The document is blunt about the goal: it is "a
+snapshot of what the mainline is expected to look like after the next merge window
+closes", and everything merged in a window should have been in it beforehand. A
+separate `-mm` tree carries the 5 to 10 percent of patches that have no subsystem home.
+
+### 4. Machines for what people are bad at
+
+Bots do the parts humans are worst at: build every configuration (`0-day`, kernel
+test robot), fuzz the input surface (`syzbot`), check style mechanically
+(`checkpatch`), and track regressions. `handling-regressions.rst` describes a bot
+called regzbot that watches the regression list and parses commands like
+`#regzbot introduced: v5.13..v5.14-rc1` out of mail, so a regression has an owner,
+an age and a culprit rather than a memory.
+
+### 5. Rules for the social parts, written down
+
+`submitting-patches.rst`, `5.Posting.rst`, `6.Followthrough.rst`,
+`management-style.rst`, the code of conduct and its interpretation. These exist
+because the failure mode of a large project is not technical, it is a contributor who
+does not know what is expected and a reviewer who does not know what to do with a
+resentful reply. `6.Followthrough.rst` literally explains how to take criticism, which
+no amount of CI can substitute for.
+
+### 6. A regression is the one unforgivable bug
+
+The first rule in `handling-regressions.rst` is "we don't cause regressions", and it
+is enforced culturally and by tracking, not by hope. `stable-kernel-rules.rst` says a
+candidate fix "or an equivalent fix must already exist in Linux mainline", which is how
+backports stay honest: you cannot smuggle a change into a stable kernel that upstream
+refused. `Fixes:` tags are what let the tooling notice a patch is a fix at all and pick
+it for the right versions.
+
+### What this repo has, and what it does not
+
+| Kernel mechanism | Here |
+| --- | --- |
+| `MAINTAINERS` plus a lookup script | Yes: `MAINTAINERS`, `scripts/get-maintainer.sh`, and tests that fail when a file is unowned |
+| Commit contract in a fixed order | Yes: `CONTRIBUTING.md` |
+| Rhythm with a merge window | Partly: releases are tagged as work lands, with no windows |
+| Rehearsal tree before the release | No. `main` is the rehearsal, and CI on every push is the only integration |
+| Bots for builds and fuzzing | Partly: CI builds Linux, Windows and MUSL, plus CodeQL. No fuzz target, no `cargo-codspeed` style benchmark tracking |
+| Regression tracking with a culprit | No. The `Fixes:` convention exists, but nothing parses it or ages a report |
+| Rule that a fix must exist upstream before it is backported | Yes, because nothing is backported: a fix ships forward in the next tag |
+| Stable lines with multi year support | No. Each release replaces the previous one |
+
+The two gaps worth closing, in order: a fuzz target on the parsers this project reads
+from the network and the disk (manifest JSON, `.cuda-version`, registry, shell hook
+output), because that is where hostile input arrives; and a release candidate stage,
+a `v0.6.15-rc.1` tag built and tested before the real tag, because a broken release is
+currently discovered by users.
