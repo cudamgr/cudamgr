@@ -12,6 +12,8 @@
 # Environment variables:
 #   CUDAMGR_VERSION       version to install (default: latest release)
 #   CUDAMGR_INSTALL_DIR   destination directory (default: %LOCALAPPDATA%\cudamgr\bin)
+#   CUDAMGR_RELEASE_PUBKEY  PEM of the key that signs SHA256SUMS. Only for a mirror that
+#                         signs with its own key; the default is the cudamgr key below.
 #   CUDAMGR_BASE_URL      download root, for a mirror or an air-gapped install. It has to
 #                         serve <asset>, SHA256SUMS and SHA256SUMS.sig side by side, because
 #                         a mirror cannot opt out of verification.
@@ -36,11 +38,19 @@ $BinName = 'cudamgr'
 
 # The release signing key. The same 32 bytes are in install.sh, in the binary and in
 # release-keys/cudamgr-release.pem, and a test fails when they disagree.
-$ReleasePublicKey = @'
+# `CUDAMGR_RELEASE_PUBKEY` replaces it, for a fleet that mirrors releases and signs them
+# with its own key, and for `tests/windows-path/run.ps1`, which runs on the Windows runner
+# with a throwaway key rather than the real one. install.sh has had the same seam since
+# 0.7.0, and replacing this is a statement about who you trust, not a setting.
+$ReleasePublicKey = if ($env:CUDAMGR_RELEASE_PUBKEY) {
+    $env:CUDAMGR_RELEASE_PUBKEY
+} else {
+@'
 -----BEGIN PUBLIC KEY-----
 MCowBQYDK2VwAyEAFIV0ajeE7BkNuLvTX4FIFH9CaHG6ykoAeXkSvURgjYE=
 -----END PUBLIC KEY-----
 '@
+}
 $InstallDir = if ($env:CUDAMGR_INSTALL_DIR) {
     $env:CUDAMGR_INSTALL_DIR
 } else {
