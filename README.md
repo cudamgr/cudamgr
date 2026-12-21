@@ -134,6 +134,7 @@ write, it says so and points at `install.sh`.
 | `cudamgr list --available` | Versions available to install |
 | `cudamgr verify <version>` | Prove an installed tree works: `nvcc`, header, runtime, and `--compile` to build a kernel |
 | `cudamgr update` | Replace this binary with the newest release (`--check` to only ask) |
+| `cudamgr logs` | Print the end of the log file this tool keeps (`--path` to find it) |
 | `cudamgr cudnn install <version>` | Install cuDNN into a toolkit, verified, no root |
 | `cudamgr cudnn list` | Which cuDNN each toolkit has |
 | `cudamgr tensorrt install [<version>]` | Install TensorRT runtime libraries into a toolkit, verified, no root |

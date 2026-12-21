@@ -4,6 +4,7 @@ pub mod config;
 pub mod error;
 pub mod fsutil;
 pub mod install;
+pub mod logging;
 pub mod system;
 pub mod update;
 pub mod version;

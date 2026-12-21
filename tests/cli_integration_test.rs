@@ -45,6 +45,8 @@ fn test_cli_help() {
         "init",
         "verify",
         "update",
+        "logs",
+        "tensorrt",
     ] {
         assert!(
             stdout.contains(subcommand),
@@ -441,4 +443,75 @@ fn tensorrt_dry_run_without_an_installed_cuda_names_the_problem() {
     );
 
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Every run writes a log file under the state root, and `logs --path` names it.
+///
+/// This is the smallest test that proves the two halves agree: the writer in
+/// `logging::init` and the reader in the `logs` command. A sandbox `HOME` keeps the
+/// real machine's log out of it, which is the same isolation every other test uses.
+#[test]
+fn a_run_writes_a_log_file_and_logs_names_it() {
+    let dir = std::env::temp_dir().join(format!("cudamgr-logs-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+
+    let version = cudamgr()
+        .args(["--version"])
+        .env("HOME", &dir)
+        .output()
+        .expect("run --version");
+    assert!(version.status.success());
+
+    let expected = dir.join(".cudamgr/logs/cudamgr.log");
+    assert!(
+        expected.is_file(),
+        "every run must leave a log file behind: {}",
+        expected.display()
+    );
+
+    let path = cudamgr()
+        .args(["logs", "--path"])
+        .env("HOME", &dir)
+        .output()
+        .expect("run logs --path");
+    assert!(path.status.success());
+    assert_eq!(
+        stdout_of(&path).trim(),
+        expected.display().to_string(),
+        "`logs --path` must print the file the writer uses"
+    );
+
+    // The reader end: a line written into the file comes back, and `--lines` caps it.
+    std::fs::write(&expected, "first\nsecond\nthird\n").expect("seed log");
+    let tail = cudamgr()
+        .args(["logs", "--lines", "2"])
+        .env("HOME", &dir)
+        .output()
+        .expect("run logs");
+    assert!(tail.status.success());
+    let text = stdout_of(&tail);
+    assert_eq!(text.trim(), "second\nthird", "got: {text}");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A home that cannot hold a log directory must not stop the command.
+///
+/// `logging::init` falls back to stderr when the file cannot be opened, and the
+/// fallback is the whole reason a debugging aid is allowed near the hot path.
+#[test]
+fn an_unwritable_home_still_runs_the_command() {
+    let output = cudamgr()
+        .args(["--version"])
+        // A path whose parent is a file, so every directory creation under it fails.
+        .env("HOME", "/etc/hostname/not-a-directory")
+        .output()
+        .expect("run --version");
+
+    assert!(
+        output.status.success(),
+        "a log file must never be able to fail a command: {output:?}"
+    );
+    assert!(stdout_of(&output).contains("cudamgr "));
 }

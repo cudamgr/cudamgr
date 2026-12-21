@@ -10,15 +10,10 @@ const EXIT_FAILURE: u8 = 1;
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    // Logs go to stderr so they can never corrupt machine-readable output on
-    // stdout. The default filter is `warn`, not `error`, so real problems in
-    // the install pipeline are not silent.
-    let filter = tracing_subscriber::EnvFilter::try_from_default_env()
-        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("warn"));
-    tracing_subscriber::fmt()
-        .with_env_filter(filter)
-        .with_writer(std::io::stderr)
-        .init();
+    // Logs go to stderr and to `~/.cudamgr/logs/cudamgr.log`, never to stdout, so
+    // they can never corrupt machine-readable output. The default filter is `warn`,
+    // not `error`, so real problems in the install pipeline are not silent.
+    cudamgr::logging::init();
 
     let cli = Cli::parse();
     // Captured before `execute` consumes the CLI. It is `&'static str`, so it

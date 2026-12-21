@@ -173,5 +173,7 @@ curl -s -o /dev/null -w '%{http_code}\n' https://developer.download.nvidia.com/c
   Python bindings later is a decision rather than an obvious win.
 - **Whether `libnvinfer` loads without a matching cuDNN.** It does: `dlopen` of
   `libnvinfer.so.11` succeeded in a toolkit with no cuDNN installed beside it. What
-  has not been exercised is running a layer that needs cuDNN, so an install order
-  between `cudnn install` and `tensorrt install` is still unstated.
+  has not been exercised is running a layer that needs cuDNN. Since that is the
+  failure a user would meet as a model error naming neither tool, `tensorrt install`
+  now checks for cuDNN and names `cudamgr cudnn install 9 --cuda <version>` when it
+  is absent.

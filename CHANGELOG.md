@@ -6,6 +6,33 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-21
+
+**Objective:** A failed run leaves a log that can be sent, and `cudamgr logs` prints it instead of saying it is not implemented.
+
+### Added
+
+- **Every run now appends to `~/.cudamgr/logs/cudamgr.log`, and `cudamgr logs`
+  reads it.** Until now the only record of a failure was the user's terminal, which
+  had usually scrolled, and reproducing a 4 GB install to capture a warning is not a
+  reasonable thing to ask. The file is capped at 2 MiB with one rotation, holds the
+  same `warn` default as stderr, and duplicates stderr rather than replacing it.
+  `cudamgr logs --lines 200` prints the end of it and `--path` names it.
+- The log file can never fail a command. If the directory cannot be created or the
+  file cannot be opened, the program falls back to stderr and behaves exactly as it
+  did before, which a test asserts with a `HOME` whose parent is a file.
+- `tensorrt install` now warns when the toolkit has no cuDNN, and names
+  `cudamgr cudnn install 9 --cuda <version>`. TensorRT loads cuDNN lazily for some
+  layers, so the failure would otherwise arrive as a model error that names neither
+  tool. `docs/kb/tensorrt.md` records the check and the reason.
+
+### Fixed
+
+- **`cudamgr logs` was a visible stub that answered "not yet implemented".** It was
+  hidden from `--help` and documented in `docs/kb/triage.md` as "do not ask for it".
+  It now works, is listed in `--help`, and the triage page asks for its output by
+  default. A command that exists and refuses to act is worse than one that is absent.
+
 ## [0.8.0] - 2026-12-21
 
 **Objective:** TensorRT runtime libraries install next to a toolkit's own, from the one source that needs no root and no NVIDIA account.

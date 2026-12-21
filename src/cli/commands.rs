@@ -50,8 +50,7 @@ pub enum Command {
     Init(InitArgs),
     /// Print a shell completion script
     Completions(CompletionsArgs),
-    /// View logs and debugging information
-    #[command(hide = true)]
+    /// Show the log file, which is what to paste in a bug report
     Logs(LogsArgs),
 }
 
@@ -399,9 +398,12 @@ impl UninstallArgs {
 
 #[derive(clap::Args)]
 pub struct LogsArgs {
-    /// Number of log lines to show
+    /// Number of log lines to show, counting back from the end
     #[arg(short, long, default_value = "50")]
     pub lines: usize,
+    /// Print the log file's path and exit, without reading it
+    #[arg(long)]
+    pub path: bool,
 }
 
 impl LogsArgs {
@@ -1425,6 +1427,21 @@ impl TensorrtHandler {
         println!();
         println!("  This is the runtime only. NVIDIA ships NvInfer.h, trtexec and the C++ headers in the");
         println!("  tarball that requires an NVIDIA account, and in the NGC container, so neither is here.");
+
+        // TensorRT uses cuDNN for some layers and loads it lazily, so a missing cuDNN
+        // does not fail the install or the load, it fails later, inside a model, with
+        // an error that names neither tool. Say it here, once, while the answer is
+        // one command away.
+        if cudnn::read_metadata(&plan.cuda_dir)?.is_none() {
+            println!();
+            OutputFormatter::warning(
+                "This toolkit has no cuDNN. Some TensorRT layers need it, and they fail at run time rather than here.",
+            );
+            println!(
+                "  Add it with:  cudamgr cudnn install 9 --cuda {}",
+                plan.cuda_version
+            );
+        }
         Ok(())
     }
 
@@ -3031,14 +3048,53 @@ impl LogsHandler {
 #[async_trait]
 impl CommandHandler for LogsHandler {
     async fn execute(&self) -> CudaMgrResult<()> {
-        tracing::info!("Showing {} log lines", self.args.lines);
-        OutputFormatter::info(&format!("Showing {} log lines", self.args.lines));
+        let path = crate::logging::log_path();
 
-        // TODO: Implement actual logs functionality
-        OutputFormatter::warning("Logs command implementation pending");
-        Err(CudaMgrError::Cli(
-            "Logs command not yet implemented".to_string(),
-        ))
+        if self.args.path {
+            println!("{}", path.display());
+            return Ok(());
+        }
+
+        let body = match std::fs::read_to_string(&path) {
+            Ok(body) => body,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                OutputFormatter::info(&format!("No log file yet at {}", path.display()));
+                println!();
+                println!("  One is written on every run, at warn level and above.");
+                println!("  For the install pipeline's own detail, run the command again with:");
+                println!();
+                println!("    RUST_LOG=debug cudamgr <command>");
+                println!();
+                println!("  and then `cudamgr logs --lines 200`.");
+                return Ok(());
+            }
+            Err(error) => {
+                return Err(CudaMgrError::Cli(format!(
+                    "Cannot read {}: {}",
+                    path.display(),
+                    error
+                )))
+            }
+        };
+
+        let lines = crate::logging::tail_lines(&body, self.args.lines);
+        if lines.is_empty() {
+            OutputFormatter::info(&format!(
+                "{} is empty: nothing has been logged at this level yet.",
+                path.display()
+            ));
+            println!();
+            println!("  Run a command with RUST_LOG=debug to record more:");
+            println!("    RUST_LOG=debug cudamgr doctor");
+            return Ok(());
+        }
+
+        // Straight to stdout, unprefixed: the point of this command is text a user
+        // can paste into an issue, so it is not decorated.
+        for line in lines {
+            println!("{line}");
+        }
+        Ok(())
     }
 }
 

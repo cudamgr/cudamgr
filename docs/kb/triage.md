@@ -21,9 +21,12 @@ plan block (`Version`, `Location`, `Profile`, `Download`) and the first `error:`
 (`redist.rs:127`); (3) the OS and, on Windows, the shell (`cmd.exe`, PowerShell 5.1/7, Git
 Bash); (4) what they expected to work. `nvcc`, a link step, a program, or `torch.cuda`.
 
-`cudamgr logs` is hidden and returns "not yet implemented" (`commands.rs:1553-1557`). Do not ask
-for it. If you need the pipeline's own logging, ask for the command re-run with
-`RUST_LOG=debug`; logs go to stderr and never to stdout (`main.rs:16-20`).
+`cudamgr logs --lines 200` prints the end of `~/.cudamgr/logs/cudamgr.log`, which every
+run appends to (`logging.rs`). `--path` prints the file name, for the case where the
+attachment is easier than the paste. The file holds `warn` and above unless the user
+ran the failing command with `RUST_LOG=debug`, so ask for that when the failure is
+not explaining itself. It never reaches stdout, and it is capped at 2 MiB with one
+rotation, so asking for it is safe on any machine.
 
 ## Reading `doctor`
 
