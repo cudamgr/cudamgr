@@ -293,3 +293,27 @@ skipped. `install` prints a warning and proceeds instead of answering "already
 installed" about something that cannot compile (`has_nvcc` in
 `cli/commands.rs`, shared with the `[no nvcc]` marker in `list` so the two cannot
 disagree).
+
+## A registry entry is not a path to trust
+
+The registry is a small JSON file that says where each toolkit lives, and `uninstall`
+deletes the path it names. That makes every field in it an instruction to delete
+something, which is a different kind of input than "data we wrote ourselves".
+
+On 21 December 2026 the published `0.6.14` binary was handed a registry entry with
+`install_path` set to `<root>/versions/../../VICTIM`. It printed
+"Uninstalled CUDA 12.6.3", exited 0, and the directory outside the install tree was
+gone. The containment check was `install_path.starts_with(install_dir)`, and
+`Path::starts_with` compares **components**, so `versions/../../VICTIM` satisfies a
+prefix of `versions` while the kernel resolves it somewhere else entirely.
+
+Two rules now hold, and both are tested:
+
+- On load, an entry is dropped unless its version is digits and dots and its install
+  path contains no parent component. Dropping is logged, never silent.
+- `uninstall` independently refuses to act on a path with a parent component, because
+  a guard that exists in one place is a guard that gets bypassed by the next writer.
+
+The general lesson is the one `tests/adversarial.rs` exists to keep teaching: a
+document being valid JSON says nothing about whether its contents are safe to act on,
+and the parser is not the boundary. The boundary is the syscall that uses the value.

@@ -6,6 +6,28 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.6.15] - 2026-12-21
+
+### Security
+
+- A registry entry could make `uninstall` delete a directory outside the install tree.
+  The containment check used `Path::starts_with`, which compares components, so an
+  `install_path` of `<root>/versions/../../VICTIM` passed it while resolving somewhere
+  else entirely. Reproduced against the published `0.6.14` binary: it printed
+  "Uninstalled CUDA 12.6.3", exited 0, and the directory was gone. Anything that can
+  write `~/.local/share/cudamgr/registry.json` as the user could choose the directory,
+  and a corrupted file could do the same by accident. Fixed in two places: the registry
+  filter drops any entry whose version is not digits and dots or whose path contains a
+  parent component, and `uninstall` refuses to delete through one even if an entry gets
+  past the filter. Retested with the same trap: the entry is dropped with a warning,
+  the command fails with "not installed", and the directory survives.
+
+### Added
+
+- `tests/adversarial.rs`: randomized and truncation input on the parsers that read
+  things this program does not control (NVIDIA's index, `registry.json`, hostile
+  version strings). It found the deletion bug above within minutes of first running.
+
 ### Added
 
 - `MAINTAINERS` and `scripts/get-maintainer.sh`, adapted from the Linux kernel's

@@ -72,7 +72,52 @@ impl VersionRegistry {
             }
         };
 
-        self.versions = file.versions;
+        // A valid JSON document is not a trustworthy one. This file is small, plain and
+        // writable by anything running as the user, and `uninstall` deletes the
+        // `install_path` it finds in here. Two rules therefore apply on the way in,
+        // because enforcing them at every reader instead is how one reader gets missed:
+        //
+        //   - a version is digits and dots, nothing else. No separator, no `..`.
+        //   - an install path must not contain a parent component at all. The
+        //     containment check in `uninstall` compares components, and
+        //     `versions/../../home` passes a component-wise `starts_with` while
+        //     resolving outside the tree.
+        let before = file.versions.len();
+        let versions: Vec<VersionInfo> = file
+            .versions
+            .into_iter()
+            .filter(|entry| {
+                let version_ok = !entry.version.is_empty()
+                    && entry
+                        .version
+                        .chars()
+                        .all(|c| c.is_ascii_digit() || c == '.')
+                    && entry.version.contains('.');
+                let path_ok = !entry.install_path.as_os_str().is_empty()
+                    && !entry
+                        .install_path
+                        .components()
+                        .any(|c| matches!(c, std::path::Component::ParentDir));
+                if !version_ok || !path_ok {
+                    tracing::warn!(
+                        "Ignoring registry entry with version {:?} and path {:?}: a version must be digits and dots, and a path may not contain '..'",
+                        entry.version,
+                        entry.install_path
+                    );
+                }
+                version_ok && path_ok
+            })
+            .collect();
+
+        if versions.len() != before {
+            tracing::warn!(
+                "Dropped {} of {} registry entries as unusable",
+                before - versions.len(),
+                before
+            );
+        }
+
+        self.versions = versions;
         self.active_version = file.active_version;
         Ok(())
     }
@@ -370,5 +415,47 @@ mod tests {
         // clear.
         reg.add_version(info("11.8.0"));
         assert_eq!(reg.versions.len(), 2);
+    }
+    /// A valid JSON document is not a trustworthy one.
+    ///
+    /// The shipped `0.6.14` binary deleted a directory outside the install tree when
+    /// the registry named `/home/x/.cudamgr/versions/../../VICTIM` as an install path:
+    /// it exited 0 and printed "Uninstalled CUDA 12.6.3" while the directory was gone.
+    /// `starts_with` compares components, so the traversal passed the containment
+    /// check. Reproduced against the published binary, and again after the fix to
+    /// confirm the directory survives.
+    #[tokio::test]
+    async fn an_entry_that_escapes_the_tree_is_dropped_on_load() {
+        let dir = std::env::temp_dir().join(format!("cudamgr-hostile-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let path = dir.join("registry.json");
+        std::fs::write(
+            &path,
+            r#"{
+              "versions": [
+                {"version": "12.6.3", "install_path": "/x/.cudamgr/versions/../../VICTIM",
+                 "is_active": false, "install_date": "2026-12-21T00:00:00Z", "size_bytes": 1},
+                {"version": "../../etc", "install_path": "/x/.cudamgr/versions/12.6.3",
+                 "is_active": false, "install_date": "2026-12-21T00:00:00Z", "size_bytes": 1},
+                {"version": "12.6.3", "install_path": "/x/.cudamgr/versions/12.6.3",
+                 "is_active": false, "install_date": "2026-12-21T00:00:00Z", "size_bytes": 1}
+              ],
+              "active_version": null
+            }"#,
+        )
+        .expect("write registry");
+
+        let mut registry = VersionRegistry::new(path);
+        registry.load().await.expect("load");
+
+        assert_eq!(registry.versions.len(), 1, "only the honest entry survives");
+        assert_eq!(registry.versions[0].version, "12.6.3");
+        assert_eq!(
+            registry.versions[0].install_path,
+            PathBuf::from("/x/.cudamgr/versions/12.6.3")
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

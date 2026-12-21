@@ -2372,7 +2372,20 @@ impl CommandHandler for UninstallHandler {
         }
 
         let config = CudaMgrConfig::load()?;
-        if install_path.starts_with(&config.install_dir) {
+        // Two checks, not one. `starts_with` compares components, so
+        // `versions/../../home` passes it while resolving outside the tree; the load
+        // filter rejects such an entry, and this refuses to act on one anyway. A path
+        // that deletes things deserves the second lock on the same door.
+        let escapes = install_path
+            .components()
+            .any(|c| matches!(c, std::path::Component::ParentDir));
+        if escapes {
+            OutputFormatter::warning(&format!(
+                "Install path {} contains a parent directory reference; refusing to delete anything at it.",
+                install_path.display()
+            ));
+        }
+        if !escapes && install_path.starts_with(&config.install_dir) {
             if install_path.exists() {
                 std::fs::remove_dir_all(&install_path).map_err(|e| {
                     CudaMgrError::Install(InstallError::Cleanup(format!(
