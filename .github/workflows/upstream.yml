@@ -273,22 +273,20 @@ jobs:
           & $bin init powershell | Out-File -FilePath $hook -Encoding utf8
           if ($LASTEXITCODE -ne 0) { throw "init exited $LASTEXITCODE" }
 
-          if (-not (Get-Command __cudamgr_hook -ErrorAction SilentlyContinue)) {
-            . $hook
-          }
+          # The hook runs `cudamgr` by name, which is how a user has it on PATH. Without
+          # this the first run failed with "The term 'cudamgr' is not recognized", which
+          # was the harness, not the hook.
+          $env:PATH = "$PWD\target\release;$env:PATH"
+          . $hook
           if (-not (Get-Command __cudamgr_hook -ErrorAction SilentlyContinue)) {
             throw "sourcing the hook did not define __cudamgr_hook"
           }
-          # The hook overrides Set-Location, so changing directory is the real test:
-          # it has to keep working and has to activate the pinned version.
-          Push-Location $env:RUNNER_TEMP
-          try {
-            Set-Location $PWD.Path
-            if (-not $env:CUDA_PATH) { throw "the hook did not activate anything" }
-            Write-Host "hook ran on Set-Location, CUDA_PATH=$env:CUDA_PATH"
-          } finally {
-            Pop-Location
-          }
+          # The hook overrides Set-Location, so changing directory is the real test: it
+          # has to keep working and has to activate whatever the directory pins.
+          $env:CUDA_PATH = $null
+          Set-Location $env:RUNNER_TEMP
+          if (-not $env:CUDA_PATH) { throw "the hook did not activate anything" }
+          Write-Host "hook ran on Set-Location, CUDA_PATH=$env:CUDA_PATH"
 
       - name: Compile a kernel if a host compiler is reachable
         shell: pwsh
