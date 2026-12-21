@@ -84,17 +84,15 @@ pub(crate) fn root_from(
 /// isolated one variable saw an empty `list`, and a user backing up `~/.cudamgr` did not
 /// back up the file that says what is in it.
 ///
-/// Falls back to the data directory only when the home directory is unknown, which is
-/// the same fallback `Default` uses, and `cudamgr_root()` already refuses to guess `.`
-/// for a multi-gigabyte install.
-pub fn state_path(name: &str) -> PathBuf {
-    match cudamgr_root() {
-        Ok(root) => root.join(name),
-        Err(_) => dirs::data_local_dir()
-            .unwrap_or_else(|| PathBuf::from("."))
-            .join("cudamgr")
-            .join(name),
-    }
+/// Used to fall back to the data directory when the home directory was unknown, which
+/// was worse than an error. The fallback landed on the *legacy* registry path, so on a
+/// host with `HOME` unset or pointing at a directory that does not exist yet (an image
+/// before the mount, a CI runner between steps, a systemd unit) `list` and `use` read
+/// another account's registry and reported trees under a home the caller never named,
+/// while `install` refused on the same machine. Half the command set silently answered
+/// with foreign state; the other half was honest. One answer, or a clear error.
+pub fn state_path(name: &str) -> crate::error::CudaMgrResult<PathBuf> {
+    Ok(cudamgr_root()?.join(name))
 }
 
 impl Default for CudaMgrConfig {

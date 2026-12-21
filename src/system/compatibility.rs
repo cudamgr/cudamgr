@@ -137,13 +137,16 @@ impl CompatibilityRegistry {
     /// every non-Windows host, with `%LOCALAPPDATA%` on Windows. Two answers for one
     /// file, neither of them the directory the rest of the tool uses, and on macOS the
     /// Linux path was simply wrong.
-    pub fn cache_path() -> PathBuf {
+    pub fn cache_path() -> crate::error::CudaMgrResult<PathBuf> {
         crate::config::state_path("compatibility.json")
     }
 
     /// Try to load from the platform cache
     fn load_from_cache() -> Option<Self> {
-        let path = Self::cache_path();
+        // An unknown state root means there is no cache to read, which is the same
+        // answer as a missing file: fetch it. Not an error, and not a reason to look
+        // in a directory the caller did not name.
+        let path = Self::cache_path().ok()?;
         if !path.exists() {
             return None;
         }
@@ -172,7 +175,8 @@ impl CompatibilityRegistry {
 
     /// Save registry to the local cache
     pub fn save_to_cache(&self) -> Result<(), RegistryError> {
-        let path = Self::cache_path();
+        let path = Self::cache_path()
+            .map_err(|e| RegistryError::Io(format!("No state root to cache in: {e}")))?;
 
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).map_err(|e| RegistryError::Io(e.to_string()))?;
@@ -437,7 +441,7 @@ mod tests {
     fn the_compatibility_cache_lives_under_the_state_root() {
         let root = crate::config::cudamgr_root().expect("home");
         assert_eq!(
-            CompatibilityRegistry::cache_path(),
+            CompatibilityRegistry::cache_path().expect("cache path"),
             root.join("compatibility.json")
         );
     }
@@ -446,7 +450,7 @@ mod tests {
     fn the_cache_path_is_not_a_linux_path_on_every_platform() {
         // `~/.local/share` was hardcoded for every non-Windows host, which wrote a
         // Linux tree on macOS and ignored `$XDG_DATA_HOME` on Linux.
-        let path = CompatibilityRegistry::cache_path();
+        let path = CompatibilityRegistry::cache_path().expect("cache path");
         let text = path.to_string_lossy();
         assert!(
             !text.contains(".local/share"),

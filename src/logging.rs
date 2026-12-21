@@ -42,18 +42,18 @@ pub const PREVIOUS_NAME: &str = "cudamgr.log.1";
 ///
 /// It follows the same single-root rule as everything else, so `HOME` alone
 /// relocates it and a sandbox test cannot read the real machine's log.
-pub fn log_dir() -> PathBuf {
+pub fn log_dir() -> crate::error::CudaMgrResult<PathBuf> {
     crate::config::state_path("logs")
 }
 
 /// Path of the current log file.
-pub fn log_path() -> PathBuf {
-    log_dir().join(FILE_NAME)
+pub fn log_path() -> crate::error::CudaMgrResult<PathBuf> {
+    Ok(log_dir()?.join(FILE_NAME))
 }
 
 /// Path of the previous log file.
-pub fn previous_path() -> PathBuf {
-    log_dir().join(PREVIOUS_NAME)
+pub fn previous_path() -> crate::error::CudaMgrResult<PathBuf> {
+    Ok(log_dir()?.join(PREVIOUS_NAME))
 }
 
 /// Move `path` to `previous` when it is larger than `max_bytes`.
@@ -143,7 +143,8 @@ impl<'a> MakeWriter<'a> for TeeWriter {
 /// problem the caller does not need to hear about: the command is about to run, and
 /// a warning about its own log file would be the loudest thing on the screen.
 fn open_for_append() -> Option<File> {
-    let dir = log_dir();
+    // An unknown state root means no log file, not a log file somewhere else.
+    let dir = log_dir().ok()?;
     std::fs::create_dir_all(&dir).ok()?;
     let path = dir.join(FILE_NAME);
     let previous = dir.join(PREVIOUS_NAME);
@@ -252,12 +253,12 @@ mod tests {
     fn the_log_lives_under_the_state_root_it_reports() {
         // No environment mutation here: the integration suite proves relocation by
         // running the binary with a sandbox `HOME`, which cannot race another test.
-        let path = log_path();
+        let path = log_path().expect("log path");
         assert!(
             path.ends_with("logs/cudamgr.log"),
             "the log follows the state root, not a second directory: {}",
             path.display()
         );
-        assert_eq!(path.parent(), Some(log_dir().as_path()));
+        assert_eq!(path.parent(), Some(log_dir().expect("log dir").as_path()));
     }
 }

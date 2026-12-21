@@ -3010,8 +3010,8 @@ impl ListHandler {
                 println!("      ... and {} more", orphans.len() - 5);
             }
             println!(
-                "      CudaMgr reads its registry from {}, which follows XDG_DATA_HOME.",
-                VersionRegistry::default_path().display()
+                "      CudaMgr reads its registry from {}, under CUDAMGR_HOME or HOME.",
+                VersionRegistry::default_path()?.display()
             );
             println!(
                 "      Re-run with the same XDG_DATA_HOME you installed under, or reinstall with --force; these trees are never adopted silently."
@@ -3081,12 +3081,13 @@ impl CommandHandler for DownloadHandler {
             return Ok(());
         }
 
-        let base_dir = self.args.output_dir.clone().unwrap_or_else(|| {
-            CompatibilityRegistry::cache_path()
+        let base_dir = match self.args.output_dir.clone() {
+            Some(dir) => dir,
+            None => CompatibilityRegistry::cache_path()?
                 .parent()
                 .unwrap_or(std::path::Path::new("."))
-                .join("downloads")
-        });
+                .join("downloads"),
+        };
 
         std::fs::create_dir_all(&base_dir)
             .map_err(|e| CudaMgrError::Cli(format!("Create output dir: {}", e)))?;
@@ -3599,7 +3600,7 @@ impl LogsHandler {
             lines: Vec<String>,
         }
 
-        let path = crate::logging::log_path();
+        let path = crate::logging::log_path()?;
         let body = match std::fs::read_to_string(&path) {
             Ok(body) => Some(body),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
@@ -3633,7 +3634,7 @@ impl LogsHandler {
 #[async_trait]
 impl CommandHandler for LogsHandler {
     async fn execute(&self) -> CudaMgrResult<()> {
-        let path = crate::logging::log_path();
+        let path = crate::logging::log_path()?;
 
         if crate::cli::json::enabled() {
             return Self::emit_json(&self.args);

@@ -26,7 +26,7 @@ impl VersionRegistry {
     /// `$XDG_DATA_HOME` while the trees stayed under `$HOME`. `docs/kb/testing.md`
     /// documented the split as an isolation trick, which it was: the trick was needed
     /// because the layout was wrong.
-    pub fn default_path() -> PathBuf {
+    pub fn default_path() -> crate::error::CudaMgrResult<PathBuf> {
         crate::config::state_path("registry.json")
     }
 
@@ -49,7 +49,11 @@ impl VersionRegistry {
     /// know what changed can compare the two. Nothing reads the old path again once
     /// the new file exists.
     fn migrate_from_legacy() {
-        let current = Self::default_path();
+        // No state root means there is nothing to migrate into, and the caller is about
+        // to report that same missing root, so this stays quiet.
+        let Ok(current) = Self::default_path() else {
+            return;
+        };
         if current.exists() {
             return;
         }
@@ -289,7 +293,7 @@ impl VersionRegistry {
     /// Load registry from default path, or create an empty one if the file does not exist.
     pub async fn load_or_create() -> CudaMgrResult<Self> {
         Self::migrate_from_legacy();
-        let path = Self::default_path();
+        let path = Self::default_path()?;
         let mut reg = Self::new(path);
         reg.load().await?;
         Ok(reg)
@@ -569,9 +573,14 @@ mod tests {
     #[test]
     fn the_registry_lives_under_the_same_root_as_the_toolkit_trees() {
         let root = crate::config::cudamgr_root().expect("home");
-        assert_eq!(VersionRegistry::default_path(), root.join("registry.json"));
+        assert_eq!(
+            VersionRegistry::default_path().expect("registry path"),
+            root.join("registry.json")
+        );
         assert!(
-            VersionRegistry::default_path().starts_with(&root),
+            VersionRegistry::default_path()
+                .expect("registry path")
+                .starts_with(&root),
             "the registry must be inside {}",
             root.display()
         );

@@ -6,6 +6,28 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.13.5] - 2026-12-22
+
+**Objective:** Make a missing home directory one answer instead of two, so no command reads another account's state.
+
+### Fixed
+
+- **`list`, `use`, `status` and `logs` read another home's registry when `HOME` was
+  unresolvable.** `state_path()` fell back to `dirs::data_local_dir()`, which on Linux with
+  `XDG_DATA_HOME` exported is the *legacy* registry location, so the fallback landed on a file
+  full of absolute paths under the real home. `use 12.6 --json` therefore answered
+  `ok: true` with `/home/real/.cudamgr/versions/12.6.3` for a process whose `HOME` did not
+  exist, while `install` on the same machine correctly refused. A container between `docker
+  run` and its first `mkdir` saw the difference. `state_path()` now returns a `Result` and
+  every command reports the same error: `Cannot determine your home directory. Set
+  CUDAMGR_HOME (or HOME) and retry.` The compatibility cache is the one caller that shrugs,
+  because "no root" means "no cache" and therefore "fetch it".
+
+### Changed
+
+- **`docs/kb/invariants.md` gains "One state root, or a clear error"** with the command and
+  output that showed the split, and the test that fails on v0.13.4.
+
 ## [0.13.4] - 2026-12-22
 
 **Objective:** Make `--json` a promise the whole command set keeps, including a successful install.

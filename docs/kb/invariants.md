@@ -336,6 +336,42 @@ installed" about something that cannot compile (`has_nvcc` in
 `cli/commands.rs`, shared with the `[no nvcc]` marker in `list` so the two cannot
 disagree).
 
+## One state root, or a clear error
+
+Every file CudaMgr keeps, the toolkit trees, `registry.json`, the compatibility
+cache and the logs, is under `cudamgr_root()`: `$CUDAMGR_HOME` when set, else
+`$HOME/.cudamgr`. When that resolves to nothing the command fails and names the
+missing value. It never looks somewhere else.
+
+`state_path()` used to fall back to `dirs::data_local_dir()` so that a
+half-configured machine still had somewhere to write. On Linux with
+`XDG_DATA_HOME` exported that fallback is exactly the *legacy* registry location
+(`~/.local/share/cudamgr`), which holds absolute paths under the real home. The
+result was one input, two answers: `install` refused with "Cannot determine your
+home directory" while `list` and `use` read a file from another home and reported
+its trees as installed. Observed on 22 December 2026 with `HOME` pointing at a
+directory that did not exist yet, which is what a container between `docker run`
+and its first `mkdir` looks like, and what a mount that has not happened looks
+like:
+
+```console
+$ HOME=/nonexistent XDG_DATA_HOME=~/.local/share cudamgr use 12.6 --json
+{"ok": true, "data": {"path": "/home/real/.cudamgr/versions/12.6.3", ...}}
+```
+
+The fix is the invariant: `state_path` returns a `Result`, a missing root is the
+same error everywhere, and the only caller allowed to shrug is the compatibility
+cache, where "no root" means "no cache" and therefore "fetch it".
+
+**How it is checked:** `tests/state_layout_test.rs` seeds a registry in the old
+data directory, points `HOME` at a path that does not exist, and asserts that
+`list` exits 1 and mentions the missing value instead of listing the seeded
+version. The test fails on `v0.13.4` and passes after.
+
+**Why it is written down:** the fallback looked defensive. It was a second state
+root wearing the first one's name, and the commands that used it disagreed with
+the commands that did not.
+
 ## A registry entry is not a path to trust
 
 The registry is a small JSON file that says where each toolkit lives, and `uninstall`

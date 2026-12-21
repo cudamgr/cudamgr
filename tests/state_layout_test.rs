@@ -55,6 +55,21 @@ impl Sandbox {
         Self { home, xdg }
     }
 
+    /// A sandbox whose `HOME` points at a directory that was never created, which is
+    /// what a fresh container or a mount that has not happened yet looks like. The
+    /// `XDG_DATA_HOME` companion exists and holds a registry, because that is the file
+    /// the old fallback used to find.
+    fn unknown_home(tag: &str) -> Self {
+        let base = std::env::temp_dir().join(format!("cudamgr-state-{}-{tag}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let xdg = base.join("xdg");
+        std::fs::create_dir_all(&xdg).expect("xdg");
+        Self {
+            home: base.join("home-that-does-not-exist"),
+            xdg,
+        }
+    }
+
     /// `HOME` is what `dirs::home_dir()` reads on Unix; `USERPROFILE` is what it reads
     /// on Windows; `XDG_DATA_HOME` and `LOCALAPPDATA` are the two forms the old
     /// registry location took. All four are set so the test means the same on every
@@ -214,5 +229,56 @@ fn a_migration_does_not_carry_entries_for_trees_this_root_does_not_own() {
         value["active_version"],
         serde_json::Value::Null,
         "an active version that was not carried must not be claimed: {migrated}"
+    );
+}
+
+/// A `HOME` that does not exist is an error, not an invitation to read another home.
+///
+/// `state_path` used to fall back to `dirs::data_local_dir()` when the home directory
+/// was unknown. On a Unix host with `XDG_DATA_HOME` set that is exactly the *legacy*
+/// registry location, so `list` read a file that describes trees under a different
+/// home, and `use` reported one of them as the active version. `install` refused on
+/// the same machine, so the tool answered two different questions from one missing
+/// value. Nothing here may mention the seeded version.
+#[test]
+fn an_unknown_home_is_an_error_and_not_the_old_data_directory() {
+    let sandbox = Sandbox::unknown_home("unknown-home");
+    let foreign = sandbox
+        .xdg
+        .join("foreign-home")
+        .join("versions")
+        .join("9.9.9");
+    std::fs::create_dir_all(foreign.join("bin")).expect("foreign tree");
+    std::fs::write(foreign.join("bin").join("nvcc"), b"").expect("nvcc");
+    sandbox.write_legacy_registry("9.9.9", &foreign);
+
+    let output = sandbox
+        .command(&["list", "--json"])
+        .output()
+        .expect("run cudamgr");
+    let text = stdout_of(&output);
+
+    assert_eq!(
+        output.status.code(),
+        Some(1),
+        "an unknown home is a failure, not an empty list: {text}"
+    );
+    assert!(
+        text.contains("Cannot determine your home directory"),
+        "the document has to name the missing value: {text}"
+    );
+    assert!(
+        !text.contains("9.9.9"),
+        "the old data directory is not a state root this process may read: {text}"
+    );
+
+    // The human path says the same thing and still exits nonzero, so a script that does
+    // not read JSON is not told a different story.
+    let human = sandbox.command(&["list"]).output().expect("run cudamgr");
+    let stderr = String::from_utf8_lossy(&human.stderr);
+    assert_ne!(human.status.code(), Some(0), "stderr: {stderr}");
+    assert!(
+        stderr.contains("Cannot determine your home directory"),
+        "stderr has to name the missing value: {stderr}"
     );
 }
