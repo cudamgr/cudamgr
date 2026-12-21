@@ -204,3 +204,51 @@ from the network and the disk (manifest JSON, `.cuda-version`, registry, shell h
 output), because that is where hostile input arrives; and a release candidate stage,
 a `v0.6.15-rc.1` tag built and tested before the real tag, because a broken release is
 currently discovered by users.
+
+## How their documentation is designed
+
+The README in `torvalds/linux` is 168 lines. It does four things and stops:
+
+1. Says what the project is, in two sentences.
+2. Quick start: four links (report a bug, get the kernel, build it, join the community).
+3. **"Who Are You?"** A list of nine roles, from new developer to distribution
+   maintainer to AI coding assistant, each pointing at the documents for that role.
+4. Where to talk: lists, IRC, bugzilla, MAINTAINERS.
+
+Everything else is in `Documentation/`, which is a Sphinx tree built from the source by
+`make htmldocs` and published at `docs.kernel.org`. Two design choices there are worth
+copying:
+
+- `Documentation/index.rst` groups by **audience first** (working with the community,
+  internal API manuals, development tools, user oriented docs, firmware, architecture),
+  not by directory or by subsystem list. Someone who has never seen the tree can find
+  their way in one click.
+- It keeps an honest "Other documentation" section for things that do not fit or were
+  never converted. Naming the untidy part is what stops the tidy parts from being
+  quietly wrong.
+
+The README also has a block aimed at LLM coding assistants, pointing them at
+`Documentation/process/coding-assistants.rst` for licensing and attribution rules. A
+project that expects to receive AI written patches says so at the front door instead of
+arguing about it in reviews.
+
+## How one person handles it: he does not, and the tools make that safe
+
+Three mechanisms do the work that a central reviewer cannot:
+
+- **Signed tags.** `Documentation/maintainer/pull-requests.rst` is explicit: "Linus will
+  only accept pull requests based on a signed tag". The tag message has to say what is
+  in the pull and **what testing was done**, and that text lands in the merge commit.
+  So a merge decision is a decision about provenance and a claim of testing, not a
+  review of 400 patches.
+- **Bounded windows.** Features after `-rc1` are refused as a matter of policy, so the
+  question "should this go in" is usually answered by the calendar rather than by
+  judgement.
+- **Decisions pushed down.** `management-style.rst` argues the manager's job is to
+  **avoid** big decisions: make them small, make them reversible, and let the people
+  who know the details decide. What is left for one person is the tie-break.
+
+Where this repository lands: the third mechanism is the one to copy most carefully,
+because there is exactly one person here. The reply to that is not to work more hours,
+it is to make the repository answer questions without him, which is what `MAINTAINERS`,
+`docs/kb/`, the issue templates and the tests are for.

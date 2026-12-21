@@ -33,6 +33,25 @@ $ nvcc --version
   Cuda compilation tools, release 11.8, V11.8.89
 ```
 
+## Start here
+
+The kernel's README is organised by who is reading it, not by module, and that is the
+right shape for a front door. Pick your row.
+
+| You are | Read |
+| --- | --- |
+| New, and want a working `nvcc` in the next five minutes | [Install](#install), then run `cudamgr doctor` |
+| Juggling versions per project | [How switching works](#how-switching-works), `cudamgr pin`, `cudamgr init` |
+| Automating this in CI or a script | [docs/kb/json-schema.md](docs/kb/json-schema.md) (`--json`, exit codes, one document) |
+| Behind a corporate proxy, or getting "offline" | [docs/kb/network.md](docs/kb/network.md) |
+| Reporting a bug | [docs/kb/triage.md](docs/kb/triage.md) has the four commands whose output answers most reports |
+| Contributing a change | [CONTRIBUTING.md](CONTRIBUTING.md), then `./scripts/get-maintainer.sh <file>` |
+| Maintaining an area | [MAINTAINERS](MAINTAINERS) and [docs/kb/process.md](docs/kb/process.md) |
+| Packaging, auditing or shipping the binary | [docs/kb/releasing.md](docs/kb/releasing.md) and [SECURITY.md](SECURITY.md) |
+
+The rest of this file is the tour. Every claim in it was produced by a command whose
+output is in the repository, and `docs/kb/` is where the reasoning lives.
+
 ## Why
 
 Every existing option is a bash script that only *switches* (and never installs), a Windows batch
