@@ -252,3 +252,50 @@ Where this repository lands: the third mechanism is the one to copy most careful
 because there is exactly one person here. The reply to that is not to work more hours,
 it is to make the repository answer questions without him, which is what `MAINTAINERS`,
 `docs/kb/`, the issue templates and the tests are for.
+
+## How their commit messages are written, measured
+
+100 commits were sampled from `torvalds/linux` master on 21 December 2026 through the
+GitHub API, and the message text was parsed rather than eyeballed.
+
+| Measurement | Result |
+| --- | --- |
+| Merge commits | 48 of 100. Merges are half the history, not an exception |
+| Median message length | 26 lines, 5 paragraphs |
+| `Signed-off-by` | 99 of 100 |
+| `Link:` | 50. Every bug fix links the report or the archive thread |
+| `Fixes:` | 36, and **36 of 36** matched `Fixes: <sha> ("subject")` exactly |
+| `Cc:` | 20 (mostly `Cc: stable@vger.kernel.org`) |
+| `Reviewed-by`, `Reported-by`, `Acked-by` | 20, 10, 9. Social proof is recorded in the message |
+| Blank line 2 | 99 of 100 |
+| Subject ending in a period | 0 of 100 |
+| Non-merge subjects over 72 characters | 7 of 52, so 72 is an aim and not a wall |
+| Prose lines over 75 columns | 71 of 1908, mostly pasted output and tables |
+
+The shape of a fix, from a real one in the sample:
+
+1. What breaks, concretely, with the symptom: "Any early_ioremap() use after
+   early_mm_init() then hangs the boot."
+2. Why it went unnoticed, naming the commit that exposed it by sha and subject.
+3. "Fix this by ..." in plain English, then the detail a reviewer needs.
+
+That order is the whole trick. The reader learns whether they are affected before they
+read the diff, and the commit that caused the problem is named so the fix can be
+backported without guesswork.
+
+### What this repository adopted
+
+- `scripts/check-commit-msg.sh` checks the mechanical rules, with the same split the
+  kernel uses: errors for breakage, warnings for polish. It was calibrated by running it
+  over the 52 non-merge messages of that sample, and **all 52 pass**. The first attempt
+  failed 10 of them, because it treated an over-long pasted compiler error and an ASCII
+  table as prose. That is how a checker teaches people to ignore it, so the rules moved.
+- `tests/commit-msg/run.sh` holds 10 cases, one per rule, each asserted to fail when it
+  should. A checker nobody tests is a checker that quietly stops checking.
+- `.githooks/commit-msg` runs it at commit time, so the fix is one keystroke away while
+  the message is still being written. Enable it with `git config core.hooksPath .githooks`.
+- A CI job runs the same script over the commits in the branch and prints warnings
+  without failing on them.
+- Run against this repository's own last 12 commits it reports **0 errors** and a pile of
+  width warnings, because those messages wrap at about 85 columns. The rule is 75 from
+  now on.

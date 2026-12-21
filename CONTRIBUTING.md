@@ -90,6 +90,21 @@ Imperative mood in the subject: `fix(install): ...`, not "fixed" or "fixes". One
 logical change per commit, so `git bisect` and `git revert` stay usable. Every commit
 must leave `cargo fmt`, `clippy -D warnings` and `cargo test` passing.
 
+The mechanical half of this is checked, so you find out before review rather than after.
+Enable the hook once per clone:
+
+```bash
+git config core.hooksPath .githooks
+```
+
+`scripts/check-commit-msg.sh` then runs on every message, and CI runs it on the commits
+in your branch. Errors are about breakage: a subject that ends with a period, a missing
+blank second line, a malformed `Fixes:` tag, trailing whitespace, an empty message.
+Warnings are about polish: a subject past 60 characters, prose wrapped past 75 columns,
+or no body at all. Width is a warning rather than an error because the kernel's own
+checkpatch treats it that way, and because a rule that rejected their commits would be
+the wrong rule.
+
 When a change repairs something an earlier commit broke, add the kernel's `Fixes:`
 tag. It is what makes a fix backportable without reading the diff:
 

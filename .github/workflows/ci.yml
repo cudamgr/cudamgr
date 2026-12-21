@@ -141,6 +141,42 @@ jobs:
             exit 1
           fi
 
+  # The kernel enforces its commit message rules with checkpatch in review and with
+  # reviewers who care. A project with one maintainer cannot rely on either, so the
+  # mechanical half of the rules runs here. Warnings are printed and do not fail the
+  # build, exactly as checkpatch treats an over-long line; errors are about things that
+  # break tooling or are plainly wrong.
+  commit-messages:
+    name: commit messages
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # A range needs the parent commits, and a shallow clone has none.
+          fetch-depth: 0
+
+      - name: The checker itself is tested
+        run: ./tests/commit-msg/run.sh
+
+      - name: Work out which commits this run is responsible for
+        id: range
+        run: |
+          if [[ "${{ github.event_name }}" == "pull_request" ]]; then
+            git fetch --no-tags origin "${{ github.base_ref }}"
+            echo "range=origin/${{ github.base_ref }}..HEAD" >> "$GITHUB_OUTPUT"
+          else
+            before="${{ github.event.before }}"
+            # A new branch reports an all-zero "before", which is not a commit.
+            if [[ -z "$before" || "$before" =~ ^0+$ ]] || ! git cat-file -e "$before^{commit}" 2>/dev/null; then
+              echo "range=HEAD~1..HEAD" >> "$GITHUB_OUTPUT"
+            else
+              echo "range=$before..${{ github.sha }}" >> "$GITHUB_OUTPUT"
+            fi
+          fi
+
+      - name: Check every commit in the range
+        run: ./scripts/check-commit-msg.sh --range "${{ steps.range.outputs.range }}"
+
   minimum-rust-version:
     name: Minimum supported Rust
     runs-on: ubuntu-latest

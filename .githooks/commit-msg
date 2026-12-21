@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Enforce the commit message rules before a bad message exists, rather than in review.
+#
+# Enable once per clone:
+#   git config core.hooksPath .githooks
+#
+# The same script runs in CI. Doing it here too means the fix is a keystroke away while
+# the message is still in the editor buffer.
+set -uo pipefail
+exec "$(git rev-parse --show-toplevel)/scripts/check-commit-msg.sh" "$1"
