@@ -6,6 +6,38 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.11.1] - 2026-12-22
+
+**Objective:** The project states how it decides things, and offers itself to a neutral foundation in a draft anyone can check.
+
+### Added
+
+- **`GOVERNANCE.md` says how decisions are made, instead of describing a committee
+  that does not exist.** One maintainer, a kernel-style `MAINTAINERS` map, tests as the
+  contract, and a written rule for how a second maintainer is added: changes across more
+  than one area, a release's worth of review, and the ability to run the signed release
+  process. It also records what a donation would and would not change, starting with "the
+  licence stays Apache-2.0".
+- **`docs/foundation-proposal.md` is the text to send, marked as not sent.** It states
+  what the project is with checkable rows (signed releases, mirrors, 300+ tests, a weekly
+  job that installs from NVIDIA and compiles a kernel), why ownership by one person is
+  the problem a foundation solves, which three foundations are the plausible homes, what
+  is donated, and the four concrete asks: CI and release infrastructure, a security
+  review, a second maintainer, and trademark stewardship. Nothing has been submitted, and
+  the document says so in its first paragraph.
+
+### Fixed
+
+- **`LAUNCH.md` still listed TensorRT, `--json`, proxy support, self-update and mirrors
+  as future work.** Every one of them shipped, and a launch page that describes the
+  roadmap instead of the product is the kind of document this project has spent releases
+  trying not to write. The list is kept as written, with what happened to each item beside
+  it, and the three things that are actually left are named: a second maintainer, the
+  TensorRT Python bindings, and dropping `chrono` with a migration.
+- The proposal scopes the compiler ambition rather than promising it: three conditions
+  that must hold first, and the honest smaller thing that exists today,
+  `cudamgr verify <version> --compile`, which is not described as a compiler.
+
 ## [0.11.0] - 2026-12-22
 
 **Objective:** TensorRT can be removed again, and only the files it wrote are touched.

@@ -381,6 +381,12 @@ cargo test
 See [DEVELOPER.md](DEVELOPER.md) for architecture and [CONTRIBUTING.md](CONTRIBUTING.md) before
 opening a PR. [LAUNCH.md](LAUNCH.md) tracks release and launch readiness.
 
+How decisions are made is in [GOVERNANCE.md](GOVERNANCE.md): one maintainer today, a
+kernel-style [MAINTAINERS](MAINTAINERS) map, and tests as the contract. The maintainer's
+offer to donate the project to a neutral foundation is in
+[docs/foundation-proposal.md](docs/foundation-proposal.md), which is a draft and has not
+been sent to anyone.
+
 ## Legal
 
 CudaMgr ships **no NVIDIA binaries**. It downloads artifacts from NVIDIA's own CDN at install time;

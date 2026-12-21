@@ -293,16 +293,23 @@ does well.
 
 ## After launch
 
-In rough priority order, based on what people will actually ask for:
+This list was written before the work. Keeping it as it was, with what happened to each
+item, is more useful than quietly deleting the ones that shipped:
 
-1. **TensorRT**, cuDNN shipped (`cudamgr cudnn install`); TensorRT is harder than
-   it looks. Its SDK downloads are login-gated, and its only root-free channel is
-   a runtime-only wheel with no headers.
-2. **`--json` on `doctor` and `list`** so CudaMgr can be a CI preflight gate.
-3. **Proxy support**, the config keys exist and are currently ignored.
-4. **Self-update**.
-5. **Mirrors** for users who cannot reach NVIDIA's CDN directly.
-6. **Drop `chrono`.** RustSec flags it as unmaintained (RUSTSEC-2026-0543); it is
-   currently ignored in `deny.toml` because it only stamps install timestamps
-   and never parses untrusted input. Replacing it with epoch seconds changes the
-   registry format, so it belongs in a normal release rather than launch week.
+| Item | State |
+| --- | --- |
+| TensorRT | **shipped 0.8.0** as the runtime from NVIDIA's pip index, 4.39 GB, and **removable since 0.11.0**. The SDK still needs an NVIDIA account: no `NvInfer.h`, no `trtexec` |
+| `--json` on `doctor` and `list` | **shipped**, and both are covered by the envelope tests |
+| Proxy support | **no code was needed**: `reqwest` reads `HTTPS_PROXY`, `ALL_PROXY` and `NO_PROXY`, and `docs/kb/network.md` records what was measured instead of claiming a feature |
+| Self-update | **shipped 0.6.22**, signed since 0.7.0, and air-gapped updates since 0.10.0 |
+| Mirrors | **shipped 0.9.0** for the CUDA, cuDNN and TensorRT origins, plus `CUDAMGR_BASE_URL` for releases |
+| Drop `chrono` | **still open.** RustSec flags it (RUSTSEC-2026-0543); it is ignored in `deny.toml` because it only stamps timestamps and never parses untrusted input. Replacing it changes the registry format, so it needs a release with an objective and a migration, not a patch |
+
+What is left that matters, in the order it should be done:
+
+1. **A second maintainer.** The bus factor is one, and it is the largest real risk in the
+   project. `GOVERNANCE.md` says what earns the entry.
+2. **The TensorRT Python bindings**, as an explicit opt-in. `pip install tensorrt` already
+   exists for people who want it, so the value here is matching the toolkit, not replacing
+   pip.
+3. **Dropping `chrono`**, with a migration rather than a silent format change.

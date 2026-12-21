@@ -32,6 +32,14 @@ Entries are ordered by how likely a change is to touch them, not alphabetically,
 because a person looking for one of the four core areas should find it first.
 
 Maintainers List
+
+PROJECT GOVERNANCE AND DOCUMENTATION
+M:	Mohak Gupta <mohakgupta0981@gmail.com>
+S:	Maintained
+F:	GOVERNANCE.md
+F:	docs/foundation-proposal.md
+P:	CONTRIBUTING.md
+
 ----------------
 
 CORE TYPES, ERRORS AND FILESYSTEM HELPERS
