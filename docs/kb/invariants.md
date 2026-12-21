@@ -210,6 +210,15 @@ cannot leave a lock behind that blocks the next one. The one real cost is that a
 read only filesystem for `~/.cudamgr` now fails at the lock rather than at the first
 write, with a message that says which path could not be created.
 
+There are four callers, not one, and the fourth is the only one that removes rather
+than creates: `uninstall` deletes the tree, so `uninstall <version>` and
+`install <version> --force` interleaving would delete a half-written toolkit. Uninstall
+takes the same lock, and then re-reads the registry before touching anything, because
+the wait may have been another uninstall that already removed the version. That case
+is a success with `removed: false`, not an error about a version that is gone, and it
+was verified with two parallel uninstalls: one removed the tree, the other waited and
+printed "already uninstalled" with exit 0 and one valid JSON document.
+
 Two consequences worth knowing:
 
 - The lock is held while downloading, so a second install of the same version waits

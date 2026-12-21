@@ -6,6 +6,20 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.6.14] - 2026-12-21
+
+### Fixed
+
+- `uninstall` takes the toolkit lock before deleting anything. It was the fourth and
+  last writer on a versions tree and the only one that removes, so
+  `uninstall 12.6.3` running against `install 12.6.3 --force` could delete a tree while
+  it was being written. After waiting, uninstall re-reads the registry, because the
+  process it waited for may have been another uninstall: that case now reports
+  "already uninstalled" and exits 0, where it would previously have failed with
+  "version is not installed". `--json` emits `removed: false` there, one valid
+  document. Verified with two parallel uninstalls of one version and with `flock`
+  holding the lock, in both prose and JSON mode.
+
 ## [0.6.13] - 2026-12-21
 
 ### Fixed

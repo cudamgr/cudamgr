@@ -2272,6 +2272,17 @@ impl CommandHandler for DownloadHandler {
     }
 }
 
+/// Payload for `uninstall --json`. `removed` is false when the version was already
+/// gone by the time this run got the lock, which is a success and not an error.
+#[derive(serde::Serialize)]
+struct UninstalledPayload<'a> {
+    version: &'a str,
+    path: String,
+    removed: bool,
+    was_active: bool,
+    freed_bytes: u64,
+}
+
 pub struct UninstallHandler {
     args: UninstallArgs,
 }
@@ -2296,10 +2307,44 @@ impl CommandHandler for UninstallHandler {
             )))
         })?;
 
+        // Only the key for the lock, and what we already know about the version for
+        // the "somebody else got there first" document, are taken from this first
+        // read; everything used to remove a tree comes from the re-read below.
         let version_str = version_info.version.clone();
         let install_path = version_info.install_path.clone();
-        let was_active = version_info.is_active;
-        let size_bytes = version_info.size_bytes;
+        let was_active_at_first_read = version_info.is_active;
+
+        // Deleting a toolkit while another cudamgr is installing or repairing the
+        // same one is the fourth writer on this tree, and the only one that removes
+        // rather than creates. Take the same lock, then re-read the registry: the
+        // wait may have been another uninstall, and deleting a path from a copy of
+        // the registry that is now stale is how a user ends up with an error about a
+        // version that is simply gone.
+        let _lock = crate::install::lock::InstallLock::acquire(&install_path).await?;
+        registry = VersionRegistry::load_or_create().await?;
+        let Some(still_there) = registry.find_version(&self.args.version) else {
+            if crate::cli::json::enabled() {
+                crate::cli::json::emit(
+                    "uninstall",
+                    UninstalledPayload {
+                        version: &version_str,
+                        path: install_path.display().to_string(),
+                        removed: false,
+                        was_active: was_active_at_first_read,
+                        freed_bytes: 0,
+                    },
+                )?;
+                return Ok(());
+            }
+            OutputFormatter::info(&format!(
+                "CUDA {} is already uninstalled; nothing to do.",
+                version_str
+            ));
+            return Ok(());
+        };
+        let install_path = still_there.install_path.clone();
+        let was_active = still_there.is_active;
+        let size_bytes = still_there.size_bytes;
         let bin_path = install_path.join("bin");
 
         // Machine mode has nobody to answer a prompt. Prompting anyway wrote prose
@@ -2353,17 +2398,9 @@ impl CommandHandler for UninstallHandler {
             .await?;
 
         if crate::cli::json::enabled() {
-            #[derive(serde::Serialize)]
-            struct Uninstalled<'a> {
-                version: &'a str,
-                path: String,
-                removed: bool,
-                was_active: bool,
-                freed_bytes: u64,
-            }
             crate::cli::json::emit(
                 "uninstall",
-                Uninstalled {
+                UninstalledPayload {
                     version: &version_str,
                     path: install_path.display().to_string(),
                     removed: true,
