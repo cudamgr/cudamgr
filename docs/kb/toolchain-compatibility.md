@@ -167,6 +167,11 @@ check passes and the compile is what fails, which is the whole point of the comm
                     -allow-unsupported-compiler overrides nvcc's check at your own risk.
 ```
 
+The band is per toolkit, which is why `verify` reads nvcc's own message instead of
+carrying a table: the same host with 11.8.0 installed says "gcc versions later than
+11 are not supported", and with 12.6.3 it says "later than 13". Both were measured
+on this host, in that order. A hardcoded limit would eventually lie for one of them.
+
 Two design points are worth keeping:
 
 - The remedy is chosen from the check that failed. Only `compile` failing means
