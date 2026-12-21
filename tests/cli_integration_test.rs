@@ -295,6 +295,61 @@ fn offline_commands_emit_exactly_one_json_document() {
     }
 }
 
+/// The commands whose payload depends on machine state still have to be one document.
+///
+/// `use` and `download` cannot join the offline list above because their success path
+/// needs an installed version or a real download, so this asserts the part that holds
+/// either way: stdout is exactly one JSON document, and the envelope is the documented
+/// shape. A failure is a document with `ok: false`, not prose.
+#[test]
+fn use_and_download_emit_one_document_either_way() {
+    let dir = std::env::temp_dir().join(format!("cudamgr-json-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+
+    for (args, command) in [
+        (vec!["use", "12.6", "--json"], "use"),
+        (vec!["download", "99.9", "--json"], "download"),
+    ] {
+        let label = args.join(" ");
+        let output = cudamgr()
+            .args(&args)
+            .env("HOME", &dir)
+            .env("XDG_DATA_HOME", &dir)
+            .env_remove("CUDAMGR_HOME")
+            // Port 9 refuses everywhere, so `download` reaches its error path without a
+            // network round trip. Without this the test spent 25 seconds asking NVIDIA
+            // for a manifest that does not exist, on every CI run.
+            .env("HTTPS_PROXY", "http://127.0.0.1:9")
+            .env_remove("NO_PROXY")
+            .env_remove("no_proxy")
+            .output()
+            .unwrap_or_else(|e| panic!("failed to run cudamgr {args:?}: {e}"));
+        let stdout = stdout_of(&output);
+
+        let value: serde_json::Value = serde_json::from_str(stdout.trim()).unwrap_or_else(|e| {
+            panic!("`cudamgr {label}` did not print one JSON document: {e}\nstdout:\n{stdout}")
+        });
+        assert_eq!(
+            value["command"], command,
+            "`cudamgr {label}` named the wrong command"
+        );
+        for key in ["schema_version", "tool", "ok"] {
+            assert!(
+                value.get(key).is_some(),
+                "`cudamgr {label}` is missing `{key}`:\n{stdout}"
+            );
+        }
+        // Neither can succeed on a bare HOME, so this also pins that a failure is a
+        // document rather than a human sentence on stdout.
+        assert_eq!(
+            value["ok"], false,
+            "`cudamgr {label}` should have failed on an empty home:\n{stdout}"
+        );
+    }
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A proxy that cannot connect must be named in the fallback message, with its
 /// password removed.
 ///

@@ -6,6 +6,37 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.13.4] - 2026-12-22
+
+**Objective:** Make `--json` a promise the whole command set keeps, including a successful install.
+
+### Fixed
+
+- **`cudamgr install --json` printed the install plan and then no document at all.** The plan
+  block used a bare `println!`, so on stdout it emitted prose, and the success path never
+  emitted the envelope it promised. A real install into an empty home proved it: 267 bytes of
+  table, no JSON. The plan lines now go through `OutputFormatter`, which writes to stderr in
+  JSON mode, and the success path emits the same shape as `--dry-run` with
+  `installed: true`.
+- **`cudamgr download --json` printed a prose header on stdout** ahead of the document, so a
+  valid run failed to parse. Header and per artifact progress now go to stderr.
+- **`cudamgr use --json` printed prose.** It now emits
+  `{ version, path, nvcc_present, shell_changed }`. `shell_changed` is always false and is in
+  the document on purpose: a child process cannot export into its parent shell, and a script
+  reading this cannot be left believing otherwise.
+
+### Added
+
+- **`removed_addon` in the install document.** A forced reinstall deletes the cuDNN merged
+  into that tree, and the document names it (`"cuDNN 9.17.1.4"`) instead of leaving a caller
+  to notice. Measured on a real forced reinstall.
+
+### Changed
+
+- **`docs/kb/json-schema.md` documents every payload and names no debt.** `env` and `init`
+  print shell code by design, the same decision `completions` made, and the page says so
+  rather than listing them as unfinished.
+
 ## [0.13.3] - 2026-12-22
 
 **Objective:** Make `--json` mean the same thing on the three commands that accepted the flag and printed a table instead.

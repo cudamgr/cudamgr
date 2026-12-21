@@ -270,11 +270,50 @@ yet, so a caller should read `exists` rather than infer from the exit code. `lin
 present, so a filter never has to tell absent from empty. `--path` does not add a field:
 `path` is always there, and the flag only decides which text view prints.
 
+### `install`
+
+Dry run and a real install emit the same shape, differing only in `dry_run` and
+`installed`:
+
+`{ dry_run, installed, version, location, profile, components, download_bytes,
+download_human, removed_addon }`.
+
+`removed_addon` is the field that makes a forced reinstall honest in JSON: reinstalling a
+tree that has cuDNN merged into it deletes that cuDNN, and the document says `"cuDNN
+9.17.1.4"` instead of leaving the caller to notice. It is `null` when nothing was lost.
+
+Before 0.13.4 the success path printed the install plan with a bare `println!` and emitted
+no document at all, so `cudamgr install 12.6 --json | jq` got prose and then nothing. That
+is the failure the one rule at the end of this page exists to prevent, and it is why the
+plan lines now go through `OutputFormatter`.
+
+### `download`
+
+`{ output_dir, versions, downloaded, failed: [..], errors, dry_run, results: [..] }`.
+
+The prose header (`Output directory: ...`, `Versions: ...`) and the per artifact progress
+lines go to stderr in JSON mode. Until 0.13.4 they went to stdout ahead of the document,
+so a valid run broke the pipe.
+
+### `use`
+
+`{ version, path, nvcc_present, shell_changed }`.
+
+`shell_changed` is always `false`, and it is in the document on purpose: a child process
+cannot export into its parent shell, and a script that reads this cannot be left believing
+`use` changed its environment. `nvcc_present: false` describes a tree that is registered but
+damaged, which `install --force` repairs.
+
 ## Commands not yet covered
 
-`install`, `use`, `uninstall`, `download`, `env`, `pin`, `init`
-accept the flag (it is global) but still print prose. `cudnn list`, `tensorrt list` and
-`logs` were on this list until 0.13.3. They already route their
+Nothing is left that accepts `--json` and prints prose. `env` and `init` print shell code
+rather than a document, which is deliberate and the same decision `completions` made: the
+output *is* the payload, it is meant to be `eval`-ed, and wrapping it in a JSON string would
+help nobody. They are not debt.
+
+`cudnn list`, `tensorrt list` and `logs` were on this list until 0.13.3; `install`,
+`download` and `use` until 0.13.4, which is when a probe of every `--json` invocation
+against a released binary found that three of them broke the pipe. They already route their
 human lines through `outln!` in `src/cli/output.rs`, so the conversion is
 mechanical: gather the facts, derive a `Serialize` struct, call
 `json::emit("<command>", payload)`. Keep the payload **in the same order as the

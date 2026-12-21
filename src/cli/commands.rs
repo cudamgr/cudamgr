@@ -1017,15 +1017,20 @@ impl CommandHandler for InstallHandler {
             return Ok(());
         }
 
+        // Through the formatter, never `println!`: in JSON mode these go to stderr. A bare
+        // `println!` here is why `cudamgr install 12.6 --json` used to print an install
+        // plan on stdout and then never emit the document it promised.
         OutputFormatter::section("Install plan");
-        println!("  Version    {}", plan.cuda_version);
-        println!("  Location   {}", plan.install_path.display());
-        println!("  Profile    {}", self.args.profile().label());
-        println!(
-            "  Download   {} across {} components",
-            size_label, num_artifacts
+        OutputFormatter::indent(1, &format!("Version    {}", plan.cuda_version));
+        OutputFormatter::indent(1, &format!("Location   {}", plan.install_path.display()));
+        OutputFormatter::indent(1, &format!("Profile    {}", self.args.profile().label()));
+        OutputFormatter::indent(
+            1,
+            &format!(
+                "Download   {} across {} components",
+                size_label, num_artifacts
+            ),
         );
-        println!();
 
         if self.args.dry_run {
             OutputFormatter::info("Dry run: nothing was downloaded.");
@@ -1108,6 +1113,39 @@ impl CommandHandler for InstallHandler {
                 Ok(())
             })
             .await?;
+
+        if crate::cli::json::enabled() {
+            #[derive(serde::Serialize)]
+            struct InstalledData {
+                dry_run: bool,
+                installed: bool,
+                version: String,
+                location: String,
+                profile: &'static str,
+                components: usize,
+                download_bytes: Option<u64>,
+                download_human: String,
+                /// What a forced reinstall deleted with the old tree, if anything.
+                removed_addon: Option<String>,
+            }
+            crate::cli::json::emit(
+                "install",
+                InstalledData {
+                    dry_run: false,
+                    installed: true,
+                    version: plan.cuda_version.clone(),
+                    location: plan.install_path.display().to_string(),
+                    profile: self.args.profile().label(),
+                    components: num_artifacts,
+                    download_bytes: plan.download_size,
+                    download_human: size_label.clone(),
+                    removed_addon: replaced_addons
+                        .as_ref()
+                        .map(|(version, _)| format!("cuDNN {version}")),
+                },
+            )?;
+            return Ok(());
+        }
 
         OutputFormatter::success(&format!(
             "CUDA {} installed successfully at {}",
@@ -2054,6 +2092,36 @@ impl CommandHandler for UseHandler {
 
         let bin_path = version_info.install_path.join("bin");
         let nvcc_path = bin_path.join(if cfg!(windows) { "nvcc.exe" } else { "nvcc" });
+
+        // The registry write above has already happened, so the document describes what
+        // is true now, including `nvcc_present: false` for a version whose tree is
+        // damaged. A caller that wants to fail its build can read that field; the exit
+        // code stays 0 because selecting the version did succeed.
+        if crate::cli::json::enabled() {
+            use serde::Serialize;
+
+            #[derive(Serialize)]
+            struct Data {
+                version: String,
+                path: String,
+                nvcc_present: bool,
+                /// The parent shell was not modified. This is the field that stops a
+                /// script from believing `use` exported anything.
+                shell_changed: bool,
+            }
+
+            crate::cli::json::emit(
+                "use",
+                Data {
+                    version: version_info.version.clone(),
+                    path: version_info.install_path.display().to_string(),
+                    nvcc_present: nvcc_path.exists(),
+                    shell_changed: false,
+                },
+            )?;
+            return Ok(());
+        }
+
         if !nvcc_path.exists() {
             OutputFormatter::warning(&format!(
                 "nvcc not found at {} — PATH will not work until you reinstall: cudamgr install {} --force",
@@ -3026,10 +3094,13 @@ impl CommandHandler for DownloadHandler {
         let downloader = PackageDownloader::new();
         let client = downloader.client().clone();
 
+        // Every line below goes through `OutputFormatter`, never `println!`. In JSON mode
+        // those helpers write to stderr, which is the whole point: a bare `println!` here
+        // put "Output directory: ..." on stdout ahead of the document, and
+        // `cudamgr download --json | jq` failed on a valid run.
         OutputFormatter::section("Downloading CUDA redistributables");
-        println!("  Output directory: {}", base_dir.display());
-        println!("  Versions: {}", versions.join(", "));
-        println!();
+        OutputFormatter::indent(1, &format!("Output directory: {}", base_dir.display()));
+        OutputFormatter::indent(1, &format!("Versions: {}", versions.join(", ")));
 
         let mut downloaded_files = 0usize;
         let mut failed_versions: Vec<String> = Vec::new();
@@ -3065,8 +3136,7 @@ impl CommandHandler for DownloadHandler {
                     }
                 };
                 let dest = version_dir.join(&filename);
-                print!("  [{}] {} ... ", full_version, filename);
-                std::io::Write::flush(&mut std::io::stdout()).ok();
+                OutputFormatter::progress(&format!("[{}] {}", full_version, filename));
                 match downloader
                     .download(
                         &artifact.url()?,
@@ -3077,7 +3147,7 @@ impl CommandHandler for DownloadHandler {
                     .await
                 {
                     Ok(()) => {
-                        println!("OK");
+                        OutputFormatter::progress_done();
                         downloaded_files += 1;
                     }
                     Err(e) => {
