@@ -63,12 +63,6 @@ use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-/// Base URL of NVIDIA's Python package index.
-///
-/// `pypi.nvidia.com` serves a PEP 503 listing per package and the files themselves
-/// from the same origin, so one host has to be reachable and no API token is needed.
-pub const PIP_INDEX_BASE: &str = "https://pypi.nvidia.com/";
-
 /// File recording which TensorRT was merged into a CUDA version directory.
 ///
 /// Written last, after the merge, so `tensorrt list` reports what is installed
@@ -221,13 +215,9 @@ fn package_name(cuda_major: u32) -> String {
     format!("tensorrt_cu{}_libs", cuda_major)
 }
 
-/// Index URL for a CUDA major.
-pub fn index_url(cuda_major: u32) -> String {
-    format!(
-        "{}/tensorrt-cu{}-libs/",
-        PIP_INDEX_BASE.trim_end_matches('/'),
-        cuda_major
-    )
+/// Index URL for a CUDA major, honouring `CUDAMGR_PYPI_MIRROR`.
+pub fn index_url(cuda_major: u32) -> CudaMgrResult<String> {
+    super::mirror::tensorrt_index(cuda_major)
 }
 
 /// Parse a PEP 503 index page into wheels.
@@ -400,7 +390,7 @@ pub struct TensorrtMetadata {
 /// A 404 here is a normal answer for a major NVIDIA does not build for, so it is
 /// reported as "no packages" rather than as a network failure.
 pub async fn fetch_index(client: &reqwest::Client, cuda_major: u32) -> CudaMgrResult<Vec<Wheel>> {
-    let url = index_url(cuda_major);
+    let url = index_url(cuda_major)?;
     let response = client.get(&url).send().await.map_err(|e| {
         CudaMgrError::Install(InstallError::Download(format!(
             "Fetch TensorRT index {}: {}",
@@ -467,7 +457,7 @@ pub async fn create_plan(
         return Err(CudaMgrError::Install(InstallError::Download(format!(
             "NVIDIA publishes no TensorRT wheels for CUDA {} (looked at {}).",
             cuda_major,
-            index_url(cuda_major)
+            index_url(cuda_major)?
         ))));
     }
 

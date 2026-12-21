@@ -97,6 +97,8 @@ F:	src/install/cudnn.rs
 P:	docs/kb/cudnn-plan.md
 F:	src/install/tensorrt.rs
 P:	docs/kb/tensorrt.md
+F:	src/install/mirror.rs
+P:	docs/kb/network.md
 
 TEST SUITE AND SHELL CONTRACTS
 M:	Mohak Gupta <mohakgupta0981@gmail.com>

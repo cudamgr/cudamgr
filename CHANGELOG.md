@@ -6,6 +6,28 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-21
+
+**Objective:** A machine with no route to NVIDIA installs the same toolkits from a mirror the operator controls.
+
+### Added
+
+- **`CUDAMGR_MIRROR` and `CUDAMGR_PYPI_MIRROR` replace the two origins this tool
+  downloads from.** Air-gapped clusters, regulated sites and classroom labs have no
+  route to `developer.download.nvidia.com` or `pypi.nvidia.com`, and a tool that
+  cannot be pointed at a local copy is a tool those sites cannot use. The paths under
+  each base stay NVIDIA's own, so an `rsync` copy or an Artifactory remote repository
+  works as the mirror. Measured against the released binary: with
+  `CUDAMGR_MIRROR=https://mirror.invalid`, the request goes to the mirror and the
+  failure names that host instead of NVIDIA's.
+- **A cleartext mirror is refused, by variable name, before any candidate version is
+  tried.** The client already refused cleartext so a redirect cannot downgrade an
+  install; what was missing was the refusal pointing at the setting a person can fix.
+  Ten identical request failures across ten patch versions were how it used to read.
+- `docs/kb/network.md` gains a Mirrors section with the resolution rule, the trust
+  note, and the two measured messages. The README environment table lists both
+  variables.
+
 ## [0.8.1] - 2026-12-21
 
 **Objective:** A failed run leaves a log that can be sent, and `cudamgr logs` prints it instead of saying it is not implemented.

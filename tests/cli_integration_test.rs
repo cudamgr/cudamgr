@@ -518,3 +518,64 @@ fn an_unwritable_home_still_runs_the_command() {
     );
     assert!(stdout_of(&output).contains("cudamgr "));
 }
+
+/// A mirror that is not https must be refused before anything is fetched, by name.
+///
+/// The client refuses cleartext so a redirect cannot downgrade a multi-gigabyte
+/// download, and an operator who typed `http://` needs to hear which variable to fix
+/// rather than ten identical request failures from ten candidate patch versions.
+#[test]
+fn a_cleartext_mirror_is_refused_and_the_variable_is_named() {
+    let root = std::env::temp_dir().join(format!("cudamgr-mirror-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).expect("temp dir");
+
+    let output = cudamgr()
+        .args(["install", "12.6", "--dry-run"])
+        .env("CUDAMGR_HOME", &root)
+        .env("CUDAMGR_MIRROR", "http://mirror.internal")
+        .output()
+        .expect("run install --dry-run");
+
+    assert!(!output.status.success(), "a cleartext mirror must fail");
+    let text = format!("{}{}", stdout_of(&output), stderr_of(&output));
+    assert!(text.contains("CUDAMGR_MIRROR"), "got: {text}");
+    assert!(text.contains("https://"), "got: {text}");
+    assert!(
+        !text.contains("tried 12.6.9"),
+        "the mirror must be validated before the ten candidate versions are tried:\n{text}"
+    );
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// The mirror is actually used, which the request URL proves when it cannot answer.
+///
+/// `.invalid` is reserved by RFC 2606 and never resolves, so this costs one failed
+/// lookup rather than a real download, the same trick the dead-proxy test uses.
+#[test]
+fn a_mirror_host_appears_in_the_request_that_fails() {
+    let root = std::env::temp_dir().join(format!("cudamgr-mirror-host-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).expect("temp dir");
+
+    let output = cudamgr()
+        .args(["install", "12.6", "--dry-run"])
+        .env("CUDAMGR_HOME", &root)
+        .env("CUDAMGR_MIRROR", "https://mirror.invalid")
+        .output()
+        .expect("run install --dry-run");
+
+    assert!(!output.status.success());
+    let text = format!("{}{}", stdout_of(&output), stderr_of(&output));
+    assert!(
+        text.contains("mirror.invalid"),
+        "the failure must name the mirror it used, not NVIDIA's origin:\n{text}"
+    );
+    assert!(
+        !text.contains("developer.download.nvidia.com"),
+        "with a mirror set, NVIDIA's origin must not be contacted:\n{text}"
+    );
+
+    let _ = std::fs::remove_dir_all(&root);
+}

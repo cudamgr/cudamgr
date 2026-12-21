@@ -2610,7 +2610,7 @@ impl CommandHandler for DownloadHandler {
                 std::io::Write::flush(&mut std::io::stdout()).ok();
                 match downloader
                     .download(
-                        &artifact.url(),
+                        &artifact.url()?,
                         &dest,
                         artifact.sha256.as_deref(),
                         artifact.size,

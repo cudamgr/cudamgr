@@ -32,10 +32,6 @@ use std::io::{IsTerminal, Write};
 use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, Instant};
 
-/// Base URL for NVIDIA's cuDNN redistributable manifests and artifacts.
-pub const CUDNN_REDIST_INDEX_URL: &str =
-    "https://developer.download.nvidia.com/compute/cudnn/redist/";
-
 /// Platform keys NVIDIA publishes under `cudnn` in the cuDNN manifest.
 ///
 /// All four are parsed even though this build can only run on one of them: the
@@ -56,7 +52,7 @@ pub const METADATA_FILE: &str = ".cudamgr-cudnn.json";
 /// One downloadable cuDNN archive, for one platform and one CUDA major.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CudnnArtifact {
-    /// Path relative to [`CUDNN_REDIST_INDEX_URL`], e.g.
+    /// Path relative to the cuDNN redist index, e.g.
     /// `cudnn/linux-x86_64/cudnn-linux-x86_64-9.5.0.50_cuda12-archive.tar.xz`.
     pub relative_path: String,
     /// Published SHA256, lowercased. Never optional: cuDNN publishes one for
@@ -71,8 +67,12 @@ pub struct CudnnArtifact {
 
 impl CudnnArtifact {
     /// Absolute download URL.
-    pub fn url(&self) -> String {
-        format!("{}{}", CUDNN_REDIST_INDEX_URL, self.relative_path)
+    pub fn url(&self) -> CudaMgrResult<String> {
+        Ok(format!(
+            "{}{}",
+            super::mirror::cudnn_redist_index()?,
+            self.relative_path
+        ))
     }
 
     /// File name component of the relative path.
@@ -304,7 +304,11 @@ pub async fn get_cudnn_manifest(
     version: &str,
     client: &reqwest::Client,
 ) -> CudaMgrResult<serde_json::Value> {
-    let url = format!("{}redistrib_{}.json", CUDNN_REDIST_INDEX_URL, version);
+    let url = format!(
+        "{}redistrib_{}.json",
+        super::mirror::cudnn_redist_index()?,
+        version
+    );
     let body = client
         .get(&url)
         .send()
@@ -516,6 +520,7 @@ pub async fn create_plan(
     cuda_dir: &Path,
     client: &reqwest::Client,
 ) -> CudaMgrResult<CudnnInstallPlan> {
+    let _ = super::mirror::cudnn_redist_index()?;
     let platforms = platform_candidates();
     if platforms.is_empty() {
         return Err(invalid(format!(
@@ -611,7 +616,7 @@ pub async fn install(
 
     let file_name = plan.artifact.file_name()?;
     let archive = cache_dir.join(&file_name);
-    let url = plan.artifact.url();
+    let url = plan.artifact.url()?;
 
     let released = if plan.release_date.is_empty() {
         String::new()
@@ -1461,10 +1466,11 @@ mod tests {
             Some("9a0e5a6062256d154cfea5cf8e258f30")
         );
         assert_eq!(
-            linux["cuda12"].url(),
+            linux["cuda12"].url().expect("a url"),
             format!(
                 "{}{}",
-                CUDNN_REDIST_INDEX_URL, linux["cuda12"].relative_path
+                crate::install::mirror::cudnn_redist_index().unwrap(),
+                linux["cuda12"].relative_path
             )
         );
         assert_eq!(

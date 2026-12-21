@@ -10,7 +10,7 @@
 use crate::error::{CudaMgrError, CudaMgrResult, InstallError};
 
 /// Base URL for NVIDIA CUDA redistributable artifacts.
-pub const REDIST_INDEX_URL: &str = "https://developer.download.nvidia.com/compute/cuda/redist/";
+use super::mirror;
 
 /// Manifest platform keys to try for this host, in order.
 ///
@@ -43,7 +43,7 @@ pub fn host_is_supported() -> bool {
 pub struct Artifact {
     /// Manifest component key, e.g. `cuda_nvcc` or `libcublas`.
     pub component: String,
-    /// Path relative to [`REDIST_INDEX_URL`], e.g. `cuda_nvcc/linux-x86_64/x.tar.xz`.
+    /// Path relative to the CUDA redist index, e.g. `cuda_nvcc/linux-x86_64/x.tar.xz`.
     pub relative_path: String,
     /// SHA256 of the artifact as published by NVIDIA, when present.
     pub sha256: Option<String>,
@@ -64,8 +64,12 @@ impl Artifact {
     }
 
     /// Absolute download URL.
-    pub fn url(&self) -> String {
-        format!("{}{}", REDIST_INDEX_URL, self.relative_path)
+    pub fn url(&self) -> CudaMgrResult<String> {
+        Ok(format!(
+            "{}{}",
+            mirror::cuda_redist_index()?,
+            self.relative_path
+        ))
     }
 
     /// Human-readable size, e.g. `664.2 MB`.
@@ -144,7 +148,11 @@ pub async fn get_redist_manifest(
     full_version: &str,
     client: &reqwest::Client,
 ) -> CudaMgrResult<serde_json::Value> {
-    let url = format!("{}redistrib_{}.json", REDIST_INDEX_URL, full_version);
+    let url = format!(
+        "{}redistrib_{}.json",
+        mirror::cuda_redist_index()?,
+        full_version
+    );
     let body = client
         .get(&url)
         .send()
@@ -362,8 +370,10 @@ pub fn parse_version_index(html: &str) -> Vec<String> {
 
 /// Fetch the list of installable CUDA minor versions from NVIDIA's index.
 pub async fn fetch_available_versions(client: &reqwest::Client) -> CudaMgrResult<Vec<String>> {
+    // Same reason as `resolve_version_to_redist_paths`: name the variable, once.
+    let _ = mirror::cuda_redist_index()?;
     let body = client
-        .get(REDIST_INDEX_URL)
+        .get(mirror::cuda_redist_index().unwrap())
         .send()
         .await
         .map_err(|e| InstallError::Download(format!("Fetch version index: {}", e)))?
@@ -392,6 +402,10 @@ pub async fn resolve_version_to_redist_paths(
     version: &str,
     client: &reqwest::Client,
 ) -> CudaMgrResult<(String, Vec<Artifact>)> {
+    // Validate the mirror before trying ten candidates: a misconfigured base is not
+    // going to start working on the second patch version, and ten copies of the same
+    // error hide the one that matters.
+    let _ = mirror::cuda_redist_index()?;
     let candidates = resolve_version_to_patch(version);
     if candidates.is_empty() {
         return Err(InstallError::Download(format!(

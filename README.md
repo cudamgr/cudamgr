@@ -152,6 +152,8 @@ write, it says so and points at `install.sh`.
 | `CUDAMGR_JSON=1` | Same as `--json`: one document on stdout |
 | `RUST_LOG` | Log detail, `debug` to record the install pipeline in `cudamgr logs` |
 | `HTTPS_PROXY`, `NO_PROXY` | Honoured the way `curl` honours them |
+| `CUDAMGR_MIRROR` | Copy of `developer.download.nvidia.com` for CUDA and cuDNN, for machines with no route to NVIDIA |
+| `CUDAMGR_PYPI_MIRROR` | Copy of `pypi.nvidia.com` for TensorRT |
 | `CUDAMGR_BASE_URL` | `install.sh` downloads from a mirror instead of GitHub |
 
 ### Install profiles

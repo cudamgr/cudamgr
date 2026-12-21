@@ -20,6 +20,50 @@ these settings apply to every request in the program.
 | `read_timeout` | 60 s idle | A whole-request timeout used to cap downloads at 60 s; this is per read, so a slow link may take as long as it needs |
 | redirects | 5 | NVIDIA redirects to a CDN, but a chain longer than that is a loop |
 
+## Mirrors
+
+A machine with no route to NVIDIA needs its own copy of what this tool downloads.
+Two variables replace the two origins, and nothing else about the path changes:
+
+| Variable | Default | Covers |
+| --- | --- | --- |
+| `CUDAMGR_MIRROR` | `https://developer.download.nvidia.com` | CUDA redistributables and cuDNN |
+| `CUDAMGR_PYPI_MIRROR` | `https://pypi.nvidia.com` | TensorRT wheels |
+
+The paths under each base are NVIDIA's own (`/compute/cuda/redist/`,
+`/compute/cudnn/redist/`, `/tensorrt-cu12-libs/`), so a mirror is expected to be a copy
+of the origin's tree, which is how `rsync`, Artifactory remote repositories and most
+internal caches lay it out.
+
+Two properties are deliberate:
+
+- **https only, including mirrors.** The client refuses a cleartext URL so a redirect
+  cannot downgrade a multi-gigabyte download, and a mirror is not an exception. An
+  internal mirror that only speaks http needs a TLS front. The refusal names the
+  variable, before any of the ten candidate patch versions is tried, because ten copies
+  of the same error hide the one that matters.
+- **A mirror moves trust to the mirror, and this page says so rather than the code
+  assuming otherwise.** Every artifact is still checked against the digest in the
+  manifest, but the manifest itself comes from the mirror, so a mirror that serves
+  different manifests can serve different artifacts. That is what mirroring means; it is
+  an operator decision, not a user preference.
+
+Measured on 2026-12-21 against the released binary:
+
+```
+$ CUDAMGR_MIRROR=http://mirror.internal cudamgr install 12.6 --dry-run
+error: CUDAMGR_MIRROR must start with https:// (got 'http://mirror.internal'). An internal
+mirror that only speaks http needs a TLS front; the download client refuses cleartext so a
+redirect cannot downgrade an install.
+
+$ CUDAMGR_MIRROR=https://mirror.invalid cudamgr install 12.6 --dry-run
+Last error: Download failed: Fetch manifest: error sending request for url
+(https://mirror.invalid/compute/cuda/redist/redistrib_12.6.0.json)
+```
+
+The second line is the point of the feature: the request went to the mirror, not to
+NVIDIA, and the failure says which host answered nothing.
+
 ## Proxies
 
 There is no proxy code in cudamgr. `reqwest` reads the usual environment

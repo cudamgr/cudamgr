@@ -2,6 +2,7 @@ pub mod cudnn;
 pub mod downloader;
 pub mod lock;
 pub mod marker;
+pub mod mirror;
 pub mod redist;
 pub mod tensorrt;
 pub mod verify;
@@ -91,7 +92,11 @@ impl Installer for DefaultInstaller {
         let artifacts = redist::select_artifacts(artifacts, profile);
         let download_size = redist::total_size(&artifacts);
         let install_path = config.install_dir.join(&full_version);
-        let download_url = artifacts.first().map(|a| a.url()).unwrap_or_default();
+        let download_url = artifacts
+            .first()
+            .map(|a| a.url())
+            .transpose()?
+            .unwrap_or_default();
 
         Ok(InstallationPlan {
             cuda_version: full_version,
@@ -288,7 +293,7 @@ async fn download_and_extract(
     let mut last_report = std::time::Instant::now();
     downloader
         .download_with_progress(
-            &artifact.url(),
+            &artifact.url()?,
             &dest_file,
             artifact.sha256.as_deref(),
             artifact.size,
