@@ -144,6 +144,15 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: ./tests/install-ps1/run.sh
 
+      # The self-updater replaces the running binary, so a mistake there is the one
+      # mistake a user cannot roll back by hand. It runs here against a local release
+      # tree: a wrong digest, a missing line, a missing SHA256SUMS and an older pinned
+      # tag must each be refused with the binary left byte for byte identical.
+      - name: update refuses unverified bytes
+        run: |
+          cargo build --locked --release --quiet
+          CUDAMGR_BIN="$PWD/target/release/cudamgr" ./tests/update/run.sh
+
       # `tests/maintainers_test.rs` parses MAINTAINERS with its own small parser, so
       # the script a human runs is the one thing that could disagree with the test
       # without either failing. This is the cheapest way to keep them honest.

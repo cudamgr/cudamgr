@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `cudamgr update` can be pointed at a mirror with `CUDAMGR_BASE_URL` and pinned to a tag
+  with `CUDAMGR_VERSION`, with the semantics `install.sh` already uses. Cleartext `http://`
+  is refused except on loopback, so a test server or a sidecar works and a network mirror
+  does not silently downgrade.
+- `tests/update/run.sh` and its CI step: five cases against a local release tree, three of
+  them proving a refusal leaves the binary byte for byte identical. A self-updater that
+  installs unverified bytes is worse than no self-updater, and until now the refusal was
+  covered only by unit tests that never reached the network.
+
 ## [0.6.22] - 2026-12-21
 
 ### Added

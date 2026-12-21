@@ -18,7 +18,7 @@ grep -rc '#\[test\]\|#\[tokio::test\]' src tests --include=*.rs | awk -F: '{s+=$
 | Unit tests, in-crate | `#[cfg(test)]` modules under `src/`: `cli/tests.rs`, `config/session.rs`, `config/tests.rs`, `config/path.rs`, `install/mod.rs`, `install/redist.rs`, `install/downloader.rs`, `system/tests.rs`, `system/platform_tests.rs`, `system/executable.rs`, `system/gpu.rs`, `system/cuda.rs`, `version/registry.rs`, `fsutil.rs` | anything `pub` or local to the crate |
 | CLI binary tests | `tests/cli_integration_test.rs`, 8 tests | the real executable, via `env!("CARGO_BIN_EXE_cudamgr")` (`:9-11`) |
 | Library integration | `tests/integration_test.rs`, 2 tests | the crate as a dependency (`:1-3`) |
-| Shell suites, outside `cargo test` | `tests/install-sh/run.sh`, `tests/install-ps1/run.sh` (CI job `installers, off their platforms`) | both installers: `install.sh` against a local server, `install.ps1` under `pwsh` against the real release files |
+| Shell suites, outside `cargo test` | `tests/install-sh/run.sh`, `tests/install-ps1/run.sh`, `tests/update/run.sh` (CI job `installers, off their platforms`) | both installers, and the self-updater: `install.sh` against a local server, `install.ps1` under `pwsh` against the real release files, `update` against a fake release tree where three of the five cases must refuse and write nothing |
 
 At the time of writing: 124 `#[test]` and 6 `#[tokio::test]` in `src/`, 10 in `tests/`. The CLI
 tests spawn the built binary rather than `cargo run`, which the module docstring justifies,

@@ -57,9 +57,42 @@ If the directory is not writable, the error says so before the download and poin
 - A real update, on a copy of the binary in a temporary directory: a build reporting
   `0.6.20` replaced itself with the published `0.6.21`, and the file then reported
   `0.6.21` with nothing left beside it.
+- `tests/update/run.sh` is the one that matters most, because it checks the absence of a
+  write rather than a message: three ways to be unverifiable, each of which must leave the
+  binary untouched and no temp file behind, plus one verified replacement that must run.
 - `tests/cli_integration_test.rs` holds the refusal: `update --json` without `--yes` exits
   non-zero with `kind: "cli"` and names both `--yes` and `--check`. No network needed, so
   it runs offline.
+
+## Mirrors, pinned tags, and what the checksum does not prove
+
+`CUDAMGR_BASE_URL` points `update` at a release tree that is not GitHub, with the same
+meaning as in `install.sh`: the directory must hold `SHA256SUMS` and the assets named in it.
+`CUDAMGR_VERSION` pins the tag, so a machine that must not move on its own can still fetch a
+known release, and a pin older than the running build is refused rather than installed over
+it. Both exist so a fleet can mirror once and install from the mirror, which is the shape of
+most corporate networks.
+
+A mirror is a trust decision, and the honest description is narrower than "verified". The
+mirror supplies the bytes **and** the digests, so the checksum proves the file arrived whole
+and is the one the mirror meant to serve. It cannot prove the mirror is honest, because a
+hostile mirror writes its own `SHA256SUMS`. The authenticity boundary is the default path:
+GitHub over TLS, where the digest we check came down with the release.
+
+Cleartext `http://` is refused for every host but loopback (`127.0.0.1`, `localhost`,
+`[::1]`), which is where a test server or a sidecar container lives. Those have no
+certificate to present, and pointing at one is already a statement about who you trust.
+
+`tests/update/run.sh` holds all of this still. It starts a local server over a fake release
+tree and drives the real binary, so each refusal is a claim with a command behind it:
+
+| Case | What must happen |
+|---|---|
+| A digest that does not match | exit non-zero, target byte for byte identical, no temp file left |
+| `SHA256SUMS` with no line for this asset | the same |
+| No `SHA256SUMS` at all | the same |
+| A correct digest | the binary is replaced, mode 755, and the new file runs |
+| `CUDAMGR_VERSION` older than the build | exit 0, "is the newest release", nothing written |
 
 ## Where the code is
 

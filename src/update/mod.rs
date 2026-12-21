@@ -26,6 +26,57 @@ use sha2::{Digest, Sha256};
 use crate::error::{CudaMgrError, CudaMgrResult, InstallError};
 
 const REPO: &str = "cudamgr/cudamgr";
+
+/// Where the assets for a tag come from.
+///
+/// `CUDAMGR_BASE_URL` overrides it, the same variable and the same meaning as in
+/// `install.sh`: a mirror is allowed to change where the bytes come from, never whether
+/// they are verified. It is also the seam the test suite uses to point the updater at a
+/// local server, which is the only way to prove offline that a bad digest is refused.
+pub fn base_for(tag: &str) -> String {
+    match std::env::var("CUDAMGR_BASE_URL") {
+        Ok(base) if !base.trim().is_empty() => base.trim_end_matches('/').to_string(),
+        _ => format!("https://github.com/{}/releases/download/{}", REPO, tag),
+    }
+}
+
+/// The client for a download, allowing cleartext only to this machine.
+///
+/// `build_client()` sets `https_only(true)`, and that is the rule everywhere else. A
+/// mirror on loopback is the one place it is wrong: a test server, or a sidecar serving a
+/// release to an air-gapped job, has no certificate to present, and the bytes are still
+/// checked against the digest in the same directory.
+///
+/// The trust boundary is worth stating plainly: a custom mirror supplies both the bytes
+/// and the digests, so the checksum protects against corruption and truncation, not
+/// against a hostile mirror. The default path, GitHub over TLS, is the authenticity
+/// boundary.
+fn client_for(base: &str) -> CudaMgrResult<reqwest::Client> {
+    let loopback = base.starts_with("http://127.0.0.1")
+        || base.starts_with("http://localhost")
+        || base.starts_with("http://[::1]");
+    if !loopback {
+        return crate::install::downloader::build_client();
+    }
+    reqwest::Client::builder()
+        .user_agent(concat!("cudamgr/", env!("CARGO_PKG_VERSION")))
+        .connect_timeout(std::time::Duration::from_secs(10))
+        .read_timeout(std::time::Duration::from_secs(60))
+        .build()
+        .map_err(|e| download_error(format!("could not build the update client: {}", e)))
+}
+
+/// A tag to update to instead of asking which one is newest.
+///
+/// `CUDAMGR_VERSION`, again matching `install.sh`. A pinned tag skips the network round
+/// trip that names the release, which is what makes the update testable offline and what
+/// an air-gapped mirror needs.
+fn pinned_tag() -> Option<String> {
+    std::env::var("CUDAMGR_VERSION")
+        .ok()
+        .map(|tag| tag.trim().to_string())
+        .filter(|tag| !tag.is_empty())
+}
 const REDIRECT_URL: &str = "https://github.com/cudamgr/cudamgr/releases/latest";
 const API_URL: &str = "https://api.github.com/repos/cudamgr/cudamgr/releases/latest";
 
@@ -240,7 +291,11 @@ pub async fn check(current: &str) -> Check {
             return check;
         }
     };
-    match latest_tag(&client).await {
+    let resolved = match pinned_tag() {
+        Some(tag) => Ok(tag),
+        None => latest_tag(&client).await,
+    };
+    match resolved {
         Ok(tag) => {
             check.update_available = is_newer(current, &tag);
             check.latest = Some(tag.trim_start_matches('v').to_string());
@@ -278,9 +333,22 @@ pub async fn run(current: &str, check_only: bool) -> CudaMgrResult<Outcome> {
         return Ok(outcome);
     }
 
-    let client = crate::install::downloader::build_client()?;
-    let base = format!("https://github.com/{}/releases/download/{}", REPO, tag);
+    install_from(&base_for(&tag), &asset, &path).await?;
+    Ok(Outcome {
+        updated: true,
+        ..outcome
+    })
+}
 
+/// Download `asset` from `base`, verify it against that directory's `SHA256SUMS`, and put
+/// it at `target`.
+///
+/// Separate from `run` because this is the part worth testing against a server that lies:
+/// the version comparison above it is arithmetic, and the replacement below it is a file
+/// operation, but "did we refuse bytes nobody signed for" is the one that decides whether
+/// a self-updater is safe to ship.
+pub async fn install_from(base: &str, asset: &str, target: &Path) -> CudaMgrResult<()> {
+    let client = client_for(base)?;
     let sums = client
         .get(format!("{}/SHA256SUMS", base))
         .send()
@@ -291,10 +359,10 @@ pub async fn run(current: &str, check_only: bool) -> CudaMgrResult<Outcome> {
         .text()
         .await
         .map_err(|e| download_error(format!("could not read SHA256SUMS: {}", e)))?;
-    let expected = checksum_for(&sums, &asset).ok_or_else(|| {
+    let expected = checksum_for(&sums, asset).ok_or_else(|| {
         download_error(format!(
-            "SHA256SUMS for {} has no entry for {}, so the download would be unverified",
-            latest, asset
+            "{} has no entry for {}, so the download would be unverified",
+            base, asset
         ))
     })?;
 
@@ -317,11 +385,7 @@ pub async fn run(current: &str, check_only: bool) -> CudaMgrResult<Outcome> {
         )));
     }
 
-    replace(&path, &bytes)?;
-    Ok(Outcome {
-        updated: true,
-        ..outcome
-    })
+    replace(target, &bytes)
 }
 
 /// Replace `target` with `bytes`, or leave it untouched.
