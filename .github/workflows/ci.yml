@@ -119,6 +119,15 @@ jobs:
         run: |
           CUDAMGR_BIN="$PWD/target/release/cudamgr" ./tests/env-safety/run.sh
 
+      # PowerShell is the dialect nobody here runs daily, and three bugs shipped in it at
+      # once while substring assertions passed: a hook that did not parse at all, PATH
+      # split on `;` off Windows, and `$env:Path` where the variable is `PATH`. pwsh is
+      # preinstalled on this image, so the scripts we print are parsed and executed here
+      # on every push.
+      - name: PowerShell parses what we print, and it activates
+        run: |
+          CUDAMGR_BIN="$PWD/target/release/cudamgr" ./tests/pwsh/run.sh
+
   installers:
     name: installers, off their platforms
     runs-on: ubuntu-latest

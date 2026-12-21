@@ -73,18 +73,31 @@ idempotent, which hid the bug: in fish, every `cd` ran the hook and appended ano
 0.6.7; the unit test now asserts the literal `'*<root>/*'` rather than the mere
 presence of `string match -v`, which is how it passed while broken.
 
-**PowerShell** (`:277-306`) keeps native separators, it builds `cuda_home.join("bin")`
-directly (`:281`), and emits three complete statements:
+**PowerShell** (`:277-361`) keeps native separators, it builds `cuda_home.join("bin")`
+directly, and emits three complete statements:
 
 ```powershell
 $env:CUDA_HOME = '<home>'
 $env:CUDA_PATH = $env:CUDA_HOME
-$env:Path = (@('<home>\bin') + ($env:Path -split ';' | Where-Object { $_ -and ($_ -notlike '<root>\*') -and ($_ -notlike '<root>/*') })) -join ';'
+$env:PATH = (@('<home>\bin') + ($env:PATH -split '<sep>' | Where-Object { $_ -and ($_ -notlike '<root>\*') -and ($_ -notlike '<root>/*') })) -join '<sep>'
 ```
 
-The two patterns (`:285-289`) strip both the native spelling this build writes and the
-forward-slash spelling earlier builds wrote. `LD_LIBRARY_PATH` is deliberately absent
-(`powershell_env_uses_env_drive_syntax`, `:507`).
+Three details there are not cosmetic, and all three were shipped wrong at once:
+
+- `$env:PATH`, not `$env:Path`. Environment variable names are case sensitive everywhere
+  except Windows, so the lowercase spelling set a variable nothing reads on Linux and
+  macOS: PowerShell there reported success and changed nothing.
+- `<sep>` is `;` on Windows and `:` elsewhere, decided by `cfg!(windows)` in the renderer.
+  Hardcoding `;` merged every existing entry into one on Linux and macOS, breaking the
+  user's whole session rather than one command.
+- The two patterns strip both the native spelling this build writes and the forward-slash
+  spelling earlier builds wrote. `LD_LIBRARY_PATH` is deliberately absent
+  (`powershell_env_uses_env_drive_syntax`).
+
+`tests/pwsh/run.sh` is the guard. It parses both rendered scripts with a real `pwsh`,
+executes the activation, and checks that `PATH` grew by exactly one entry, kept `/usr/bin`,
+and did not gain a second copy when applied twice. It runs in the `shells` CI job on every
+push, because `pwsh` is preinstalled on the ubuntu image.
 
 ## Quoting
 
@@ -110,9 +123,17 @@ and prepends itself to `PROMPT_COMMAND` (`:324`); **zsh** installs the same func
 (`:345-361`).
 
 `2>/dev/null` is load-bearing in every POSIX hook: diagnostics go to stderr, the hook evaluates
-stdout, so a failure must not become shell code. On PowerShell the spelling is `2>$null`
-(`:350`). `2>/dev/null` is a *file path* there and the hook errors on every `cd` (audit W-07,
-`powershell_hook_has_no_posix_redirection` at `:722`).
+stdout, so a failure must not become shell code. On PowerShell the spelling is `2>$null`.
+`2>/dev/null` is a *file path* there and the hook errors on every `cd` (audit W-07,
+`powershell_hook_has_no_posix_redirection`).
+
+**The hook command needs `&`.** The PowerShell hook emits `& 'cudamgr' env --shell
+powershell 2>$null | Invoke-Expression`. Without the call operator, `'cudamgr' env` is a
+quoted string followed by a bare word, which is a parse error, so a `$PROFILE` that sourced
+the hook printed an error on every new session and the hook never ran. It shipped that way
+for two minor releases; `powershell_hook_has_no_posix_redirection` asserted on substrings
+and passed the whole time. The reason it could not be seen here is that nobody on this
+project opens PowerShell, which is exactly why the parse now runs in CI on every push.
 
 ## Why it must be safe to evaluate twice
 

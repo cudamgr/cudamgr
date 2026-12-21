@@ -331,17 +331,24 @@ set -gx LD_LIBRARY_PATH {lib_q} (string match -v -- {root_pat} $LD_LIBRARY_PATH)
             // Invoke-Expression` hands the pipeline one string per line, so a
             // parenthesised expression split across lines is never reassembled
             // into anything PowerShell can parse.
+            // PowerShell splits PATH on `;` on Windows and on `:` everywhere else,
+            // because it follows the platform. Hardcoding `;` meant a pwsh user on
+            // Linux or macOS got every existing entry merged into one, which breaks
+            // their session rather than just this tool. The separator is decided here,
+            // where the platform is known, not by the shell that reads it.
+            let sep = if cfg!(windows) { ";" } else { ":" };
             format!(
                 r#"# cudamgr: activate CUDA at {home}
 $env:CUDA_HOME = {home_q}
 $env:CUDA_PATH = $env:CUDA_HOME
-$env:Path = (@({bin_q}) + ($env:Path -split ';' | Where-Object {{ $_ -and ($_ -notlike {native_pat_q}) -and ($_ -notlike {posix_pat_q}) }})) -join ';'
+$env:PATH = (@({bin_q}) + ($env:PATH -split '{sep}' | Where-Object {{ $_ -and ($_ -notlike {native_pat_q}) -and ($_ -notlike {posix_pat_q}) }})) -join '{sep}'
 "#,
                 home = comment_safe(&home),
                 home_q = quote_powershell(&home),
                 bin_q = quote_powershell(&bin_native.to_string_lossy()),
                 native_pat_q = quote_powershell(&native_pat),
                 posix_pat_q = quote_powershell(&posix_pat),
+                sep = sep,
             )
         }
         Shell::Github => {
@@ -414,12 +421,16 @@ __cudamgr_hook
 "#,
             exe = quote_posix(exe),
         ),
+        // `& {exe}` is the call operator. Without it a quoted path is a string value, and
+        // `'cudamgr' env` is a parse error, which is what shipped: a profile that sourced
+        // the hook printed an error on every new PowerShell session and the hook never
+        // ran. Found by parsing this output with pwsh 7.7.1, now a test.
         Shell::Pwsh => format!(
             r#"# cudamgr shell hook - add this to $PROFILE
 function global:__cudamgr_hook {{
     if ($global:__cudamgr_last_pwd -ne $PWD.Path) {{
         $global:__cudamgr_last_pwd = $PWD.Path
-        {exe} env --shell powershell 2>$null | Invoke-Expression
+        & {exe} env --shell powershell 2>$null | Invoke-Expression
     }}
 }}
 function global:Set-Location {{
@@ -583,7 +594,7 @@ mod tests {
         let rendered = render_env(home, root, Shell::Pwsh);
 
         assert!(rendered.contains("$env:CUDA_HOME = 'C:\\Users\\me\\"));
-        assert!(rendered.contains("$env:Path"));
+        assert!(rendered.contains("$env:PATH"));
         // Windows has no LD_LIBRARY_PATH; emitting it would be noise.
         assert!(!rendered.contains("LD_LIBRARY_PATH"));
     }
@@ -665,7 +676,7 @@ mod tests {
 
     /// Apply the filter the payload performs, so idempotency can be checked
     /// without a PowerShell host:
-    /// `(@($bin) + ($env:Path -split ';' | ? { $_ -and ($_ -notlike …) })) -join ';'`.
+    /// `(@($bin) + ($env:PATH -split ';' | ? { $_ -and ($_ -notlike …) })) -join ';'`.
     fn apply_activation(existing_path: &str, bin: &str, patterns: &[String]) -> String {
         let mut entries = vec![bin.to_string()];
         entries.extend(
@@ -688,7 +699,7 @@ mod tests {
 
     /// `cudamgr env --shell powershell | Invoke-Expression` feeds the pipeline one
     /// string per line, so every line must be a complete statement. The old
-    /// payload spread `$env:Path = (…)` over five lines and IEX could never use it.
+    /// payload spread `$env:PATH = (…)` over five lines and IEX could never use it.
     #[test]
     fn powershell_payload_is_one_complete_statement_per_line() {
         let rendered = render_env(
@@ -718,11 +729,18 @@ mod tests {
 
         let path_line = rendered
             .lines()
-            .find(|line| line.starts_with("$env:Path = "))
+            .find(|line| line.starts_with("$env:PATH = "))
             .expect("PATH assignment");
         assert!(path_line.contains("@("), "{path_line}");
-        assert!(path_line.contains("-join ';'"), "{path_line}");
-        assert!(path_line.contains("$env:Path -split ';'"), "{path_line}");
+        // The separator follows the platform, so this assertion must too: PowerShell on
+        // Linux splits on `:`, and asserting `;` there is what made the hardcoded
+        // separator look correct for so long.
+        let sep = if cfg!(windows) { ";" } else { ":" };
+        assert!(path_line.contains(&format!("-join '{sep}'")), "{path_line}");
+        assert!(
+            path_line.contains(&format!("$env:PATH -split '{sep}'")),
+            "{path_line}"
+        );
     }
 
     /// The pattern has to match the entries this tool writes. Escaping for the
@@ -805,6 +823,89 @@ mod tests {
         assert!(!hook.contains("2>/"), "POSIX redirection in {hook}");
         assert!(hook.contains("2>$null"), "{hook}");
         assert!(hook.contains("env --shell powershell"), "{hook}");
+    }
+
+    /// PowerShell is the one dialect nobody here runs day to day, so the rendered hook
+    /// is handed to a real parser when one is installed.
+    ///
+    /// This is not belt and braces. The hook shipped `'cudamgr' env ...` for two minor
+    /// releases: a quoted string followed by a bare word, which is a parse error, so a
+    /// profile that sourced it printed an error on every new PowerShell session and the
+    /// hook never ran. `powershell_hook_has_no_posix_redirection` asserted on substrings
+    /// and passed the whole time. Only a parser can tell you a script is a script.
+    #[test]
+    fn the_powershell_hook_and_activation_parse_in_a_real_powershell() {
+        let dir = std::env::temp_dir().join(format!(
+            "cudamgr-pwsh-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        std::fs::create_dir_all(&dir).ok();
+        let hook = dir.join("hook.ps1");
+        let env = dir.join("env.ps1");
+        std::fs::write(&hook, render_hook(Shell::Pwsh, "cudamgr")).expect("write hook");
+        std::fs::write(
+            &env,
+            render_env(
+                Path::new("/tmp/cuda/12.6.3"),
+                Path::new("/tmp/cuda"),
+                Shell::Pwsh,
+            ),
+        )
+        .expect("write env");
+
+        let check = |path: &std::path::Path| {
+            let script = format!(
+                "$null = [scriptblock]::Create((Get-Content -Raw -LiteralPath '{}'))",
+                path.display()
+            );
+            std::process::Command::new("pwsh")
+                .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+                .output()
+        };
+
+        let hook_result = check(&hook);
+        let env_result = check(&env);
+        let _ = std::fs::remove_dir_all(&dir);
+
+        let (Ok(hook_output), Ok(env_output)) = (hook_result, env_result) else {
+            // No pwsh on this host. Skipped rather than passed: the `shells` CI job runs
+            // both parses on every push, and PowerShell is installed there.
+            return;
+        };
+        assert!(
+            hook_output.status.success(),
+            "the hook does not parse: {}",
+            String::from_utf8_lossy(&hook_output.stderr)
+        );
+        assert!(
+            env_output.status.success(),
+            "the activation code does not parse: {}",
+            String::from_utf8_lossy(&env_output.stderr)
+        );
+    }
+
+    /// A shell that is not the platform's own still splits PATH the way the platform
+    /// does. PowerShell on Linux and macOS is a real thing, and the emitted code used to
+    /// hardcode `;`, which merged every PATH entry into one there.
+    #[test]
+    fn powershell_uses_the_platform_path_separator() {
+        let code = render_env(
+            Path::new("/tmp/cuda/12.6.3"),
+            Path::new("/tmp/cuda"),
+            Shell::Pwsh,
+        );
+        let expected = if cfg!(windows) { "';'" } else { "':'" };
+        let wrong = if cfg!(windows) { "':'" } else { "';'" };
+        assert!(
+            code.contains(&format!("-split {expected}"))
+                && code.contains(&format!("-join {expected}")),
+            "expected the {expected} separator: {code}"
+        );
+        assert!(
+            !code.contains(&format!("-split {wrong}")),
+            "the other platform's separator is present: {code}"
+        );
     }
 
     /// The `github` dialect is read by a runner as a literal env file, so the one
@@ -1021,8 +1122,8 @@ mod tests {
 
         let pwsh = render_hook(Shell::Pwsh, hostile);
         assert!(
-            pwsh.contains("'/tmp/x$(touch PWNED)' env --shell powershell"),
-            "got: {pwsh}"
+            pwsh.contains("& '/tmp/x$(touch PWNED)' env --shell powershell"),
+            "the path must be quoted and invoked with the call operator: {pwsh}"
         );
     }
 

@@ -6,6 +6,28 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- `cudamgr init powershell` printed a hook that is not valid PowerShell:
+  `'cudamgr' env --shell powershell` is a quoted string followed by a bare word. A profile
+  that sourced it printed a parse error on every new session and the hook never ran. It
+  needs the call operator, `& 'cudamgr' env ...`. Shipped in this state for two minor
+  releases because every assertion on that output looked for substrings, not a parse.
+- The PowerShell activation split `PATH` on `;` on every platform. PowerShell follows the
+  platform and uses `:` on Linux and macOS, so the first activation merged the user's whole
+  `PATH` into one entry. The separator is now decided by the renderer.
+- The PowerShell activation assigned `$env:Path`. Environment variable names are case
+  sensitive off Windows, so it set a variable nothing reads and the activation did nothing
+  there. It uses `$env:PATH`.
+
+### Added
+
+- `tests/pwsh/run.sh`, run by the `shells` CI job on every push: parses both rendered
+  PowerShell scripts with a real `pwsh`, executes the activation, and checks that `PATH`
+  grew by one entry, kept its existing entries, and does not gain a second copy when
+  applied twice. Each of the three bugs above was re-introduced to confirm the harness
+  fails on it, by name.
+
 ## [0.6.20] - 2026-12-21
 
 ### Added

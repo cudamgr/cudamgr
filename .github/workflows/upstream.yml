@@ -6,6 +6,10 @@ name: Upstream still works
 # a manifest changes shape, or the runner image ships a host compiler the toolkit
 # refuses, and all three of those break users before they break us.
 #
+# The second job does the same on Windows, where nothing has ever installed a real
+# toolkit: it checks that the archive selection, the extraction, nvcc.exe, the cudart DLL
+# and the PowerShell we emit all work on the platform we ship a .exe for.
+#
 # It is weekly rather than per push because it costs a bandwidth download on someone
 # else's infrastructure and because upstream does not change between two commits.
 
@@ -156,6 +160,176 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: upstream-evidence
+          path: |
+            ${{ runner.temp }}/*.json
+          retention-days: 7
+
+  windows-install:
+    name: install on Windows, then activate it in PowerShell
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust Cache
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build
+        run: cargo build --release --locked
+
+      - name: Install a real toolkit from NVIDIA
+        # No sandbox here on purpose. `dirs::home_dir()` on Windows reads a Win32 known
+        # folder, not an environment variable, so the only honest option is the profile
+        # the user would get. The runner is disposable, which is what makes that safe and
+        # what makes this the closest thing to a real install we can run unattended.
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $bin = "$PWD\target\release\cudamgr.exe"
+          $start = Get-Date
+          & $bin install $env:CUDA_VERSION --minimal --yes
+          if ($LASTEXITCODE -ne 0) { throw "install exited $LASTEXITCODE" }
+          $seconds = [int]((Get-Date) - $start).TotalSeconds
+          $tree = Join-Path $env:USERPROFILE ".cudamgr\versions\$env:CUDA_VERSION"
+          $size = "{0:N0} MB" -f ((Get-ChildItem $tree -Recurse -File |
+            Measure-Object -Property Length -Sum).Sum / 1MB)
+          Write-Host "installed $env:CUDA_VERSION in ${seconds}s, $size on disk"
+          "`n### install (windows)`n`n| what | value |`n|---|---|`n| version | ``$env:CUDA_VERSION`` |`n| wall clock | ${seconds}s |`n| on disk | $size |" |
+            Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+
+      - name: list finds it, under the profile
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $bin = "$PWD\target\release\cudamgr.exe"
+          & $bin list --json > "$env:RUNNER_TEMP\list.json"
+          if ($LASTEXITCODE -ne 0) { throw "list exited $LASTEXITCODE" }
+          $doc = Get-Content "$env:RUNNER_TEMP\list.json" -Raw | ConvertFrom-Json
+          if (-not $doc.ok) { throw "list reported not ok" }
+          $entry = $doc.data.installed | Where-Object { $_.version -eq $env:CUDA_VERSION }
+          if (-not $entry) { throw "$env:CUDA_VERSION is not in list" }
+          if (-not $entry.path.StartsWith($env:USERPROFILE)) {
+            throw "installed outside the profile: $($entry.path)"
+          }
+          Write-Host "listed $($entry.version) at $($entry.path)"
+
+      - name: Every file check passes, nvcc.exe included
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $bin = "$PWD\target\release\cudamgr.exe"
+          & $bin verify $env:CUDA_VERSION --json > "$env:RUNNER_TEMP\verify.json"
+          if ($LASTEXITCODE -ne 0) {
+            Get-Content "$env:RUNNER_TEMP\verify.json" -Raw
+            throw "verify exited $LASTEXITCODE"
+          }
+          $doc = Get-Content "$env:RUNNER_TEMP\verify.json" -Raw | ConvertFrom-Json
+          if (-not $doc.ok) { throw "verify reported not ok" }
+          $doc.data.checks | ForEach-Object {
+            Write-Host ("  {0,-8} {1}  {2}" -f $(if ($_.ok) { "ok" } else { "FAIL" }), $_.name, $_.detail)
+          }
+          if (-not ($doc.data.checks | Where-Object { $_.name -eq "nvcc" -and $_.ok })) {
+            throw "the nvcc check did not pass"
+          }
+          if (-not ($doc.data.checks | Where-Object { $_.name -eq "runtime" -and $_.ok })) {
+            throw "the runtime DLL check did not pass"
+          }
+
+      - name: The activation code is real PowerShell, and it works
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $bin = "$PWD\target\release\cudamgr.exe"
+          & $bin use $env:CUDA_VERSION
+          if ($LASTEXITCODE -ne 0) { throw "use exited $LASTEXITCODE" }
+
+          # Parse it first: a syntax error here is what a user would see on every prompt.
+          $code = (& $bin env --shell powershell) -join "`n"
+          $null = [scriptblock]::Create($code)
+          Invoke-Expression $code
+
+          if (-not $env:CUDA_PATH -or -not $env:CUDA_PATH.Contains($env:CUDA_VERSION)) {
+            throw "CUDA_PATH is '$env:CUDA_PATH', expected the version"
+          }
+          if (-not ($env:PATH -split ';' | Where-Object { $_ -and $_.Contains($env:CUDA_VERSION) })) {
+            throw "PATH has no entry for $env:CUDA_VERSION"
+          }
+          $nvcc = (& nvcc --version) -join "`n"
+          if ($LASTEXITCODE -ne 0) { throw "nvcc on PATH exited $LASTEXITCODE" }
+          if ($nvcc -notmatch "release $($env:CUDA_VERSION.Split('.')[0..1] -join '.')") {
+            throw "nvcc did not report the installed release: $nvcc"
+          }
+          Write-Host "activation worked, nvcc reports: $(($nvcc -split "`n")[-1])"
+
+      - name: The profile hook is valid PowerShell
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $bin = "$PWD\target\release\cudamgr.exe"
+          $hook = Join-Path $env:RUNNER_TEMP "hook.ps1"
+          & $bin init powershell | Out-File -FilePath $hook -Encoding utf8
+          if ($LASTEXITCODE -ne 0) { throw "init exited $LASTEXITCODE" }
+
+          if (-not (Get-Command __cudamgr_hook -ErrorAction SilentlyContinue)) {
+            . $hook
+          }
+          if (-not (Get-Command __cudamgr_hook -ErrorAction SilentlyContinue)) {
+            throw "sourcing the hook did not define __cudamgr_hook"
+          }
+          # The hook overrides Set-Location, so changing directory is the real test:
+          # it has to keep working and has to activate the pinned version.
+          Push-Location $env:RUNNER_TEMP
+          try {
+            Set-Location $PWD.Path
+            if (-not $env:CUDA_PATH) { throw "the hook did not activate anything" }
+            Write-Host "hook ran on Set-Location, CUDA_PATH=$env:CUDA_PATH"
+          } finally {
+            Pop-Location
+          }
+
+      - name: Compile a kernel if a host compiler is reachable
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $bin = "$PWD\target\release\cudamgr.exe"
+          $cl = Get-Command cl.exe -ErrorAction SilentlyContinue
+          if (-not $cl) {
+            # nvcc needs cl.exe on PATH, which on a runner means loading the VS
+            # environment. That is a separate thing to get right, so this step reports
+            # rather than gates: everything above already proves the toolkit works.
+            Write-Host "::warning::cl.exe is not on PATH, so the kernel compile was not attempted on Windows"
+            return
+          }
+          Write-Host "host compiler: $((& cl.exe 2>&1 | Select-Object -First 1))"
+          $start = Get-Date
+          & $bin verify $env:CUDA_VERSION --compile --json > "$env:RUNNER_TEMP\compile.json"
+          $code = $LASTEXITCODE
+          $doc = Get-Content "$env:RUNNER_TEMP\compile.json" -Raw | ConvertFrom-Json
+          $compile = $doc.data.checks | Where-Object { $_.name -eq "compile" }
+          if ($code -eq 0 -and $doc.ok -and $doc.data.compiled) {
+            $seconds = [int]((Get-Date) - $start).TotalSeconds
+            Write-Host "compiled in ${seconds}s: $($compile.detail)"
+            "`n### compile (windows)`n`n$($compile.detail)" |
+              Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+            return
+          }
+          # CUDA 12.6 refuses an MSVC newer than it knows, the same way it refuses a new
+          # gcc. That is a host fact, not a broken install, so it is reported and the
+          # install checks above stay the gate.
+          if ($compile.detail -match "unsupported|too new") {
+            Write-Host "::warning::$($compile.detail)"
+            return
+          }
+          throw "compile failed: $($compile.detail)"
+
+      - name: Keep the evidence when a step fails
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: upstream-evidence-windows
           path: |
             ${{ runner.temp }}/*.json
           retention-days: 7

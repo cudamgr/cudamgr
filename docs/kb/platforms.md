@@ -226,8 +226,16 @@ redistributable.
 Wine is not Windows and this does not pretend otherwise: it closes "never
 executed", not "verified on Windows".
 
+**Backed by a real run in a real PowerShell:** the scripts we print for Windows are now
+parsed and executed by `pwsh` 7.7.1, locally and in CI (`tests/pwsh/run.sh`, the `shells`
+job). That found three bugs that had shipped and passed every substring assertion: the
+`$PROFILE` hook did not parse at all (`'cudamgr' env` without the call operator), the
+activation split `PATH` on `;` regardless of platform, and it assigned `$env:Path`, which
+is a different variable from `PATH` off Windows. The guard executes the activation and
+checks that `PATH` grew by one, kept its existing entries, and is idempotent.
+
 **Not backed by any run:** those same writes against a *live* `HKCU\Environment`
-that something else also mutates, PowerShell parsing what we emit, a real GPU, and
+that something else also mutates, a real GPU, and
 `install.ps1` on a real Windows machine where the registry provider is real rather
 than mocked. `LAUNCH.md:44-56` says this directly, and `docs/audits/windows.md:6-13`
 records that the audit host had no Windows machine, no PowerShell and no GPU. A

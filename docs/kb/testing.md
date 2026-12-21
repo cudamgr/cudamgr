@@ -115,6 +115,11 @@ directories, so deleting them is a complete cleanup.
 
 ## Hostile input, and the bug it found on day one
 
+`tests/pwsh/run.sh` parses and executes the PowerShell we print, in a real `pwsh`. It
+exists because three bugs shipped in that surface at once, none of which any substring
+assertion could see: a hook that did not parse, `PATH` split on the wrong separator, and
+the wrong case for `PATH`. The `shells` job runs it on every push.
+
 `tests/adversarial.rs` is the layer between examples and a fuzzer. It feeds truncations
 and pseudo-random bytes to the parsers that read things this program does not control:
 NVIDIA's index, `registry.json`, and version strings in it. The generator is 12 lines of
