@@ -6,6 +6,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+**Objective:** The first ten minutes are written down and checked against the binary, so a new user is not reading a stale page.
+
+### Added
+
+- [docs/first-run.md](docs/first-run.md): driver check, version choice, install, activation,
+  the `verify --compile` proof, per project pins, and a table of the messages that actually
+  appear when a host is wrong. Quoted output is from a real run on this machine, including the
+  glibc and GCC warnings, not invented.
+- `tests/docs_commands_test.rs` keeps it honest: every `cudamgr` command in the page must exist
+  in `--help`, every flag must appear in that command's help, and every relative link must
+  resolve. It found the page's `--minimal` and `--compile` claims true, and failed on purpose
+  when one was changed to a flag the binary does not have.
+
 ## [0.7.3] - 2026-12-21
 
 **Objective:** When nvcc refuses the compiler on Windows, cudamgr names the compiler it found and the command that selects one nvcc accepts.

@@ -88,6 +88,11 @@ cargo install --path .        # from a checkout
 Both scripts download a prebuilt binary from GitHub Releases, verify its published SHA256, and drop
 it in `~/.local/bin` (or `%LOCALAPPDATA%\cudamgr\bin`). No Rust toolchain needed.
 
+New to CUDA toolkits, or to this machine? [docs/first-run.md](docs/first-run.md) walks the whole
+first ten minutes: what `doctor` is telling you, which version your driver allows, the install,
+the activation, and the failure messages that actually appear. Every command in it is checked
+against the binary's own help by `tests/docs_commands_test.rs`, so the page cannot drift.
+
 Every release from 0.7.0 is signed, and the signature is checked before a digest is read: a
 checksum that travels with the binary it describes only proves the download arrived whole, not
 who made it. The key is pinned in `release-keys/cudamgr-release.pem`, and you can check a release
