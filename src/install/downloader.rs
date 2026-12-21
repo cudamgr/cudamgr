@@ -182,6 +182,90 @@ pub fn proxy_hint_line() -> Option<String> {
     Some(hint)
 }
 
+/// Places the major Linux distributions keep a PEM bundle rustls can load.
+///
+/// The list is the same set `openssl-probe` searches, which is what
+/// `rustls-native-certs` uses, so "none of these exist" really does mean the
+/// system store is empty and not just stored somewhere unusual.
+const CA_BUNDLE_PATHS: &[&str] = &[
+    "/etc/ssl/certs/ca-certificates.crt", // Debian, Ubuntu
+    "/etc/pki/tls/certs/ca-bundle.crt",   // Fedora, RHEL, Amazon
+    "/etc/ssl/ca-bundle.pem",             // openSUSE
+    "/etc/pki/tls/cacert.pem",            // OpenELEC
+    "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem", // CentOS, Red Hat
+    "/etc/ssl/cert.pem",                  // Alpine, LibreSSL
+];
+
+/// True when `path` is a file with bytes in it.
+///
+/// A dangling symlink, an empty placeholder and a missing file all count as
+/// absent: TLS cannot load a certificate out of any of them, and minimal images
+/// produce all three (Alpine ships `/etc/ssl/cert.pem` as a symlink that only
+/// resolves once `ca-certificates-bundle` is installed).
+fn bundle_is_usable(path: &Path) -> bool {
+    std::fs::metadata(path).is_ok_and(|meta| meta.is_file() && meta.len() > 0)
+}
+
+/// True when at least one candidate path holds a usable bundle.
+fn any_bundle_usable<'a>(paths: impl IntoIterator<Item = &'a Path>) -> bool {
+    paths.into_iter().any(bundle_is_usable)
+}
+
+/// The certificate file named by `SSL_CERT_FILE`/`ssl_cert_file`, when set.
+///
+/// rustls-native-certs reads this variable, which makes it the portable way to
+/// hand a container a bundle it does not have: bind mount a single file and point
+/// the variable at it. `cudamgr` reads it for the same reason, so a machine that
+/// works because of it is not reported as broken.
+fn explicit_ca_bundle() -> Option<PathBuf> {
+    ["SSL_CERT_FILE", "ssl_cert_file"]
+        .iter()
+        .find_map(std::env::var_os)
+        .map(PathBuf::from)
+}
+
+/// The decision `trust_store_is_empty` makes, with the environment passed in so a
+/// test can describe a machine it is not running on.
+fn trust_store_is_empty_with(explicit: Option<&Path>, candidates: &[&str]) -> bool {
+    if explicit.is_some_and(bundle_is_usable) {
+        return false;
+    }
+    !any_bundle_usable(candidates.iter().map(Path::new))
+}
+
+/// True when this machine appears to have no CA certificates at all.
+///
+/// Only Unix is probed: Windows and macOS verify against the OS store, which
+/// exists on every install, so a missing file on disk there means nothing.
+fn trust_store_is_empty() -> bool {
+    if cfg!(not(unix)) {
+        return false;
+    }
+    let explicit = explicit_ca_bundle();
+    trust_store_is_empty_with(explicit.as_deref(), CA_BUNDLE_PATHS)
+}
+
+/// One line explaining that TLS failed because there are no CA certificates.
+///
+/// `build_client` now trusts the webpki root store as well as the native one, so
+/// an image without `ca-certificates` downloads fine and this hint is not the
+/// difference between working and broken. What it still catches is the machine
+/// whose proxy re-signs TLS with an internal CA that was never installed: there
+/// the error is the same "error sending request", and "the trust store is empty"
+/// is the sentence that turns it into an action.
+///
+/// Returns `None` when a bundle exists, because then the cause is something else
+/// and guessing would only mislead.
+pub fn ca_bundle_hint_line() -> Option<String> {
+    if !trust_store_is_empty() {
+        return None;
+    }
+    Some(format!(
+        "CA certificates: this system has no readable certificate bundle (looked for {}), so TLS cannot verify developer.download.nvidia.com. Install the ca-certificates package, or set SSL_CERT_FILE to a mounted bundle.",
+        CA_BUNDLE_PATHS[0]
+    ))
+}
+
 /// Package downloader with progress tracking and SHA256 verification.
 pub struct PackageDownloader {
     client: reqwest::Client,
@@ -1107,6 +1191,79 @@ mod tests {
         let missing = std::env::temp_dir().join("cudamgr_dl_does_not_exist_xyz");
         let _ = std::fs::remove_file(&missing);
         assert!(verify_sha256(&missing, &"a".repeat(64)).is_err());
+    }
+
+    /// A minimal image is exactly the case this probe exists for, and every part
+    /// of it is a filesystem fact, so the test can build those facts.
+    #[test]
+    fn an_empty_or_dangling_bundle_counts_as_no_bundle() {
+        let good = temp_file("ca_good", b"-----BEGIN CERTIFICATE-----\n");
+        let empty = temp_file("ca_empty", b"");
+
+        assert!(bundle_is_usable(&good), "a non-empty file is a bundle");
+        assert!(
+            !bundle_is_usable(&empty),
+            "an empty placeholder cannot verify anything, and a zero-byte file is what a failed install leaves behind"
+        );
+        assert!(
+            !bundle_is_usable(&std::env::temp_dir().join("cudamgr_dl_no_such_bundle")),
+            "a missing path is not a bundle"
+        );
+
+        // A dangling symlink is how Alpine ships /etc/ssl/cert.pem before
+        // ca-certificates-bundle is installed.
+        let link = std::env::temp_dir().join(format!("cudamgr_dl_dangling_{}", std::process::id()));
+        let _ = std::fs::remove_file(&link);
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(std::env::temp_dir().join("cudamgr_dl_nope"), &link)
+            .expect("create dangling symlink");
+        #[cfg(unix)]
+        assert!(
+            !bundle_is_usable(&link),
+            "a dangling symlink is not a bundle"
+        );
+
+        let _ = std::fs::remove_file(&good);
+        let _ = std::fs::remove_file(&empty);
+        let _ = std::fs::remove_file(&link);
+    }
+
+    /// The hint has to be silent on a healthy machine: a wrong "install
+    /// ca-certificates" sends the user after the wrong problem.
+    #[test]
+    fn the_trust_store_probe_finds_any_usable_candidate() {
+        let good = temp_file("ca_candidate", b"cert");
+        let empty = temp_file("ca_candidate_empty", b"");
+        let missing = std::env::temp_dir().join("cudamgr_dl_missing_candidate");
+        let good_s = good.to_string_lossy().into_owned();
+        let empty_s = empty.to_string_lossy().into_owned();
+        let missing_s = missing.to_string_lossy().into_owned();
+
+        // Nothing readable anywhere.
+        assert!(
+            trust_store_is_empty_with(None, &[missing_s.as_str(), empty_s.as_str()]),
+            "no usable candidate means the store is empty"
+        );
+
+        // One usable candidate is enough, even when others are broken.
+        assert!(
+            !trust_store_is_empty_with(None, &[missing_s.as_str(), good_s.as_str()]),
+            "one readable bundle means TLS has something to verify against"
+        );
+
+        // SSL_CERT_FILE pointing at nothing does not rescue the machine, and
+        // pointing at a real file does even when every default path is missing.
+        assert!(
+            trust_store_is_empty_with(Some(&missing), &[missing_s.as_str()]),
+            "an SSL_CERT_FILE that does not exist cannot be read"
+        );
+        assert!(
+            !trust_store_is_empty_with(Some(&good), &[missing_s.as_str()]),
+            "SSL_CERT_FILE is how a read-only container is handed a bundle"
+        );
+
+        let _ = std::fs::remove_file(&good);
+        let _ = std::fs::remove_file(&empty);
     }
 }
 

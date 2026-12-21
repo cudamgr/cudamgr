@@ -75,6 +75,28 @@ older spelling of the same thing and still works. Without either, `/dev/nvidia0`
 and no CUDA program inside can open the device, which is a runtime fact rather than a
 CudaMgr one.
 
+## Downloading inside a minimal image
+
+`ubuntu:24.04` has no `/etc/ssl/certs`. Until 0.7.7 that turned every download in a
+container into `error sending request`, which looks like a network outage and is not
+one: TLS had no certificate to verify NVIDIA against. Measured on 2026-12-21 with a
+non-root user and a bind-mounted state directory, before and after the fix:
+
+```
+before: Last error: Download failed: Fetch manifest: error sending request for url (...)
+after:  Download   82.5 MB across 6 components
+        ℹ️  Dry run: nothing was downloaded.
+```
+
+The client now trusts the built-in Mozilla roots in addition to the native store, so
+NVIDIA's own certificate verifies without `ca-certificates`. A real
+`install 12.6 --minimal` in that image, as a non-root user, then passed all five
+`verify 12.6` checks including `nvcc ... release 12.6, V12.6.85`.
+
+A proxy that re-signs TLS with an internal CA still needs that CA installed, and the
+failure now names the missing bundle instead of only the URL. Details and the mount
+that works on Arch hosts are in `docs/kb/network.md`.
+
 ## The one thing containers do not fix
 
 The image's libc still has to be able to parse the toolkit's headers. `ubuntu:24.04` ships

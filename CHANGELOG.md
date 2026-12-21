@@ -6,6 +6,35 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.7.7] - 2026-12-21
+
+**Objective:** A toolkit download inside a minimal container works, and a certificate problem names itself instead of looking like a network outage.
+
+### Fixed
+
+- **Every download failed in an image that ships no certificates, with a message that blamed
+  the network.** `ubuntu:24.04` has no `/etc/ssl/certs` until `ca-certificates` is installed,
+  so TLS had nothing to verify NVIDIA against and reqwest reported `error sending request`.
+  Measured with `--gpus all`, a non-root user and a bind-mounted state directory: the plan
+  failed before a byte moved. The client now loads the built-in Mozilla root store alongside
+  the operating system store, so NVIDIA's own certificate verifies in an image that carries
+  none, while a corporate CA installed in the system store keeps working exactly as before.
+  The same command in the same image now prints `Download 82.5 MB across 6 components`, and a
+  real `install 12.6 --minimal` followed by `verify 12.6` passes all five checks.
+
+### Added
+
+- A transport failure now also checks whether the machine has a readable certificate bundle
+  (the six distribution paths, plus `SSL_CERT_FILE`) and says so when it does not. That is the
+  residual case a built-in root store cannot cover: a proxy that re-signs TLS with an internal
+  CA. The line stays silent when a bundle exists, because a wrong "install ca-certificates"
+  costs more than saying nothing. Unit tests cover a missing file, an empty placeholder and a
+  dangling symlink, which is how Alpine ships `/etc/ssl/cert.pem` before its bundle package.
+- `docs/kb/network.md` has a Certificates section with the measurement, both root stores, and
+  the mount that is needed on Arch and CachyOS hosts, where `/etc/ssl/certs/ca-certificates.crt`
+  is a symlink into `/etc/ca-certificates` and mounting only the first directory leaves TLS
+  broken the same way.
+
 ## [0.7.6] - 2026-12-21
 
 **Objective:** Inside a GPU container, `doctor` sees the driver instead of telling you to install one you already have.

@@ -74,6 +74,13 @@ fn report(error: &CudaMgrError) {
         if let Some(hint) = cudamgr::install::downloader::proxy_hint_line() {
             eprintln!("  {}", hint);
         }
+        // The other transport failure a user cannot see the cause of: TLS has no
+        // certificate to verify against. The built-in root store covers images
+        // that ship no certificates, so this now mostly catches a proxy that
+        // re-signs TLS with an internal CA.
+        if let Some(hint) = cudamgr::install::downloader::ca_bundle_hint_line() {
+            eprintln!("  {}", hint);
+        }
     }
 }
 

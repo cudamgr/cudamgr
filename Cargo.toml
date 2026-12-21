@@ -1,6 +1,6 @@
 [package]
 name = "cudamgr"
-version = "0.7.6"
+version = "0.7.7"
 edition = "2021"
 rust-version = "1.89"
 license = "Apache-2.0"
@@ -55,9 +55,17 @@ serde = { version = "1.0", features = ["derive"] }
 thiserror = "1.0"
 # rustls instead of native-tls: no OpenSSL headers needed to build, and no
 # breakage on systems whose OpenSSL is newer than openssl-sys accepts.
+#
+# Two root stores, on purpose. Native roots let a corporate proxy that re-signs
+# TLS with an internal CA work after that CA is installed in the OS store.
+# Built-in webpki roots let a minimal image that ships no certificates at all
+# (ubuntu:24.04, alpine, distroless) still reach NVIDIA, which is the normal
+# case inside a container. With only native roots, such an image failed with
+# "error sending request" before any byte was downloaded.
 reqwest = { version = "0.12", default-features = false, features = [
     "json",
     "rustls-tls-native-roots",
+    "rustls-tls-webpki-roots",
     "stream",
     "gzip",
 ] }

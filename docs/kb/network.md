@@ -14,7 +14,7 @@ these settings apply to every request in the program.
 
 | Setting | Value | Why |
 | --- | --- | --- |
-| TLS | `rustls-tls-native-roots` | No OpenSSL headers needed to build; trusts the operating system store, so a corporate CA that intercepts TLS is trusted once it is installed there |
+| TLS | `rustls-tls-native-roots` plus `rustls-tls-webpki-roots` | No OpenSSL headers needed to build. Native roots trust a corporate CA that intercepts TLS once it is installed in the OS store. Built-in Mozilla roots keep a minimal image working when it ships no certificates at all. Both are needed; see Certificates below |
 | `https_only` | on | A redirect cannot silently downgrade a 4 GB download to cleartext |
 | `connect_timeout` | 15 s | Fail fast when the network is simply unreachable |
 | `read_timeout` | 60 s idle | A whole-request timeout used to cap downloads at 60 s; this is per read, so a slow link may take as long as it needs |
@@ -66,6 +66,60 @@ terminal. When a message names the proxy it prints scheme and host only, plus
 and screenshots. `redact_proxy_url` splits on the **last** `@` in the authority,
 since a password may contain one. Unit tests cover both cases.
 
+## Certificates
+
+Measured on 2026-12-21, `ubuntu:24.04` with `--gpus all`, a non-root user and a
+bind-mounted state directory, which is the ordinary shape of a container job:
+
+```
+$ docker run --rm --gpus all --user "$(id -u):$(id -g)" -e HOME=/tmp/home \
+    -v /var/tmp/ctr:/tmp/home/.cudamgr -v ./cudamgr:/cudamgr:ro ubuntu:24.04 \
+    /cudamgr install 12.6 --minimal --dry-run
+error: Download failed: No redist manifest found for CUDA 12.6 (...)
+Last error: Download failed: Fetch manifest: error sending request for url (...)
+```
+
+There was no network problem. `ubuntu:24.04` ships **no** `/etc/ssl/certs` at all:
+`apt-get install ca-certificates` is the first thing a Dockerfile usually does. TLS
+had nothing to verify NVIDIA's certificate against, and reqwest reports that as
+"error sending request", which reads like an outage.
+
+Two things changed because of it:
+
+| Change | Effect |
+| --- | --- |
+| `build_client` also loads the built-in webpki (Mozilla) roots | The same command in the same image now prints the plan and downloads. No `ca-certificates` needed for NVIDIA's own certificate |
+| `ca_bundle_hint_line` runs on a transport failure | If no readable bundle exists anywhere (`/etc/ssl/certs/ca-certificates.crt` and the other five distribution paths, or `SSL_CERT_FILE`), the failure adds a line saying so, which is what catches a proxy that re-signs TLS with an internal CA |
+
+The native store is still consulted first, so a machine with an internal CA behaves
+exactly as before. The hint is deliberately silent whenever a bundle exists: a wrong
+"install ca-certificates" sends the user after the wrong problem.
+
+Checked after the change, same image, still no `/etc/ssl/certs`:
+
+```
+📋 Install plan
+  Version    12.6.3
+  Profile    minimal (compiler, runtime, headers)
+  Download   82.5 MB across 6 components
+```
+
+and a real `install 12.6 --minimal` followed by `verify 12.6` passed all five checks,
+including `nvcc Cuda compilation tools, release 12.6, V12.6.85`.
+
+Handing a container a bundle by hand also works, and is still the answer for a proxy
+CA. Mount the **target** of the symlink too, not just the directory:
+
+```sh
+# /etc/ssl/certs/ca-certificates.crt is a symlink into /etc/ca-certificates on
+# Arch and CachyOS hosts. Mounting only /etc/ssl/certs leaves it dangling, and
+# TLS fails in exactly the way this section describes.
+docker run --rm --gpus all \
+  -v /etc/ssl/certs:/etc/ssl/certs:ro \
+  -v /etc/ca-certificates:/etc/ca-certificates:ro \
+  ubuntu:24.04 /cudamgr install 12.6 --minimal --dry-run
+```
+
 ## When the network is not there
 
 `list` and `list --available` do not fail without a network: they fall back to
@@ -81,10 +135,11 @@ if one is configured, the proxy:
 ```
 
 `install` and `download` cannot fall back, so they fail, and the error printer
-adds the same proxy line for transport failures. A 4 GB download that dies part
-way through is the case that matters: the retry logic resumes a `.part` file
-three times before giving up, and without this line the last thing the user sees
-is `error sending request`.
+adds the same proxy line for transport failures, followed by the certificate line
+when the machine has no readable bundle. A 4 GB download that dies part way
+through is the case that matters: the retry logic resumes a `.part` file three
+times before giving up, and without these lines the last thing the user sees is
+`error sending request`.
 
 `--json` is unchanged by this. The document already carries the source of the
 version list, and adding a field would be a schema change that existing CI
