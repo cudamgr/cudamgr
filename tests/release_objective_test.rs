@@ -6,8 +6,11 @@
 //! of `fix(lock): ...` subjects has answered a different question, and after a dozen of
 //! those the tool looks like it is thrashing rather than shipping.
 //!
-//! So every entry, including `Unreleased`, opens with `**Objective:**` and one sentence.
-//! The rule is cheap to satisfy at the moment a change is written down, and expensive to
+//! So every entry opens with `**Objective:**` and one sentence. `Unreleased` is exempt
+//! while it is empty, because a section that holds nothing has nothing to claim; the
+//! first bullet put in it is the moment the sentence is owed.
+//!
+//! The rule is cheap to satisfy at the moment a change is written down and expensive to
 //! reconstruct afterwards, which is why it is a test and not a habit.
 
 const CHANGELOG: &str = include_str!("../CHANGELOG.md");
@@ -17,6 +20,8 @@ const PREFIX: &str = "**Objective:** ";
 /// The shortest objective worth the name. Below this the line is a label, not a claim.
 const MIN_CHARS: usize = 25;
 
+const UNRELEASED: &str = "Unreleased";
+
 #[derive(Debug)]
 struct Entry {
     version: String,
@@ -24,12 +29,20 @@ struct Entry {
     objective: Option<String>,
     objective_line: Option<usize>,
     first_section_line: Option<usize>,
+    has_bullet: bool,
 }
 
-fn entries() -> Vec<Entry> {
+impl Entry {
+    /// Whether this entry owes a sentence: everything does, except an empty `Unreleased`.
+    fn needs_objective(&self) -> bool {
+        self.version != UNRELEASED || self.has_bullet
+    }
+}
+
+fn parse(text: &str) -> Vec<Entry> {
     let mut found: Vec<Entry> = Vec::new();
 
-    for (index, line) in CHANGELOG.lines().enumerate() {
+    for (index, line) in text.lines().enumerate() {
         let number = index + 1;
 
         if let Some(rest) = line.strip_prefix("## [") {
@@ -40,6 +53,7 @@ fn entries() -> Vec<Entry> {
                 objective: None,
                 objective_line: None,
                 first_section_line: None,
+                has_bullet: false,
             });
             continue;
         }
@@ -47,6 +61,10 @@ fn entries() -> Vec<Entry> {
         let Some(entry) = found.last_mut() else {
             continue;
         };
+
+        if line.starts_with("- ") {
+            entry.has_bullet = true;
+        }
 
         if entry.first_section_line.is_none() && line.starts_with("### ") {
             entry.first_section_line = Some(number);
@@ -63,6 +81,10 @@ fn entries() -> Vec<Entry> {
     found
 }
 
+fn entries() -> Vec<Entry> {
+    parse(CHANGELOG)
+}
+
 #[test]
 fn every_entry_states_an_objective() {
     let entries = entries();
@@ -74,7 +96,7 @@ fn every_entry_states_an_objective() {
 
     let missing: Vec<String> = entries
         .iter()
-        .filter(|e| e.objective.is_none())
+        .filter(|e| e.needs_objective() && e.objective.is_none())
         .map(|e| format!("{} (line {})", e.version, e.heading_line))
         .collect();
 
@@ -164,20 +186,36 @@ fn no_two_entries_claim_the_same_version() {
 }
 
 #[test]
-fn the_unreleased_section_is_drafted_like_a_release() {
+fn the_next_release_has_a_place_to_be_written_down() {
     let entries = entries();
     let first = entries.first().expect("no entries in CHANGELOG.md");
 
     assert_eq!(
-        first.version, "Unreleased",
+        first.version, UNRELEASED,
         "the first entry is {:?}, so the next release has no place to be written down",
         first.version
     );
+}
 
+#[test]
+fn an_empty_unreleased_section_owes_nothing() {
+    let parsed = parse("## [Unreleased]\n\n## [0.1.0]\n\nObjective as a header only.\n");
+    let unreleased = &parsed[0];
+
+    assert!(!unreleased.has_bullet);
     assert!(
-        first.objective.is_some(),
-        "the Unreleased section has no objective, so the next release is a pile of changes \
-         rather than a decision. Write the sentence first; it often argues a change out of \
-         the release."
+        !unreleased.needs_objective(),
+        "an Unreleased section with nothing in it should not be forced to invent an objective"
+    );
+}
+
+#[test]
+fn the_first_bullet_in_unreleased_owes_a_sentence() {
+    let parsed = parse("## [Unreleased]\n\n### Added\n\n- a change with no reason above it\n");
+
+    assert!(parsed[0].has_bullet);
+    assert!(
+        parsed[0].needs_objective() && parsed[0].objective.is_none(),
+        "a change added to Unreleased must be forced to say what the release is for"
     );
 }

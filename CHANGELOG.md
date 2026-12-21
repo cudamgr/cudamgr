@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.6.23] - 2026-12-21
+
 **Objective:** A self update can come from your own mirror, and whatever it cannot verify it refuses.
 
 ### Added
