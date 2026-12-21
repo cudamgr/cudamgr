@@ -6,6 +6,24 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.13.2] - 2026-12-22
+
+**Objective:** Give TensorRT the same replacement cleanup cuDNN got, so swapping a version stops leaving the old libraries on disk.
+
+### Fixed
+
+- **Replacing a TensorRT version left the previous version's libraries behind.** TensorRT
+  puts the version in the file name (`libnvinfer.so.10.13.3`), so a newer merge writes new
+  names beside the old ones instead of over them. The record then described only the new
+  version, and `tensorrt remove` deletes only what the record names, so the old files stayed
+  forever. A successful merge now deletes the previous record's names that it did not write,
+  after the commit rather than before, because until then the merge can still roll its own
+  copy back.
+
+  This one is pinned by a unit test rather than a measured transcript: exercising it end to
+  end means downloading the 4.39 GB wheel twice, once at each version. The cuDNN equivalent,
+  same shape and same failure mode, was verified end to end and freed 439 MB of stale files.
+
 ## [0.13.1] - 2026-12-22
 
 **Objective:** Stop a forced reinstall from destroying the cuDNN in the tree without saying so.

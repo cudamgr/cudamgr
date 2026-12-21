@@ -693,6 +693,62 @@ fn is_plain_file_name(name: &str) -> bool {
         && !name.contains('\0')
 }
 
+/// Files a replacement swept up.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Pruned {
+    /// How many files were deleted.
+    pub removed: usize,
+    /// Bytes those files occupied.
+    pub bytes: u64,
+    /// Files that were tried and could not be deleted, with the reason.
+    pub failed: Vec<String>,
+}
+
+/// Delete the previous version's libraries that the new merge did not overwrite.
+///
+/// Call this only after the new merge committed. Until then the merge rolls its own copy
+/// back on failure, and deleting the old files first would leave a tree with neither
+/// version in it.
+///
+/// A failure here never fails the install: the toolkit holds a complete TensorRT, and the
+/// only cost is disk held by a version no longer installed. The caller warns instead.
+pub fn prune_replaced_files(
+    cuda_dir: &Path,
+    previous: &TensorrtMetadata,
+    keep: &[String],
+) -> Pruned {
+    let mut pruned = Pruned::default();
+    let kept: std::collections::BTreeSet<&str> = keep.iter().map(String::as_str).collect();
+    // The previous record says where its files went; a record from another platform tag
+    // resolves to the same `lib`, but using its own tag avoids assuming that.
+    let dir = library_dir_for(cuda_dir, &previous.platform_tag);
+
+    for name in &previous.file_names {
+        if kept.contains(name.as_str()) || !is_plain_file_name(name) {
+            continue;
+        }
+        let path = dir.join(name);
+        match std::fs::symlink_metadata(&path) {
+            Ok(meta) if meta.is_file() || meta.file_type().is_symlink() => {
+                let size = meta.len();
+                match std::fs::remove_file(&path) {
+                    Ok(()) => {
+                        pruned.removed += 1;
+                        pruned.bytes += size;
+                    }
+                    Err(error) => pruned.failed.push(format!("{}: {}", path.display(), error)),
+                }
+            }
+            // Already gone is not a failure: the user may have deleted it by hand.
+            Ok(_) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => pruned.failed.push(format!("{}: {}", path.display(), error)),
+        }
+    }
+
+    pruned
+}
+
 /// Work out which files a removal would delete, without deleting anything.
 pub fn plan_removal(cuda_dir: &Path, metadata: &TensorrtMetadata) -> CudaMgrResult<RemovalPlan> {
     if metadata.file_names.is_empty() {
@@ -920,6 +976,10 @@ pub async fn install(
     let _ = std::fs::remove_file(&archive);
     extracted?;
 
+    // Read before the merge overwrites the record: this is the only description of what
+    // the version being replaced put on disk.
+    let previous = read_metadata(&plan.cuda_dir)?;
+
     eprintln!(
         "  Merging TensorRT {} into {} ...",
         plan.version,
@@ -928,6 +988,31 @@ pub async fn install(
     let result = merge_into_cuda_dir(&staging, plan);
     let _ = std::fs::remove_dir_all(&staging);
     let metadata = result?;
+
+    // Anything the previous record named and this merge did not write belongs to the
+    // version just replaced. TensorRT names its libraries with the version in the file
+    // (`libnvinfer.so.10.13.3`), so a replacement leaves the old soname behind, and a
+    // later `remove` deletes only the current record's names. Left alone those files stay
+    // on disk forever.
+    if let Some(previous) = &previous {
+        let pruned = prune_replaced_files(&plan.cuda_dir, previous, &metadata.file_names);
+        if pruned.removed > 0 {
+            eprintln!(
+                "  Removed {} files from the TensorRT {} it replaced, {} freed",
+                pruned.removed,
+                previous.tensorrt_version,
+                downloader::format_bytes(pruned.bytes)
+            );
+        }
+        if !pruned.failed.is_empty() {
+            tracing::warn!(
+                "replacing TensorRT {} left {} files that could not be deleted: {:?}",
+                previous.tensorrt_version,
+                pruned.failed.len(),
+                pruned.failed
+            );
+        }
+    }
 
     tracing::info!(
         "TensorRT {} merged into CUDA {} at {}",
@@ -1259,6 +1344,59 @@ mod tests {
         assert!(
             remove(&cuda).unwrap().is_none(),
             "a second removal is a no-op, not an error"
+        );
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Replacing a version must not leave the old one's libraries behind. TensorRT puts
+    /// the version in the file name, so a replacement that only overwrites leaves the old
+    /// soname on disk, and a later `remove` deletes only the names in the current record.
+    #[test]
+    fn replacing_a_version_prunes_the_files_it_alone_had() {
+        let root = temp_dir("prune");
+        let cuda = root.join("cuda");
+        std::fs::create_dir_all(cuda.join("lib")).unwrap();
+
+        // The previous version wrote two files; the new one rewrites only the first.
+        for name in [
+            "libnvinfer.so.10.13.3",
+            "libnvinfer_builder_resource.so.10.13.3",
+        ] {
+            std::fs::write(cuda.join("lib").join(name), b"old").unwrap();
+        }
+        let mut previous = plan_for(&cuda).metadata(&[
+            "libnvinfer.so.10.13.3".to_string(),
+            "libnvinfer_builder_resource.so.10.13.3".to_string(),
+        ]);
+        previous.tensorrt_version = "10.13.3.9".to_string();
+
+        let keep = vec!["libnvinfer.so.10.13.3".to_string()];
+        let pruned = prune_replaced_files(&cuda, &previous, &keep);
+        assert_eq!(pruned.removed, 1, "{pruned:?}");
+        assert!(pruned.failed.is_empty(), "{pruned:?}");
+        assert_eq!(pruned.bytes, 3);
+
+        assert!(
+            cuda.join("lib/libnvinfer.so.10.13.3").is_file(),
+            "a name the new merge wrote must stay"
+        );
+        assert!(
+            std::fs::symlink_metadata(cuda.join("lib/libnvinfer_builder_resource.so.10.13.3"))
+                .is_err(),
+            "the replaced version's library must be gone"
+        );
+
+        // A record is a file on disk, so a name with a separator in it is refused rather
+        // than followed out of the library directory.
+        let mut hostile = plan_for(&cuda).metadata(&["../../outside.txt".to_string()]);
+        hostile.tensorrt_version = "10.0.0.1".to_string();
+        std::fs::write(root.join("outside.txt"), b"keep").unwrap();
+        let pruned = prune_replaced_files(&cuda, &hostile, &[]);
+        assert_eq!(pruned.removed, 0);
+        assert!(
+            root.join("outside.txt").is_file(),
+            "must not reach the parent"
         );
 
         let _ = std::fs::remove_dir_all(&root);

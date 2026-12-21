@@ -137,6 +137,26 @@ That is the honest cost of not having recorded the names earlier: the 4.39 GB wh
 be fetched again before the libraries can be removed cleanly. `--dry-run` prints the plan
 without deleting, which is the safe way to see what a removal would do.
 
+### Replacing one version with another
+
+TensorRT puts the version in the file name, so `libnvinfer.so.10.13.3` from an older install
+is not overwritten by `libnvinfer.so.11.5.0`; both end up in `lib/`. Until 0.13.2 the merge
+wrote the new record and left the old files, where a later `remove` could not reach them
+because it deletes only the names in the current record.
+
+`prune_replaced_files` runs after a successful merge and deletes the previous record's names
+that the new merge did not write. It runs after the commit, not before, because until then
+the merge can still roll its own copy back, and a tree with neither version in it is worse
+than a tree with two.
+
+This one is pinned by a unit test rather than by a measured transcript, and the reason is
+worth stating: exercising it end to end means downloading the 4.39 GB wheel twice, once at
+an older version and once at a newer one. The cuDNN equivalent, which has the same shape and
+the same failure mode, was verified end to end (`docs/kb/cudnn-plan.md`): eight stale files,
+439 MB, removed with the message `Removed 8 files from the cuDNN 9.13.1.26 it replaced,
+439.4 MB freed`. The TensorRT code path is the same call in the same place, so if it is ever
+exercised and disagrees, that transcript is the claim to correct.
+
 ## Evidence
 
 Measured on 2026-12-21 against the live index, with CUDA 12.6.3 installed:
