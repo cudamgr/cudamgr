@@ -6,6 +6,35 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.6.19] - 2026-12-21
+
+### Changed
+
+- All of CudaMgr's state now lives in one directory, `$HOME/.cudamgr`: the toolkit
+  trees, `registry.json`, the compatibility cache, the config and the download cache.
+  It used to be three roots that disagreed. The registry followed
+  `dirs::data_local_dir()`, which is `$XDG_DATA_HOME` on Linux, `%LOCALAPPDATA%` on
+  Windows and `~/Library/Application Support` on macOS, while the trees followed
+  `$HOME`. The compatibility cache was hardcoded to `$HOME/.local/share/cudamgr` on
+  every non-Windows host, which is a Linux path written on macOS.
+  The symptom was not a crash. `HOME=/tmp/x XDG_DATA_HOME=/tmp/y cudamgr install` wrote
+  the tree under `/tmp/x` and the record of it under `/tmp/y`, so a CI job that isolated
+  one variable got an empty `list` and downloaded the toolkit again, and a user backing
+  up `~/.cudamgr` did not back up the file that says what is in it.
+- `$XDG_DATA_HOME` is now deliberately ignored, which departs from the XDG base
+  directory spec. The trees are multi-gigabyte and have always been in `~/.cudamgr`, so
+  following the spec for the small files only would keep the split that caused this.
+- An existing registry at the old location is copied to the new one once, on the first
+  command that loads it, and the old file is left in place so a rollback still finds it.
+
+### Added
+
+- `tests/state_layout_test.rs`: seeds a registry at the old location and checks the
+  upgrade still lists the toolkit, then removes the old file and checks the state-root
+  copy is what is read. A second test runs `uninstall` and checks the write lands in the
+  state root and never in the data directory. Both fail on the old layout, which is how
+  they were verified.
+
 ## [0.6.18] - 2026-12-21
 
 ### Added

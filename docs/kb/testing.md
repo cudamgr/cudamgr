@@ -52,36 +52,45 @@ tests spawn the built binary rather than `cargo run`, which the module docstring
 
 ## The isolation trick
 
-Two environment variables relocate two different pieces of state, read in different places:
+One environment variable relocates everything, and that is the point: `HOME` decides
+one root, and every file the tool owns lives under it.
 
-| State | Decided by | Code |
+| State | Path | Code |
 |---|---|---|
-| Toolkit tree, config, download cache | `$HOME` → `~/.cudamgr` | `config/types.rs:38-47`, `:60-61` |
-| `registry.json` | `dirs::data_local_dir()` → `$XDG_DATA_HOME/cudamgr` when set, else `$HOME/.local/share/cudamgr` | `version/registry.rs:24-28` |
-| `compatibility.json` cache, `download` output | hardcoded `$HOME/.local/share/cudamgr`. **ignores** `XDG_DATA_HOME` | `system/compatibility.rs:129-157`, `commands.rs:1365-1370` |
+| Toolkit tree | `$HOME/.cudamgr/versions` | `config/types.rs:60` |
+| `registry.json` | `$HOME/.cudamgr/registry.json` | `version/registry.rs:24-34` |
+| `compatibility.json` cache | `$HOME/.cudamgr/compatibility.json` | `system/compatibility.rs:135-145` |
+| config, download cache | `$HOME/.cudamgr/config.json`, `$HOME/.cudamgr/cache` | `config/types.rs:61`, `:103-106` |
 
-Neither variable alone is enough. `HOME` moves the toolkit tree; `XDG_DATA_HOME` moves the
-registry; the compatibility cache follows only `HOME`. Set both, as the v0.1.1 verification run
-did with `HOME=/var/tmp/cm-verify/home` and `XDG_DATA_HOME=/var/tmp/cm-verify/xdg-data`
-(`docs/audits/release-v0.1.1.md`, Environment table). With only `XDG_DATA_HOME` set, a real
-toolkit lands in your real `~/.cudamgr`; with only `HOME` set while `XDG_DATA_HOME` is exported
-in your shell, `list` still reads your real registry.
+This used to be three roots that disagreed: the registry followed
+`dirs::data_local_dir()` (so `$XDG_DATA_HOME` on Linux and `%LOCALAPPDATA%` on Windows),
+the trees followed `$HOME`, and the compatibility cache was hardcoded to
+`$HOME/.local/share/cudamgr` on every non-Windows host. A CI job that isolated `HOME`
+installed a real toolkit into the sandbox and registered it outside it, so `list` came
+back empty and the next `install` downloaded it again.
 
-`list` now says so itself: if `<install root>/versions` holds directories the
-registry does not list, it prints them with the registry path it read (0.6.5). That
-turns "my installs vanished" into "your `XDG_DATA_HOME` moved", without adopting
-anything.
+0.6.19 put everything under `cudamgr_root()`. `$XDG_DATA_HOME` is now deliberately
+ignored, which is a departure from the XDG base directory spec and was chosen on
+purpose: the toolkit trees are multi-gigabyte and have always lived in `~/.cudamgr`, so
+following the spec for the small files only would keep the split that caused the bug.
+The old registry is copied to the new location once, on the first command that loads it
+(`registry.rs::migrate_from_legacy`), and the old file is left alone so a rollback still
+finds it.
 
-**The suite does none of this.** No test sets `HOME` or `XDG_DATA_HOME`; the only temporary
-directories are per-test helpers for file operations (`config/session.rs:368-374`,
-`install/mod.rs:601`). Isolation is a manual procedure, not a property the tests enforce.
+`tests/state_layout_test.rs` is the guard: it seeds a registry at the old location and
+checks the upgrade keeps it, and it runs `uninstall` and checks the write lands in the
+state root and never in the data directory. Both tests fail on the old layout, which is
+how they were checked.
+
+`list` still says so itself: if `<install root>/versions` holds directories the registry
+does not list, it prints them with the registry path it read (0.6.5).
 
 ## Reproducing a real install without touching your profile
 
 ```sh
 export HOME=/tmp/cm-repro/home
-export XDG_DATA_HOME=/tmp/cm-repro/xdg
-mkdir -p "$HOME" "$XDG_DATA_HOME"
+unset XDG_DATA_HOME                         # no longer read, but keep the sandbox clean
+mkdir -p "$HOME"
 
 cargo build --release
 install -Dm755 target/release/cudamgr "$HOME/.local/bin/cudamgr"

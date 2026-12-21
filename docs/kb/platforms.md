@@ -92,7 +92,7 @@ for it", there is no macOS target in the release matrix
 | Shell | always PowerShell | `$SHELL` | `session.rs:42-57` |
 | `PATH` | written to `HKCU\Environment`, type preserved | printed for `eval` | `path.rs:98-136` |
 | `use` | also updates the user `PATH` | only prints advice | `commands.rs:806-823` |
-| State | `%USERPROFILE%\.cudamgr`, registry in `%LOCALAPPDATA%` | `~/.cudamgr`, registry in XDG data dir | `types.rs:38-47`, `registry.rs:24-28` |
+| State | `%USERPROFILE%\.cudamgr`, registry inside it | `~/.cudamgr`, registry inside it | `types.rs:38-67`, `registry.rs:24-34` |
 | Installer | `install.ps1`, `%LOCALAPPDATA%\cudamgr\bin` | `install.sh`, `~/.local/bin` | `install.ps1:33-37`, `install.sh:17` |
 
 The `PATH` write is the delicate one: `write_user_path` (`path.rs:42-64`) rebuilds the

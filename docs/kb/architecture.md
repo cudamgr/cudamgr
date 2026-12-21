@@ -73,10 +73,13 @@ State ownership matters more than the arrows: `config/types.rs:38-47` derives
 `~/.cudamgr` from `dirs::home_dir()` and refuses to fall back to the current
 directory; the toolkit tree is `<home>/.cudamgr/versions` (`types.rs:60`), the
 download cache `<home>/.cudamgr/cache` (`types.rs:61`), config
-`<home>/.cudamgr/config.json` (`types.rs:103-106`). The registry does **not**
-follow that root: it is `dirs::data_local_dir()/cudamgr/registry.json`
-(`version/registry.rs:24-28`), which is `$XDG_DATA_HOME/cudamgr` when set on
-Linux. See [testing.md](testing.md) for what that does to isolation.
+`<home>/.cudamgr/config.json` (`types.rs:103-106`), the registry
+`<home>/.cudamgr/registry.json` (`version/registry.rs:24-34`) and the
+compatibility cache (`system/compatibility.rs:135-145`), both through
+`config::state_path`. Everything follows that one root on purpose; until 0.6.19 the
+registry followed `dirs::data_local_dir()` and the cache was hardcoded to a Linux
+path, so isolating `HOME` in CI moved half the state. See
+[testing.md](testing.md) for the guard that keeps it fixed.
 
 `system/` is a fan of independent detectors behind one trait
 (`system/mod.rs:48-51`): GPU (`system/gpu.rs`), driver (`driver.rs`), compiler

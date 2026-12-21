@@ -20,11 +20,62 @@ pub struct VersionRegistry {
 }
 
 impl VersionRegistry {
-    /// Path to the default registry file (platform-specific cudamgr data dir).
+    /// Path to the default registry file, under the same root as the toolkit trees.
+    ///
+    /// It used to be `dirs::data_local_dir()/cudamgr/registry.json`, which moved with
+    /// `$XDG_DATA_HOME` while the trees stayed under `$HOME`. `docs/kb/testing.md`
+    /// documented the split as an isolation trick, which it was: the trick was needed
+    /// because the layout was wrong.
     pub fn default_path() -> PathBuf {
+        crate::config::state_path("registry.json")
+    }
+
+    /// Where releases before 0.6.19 kept the registry.
+    ///
+    /// Kept so an upgrade does not lose the list. On Linux this is
+    /// `$XDG_DATA_HOME/cudamgr/registry.json` when set, else
+    /// `$HOME/.local/share/cudamgr/registry.json`; on Windows `%LOCALAPPDATA%`;
+    /// on macOS `~/Library/Application Support`.
+    pub fn legacy_path() -> PathBuf {
         let base = dirs::data_local_dir()
             .unwrap_or_else(|| dirs::home_dir().unwrap_or_else(|| PathBuf::from(".")));
         base.join("cudamgr").join("registry.json")
+    }
+
+    /// Move an existing registry to the current location, once.
+    ///
+    /// Copy rather than rename, and leave the old file alone: if this release is
+    /// rolled back the old binary still finds its registry, and a user who wants to
+    /// know what changed can compare the two. Nothing reads the old path again once
+    /// the new file exists.
+    fn migrate_from_legacy() {
+        let current = Self::default_path();
+        if current.exists() {
+            return;
+        }
+        let legacy = Self::legacy_path();
+        if !legacy.is_file() || legacy == current {
+            return;
+        }
+        let Some(parent) = current.parent() else {
+            return;
+        };
+        if std::fs::create_dir_all(parent).is_err() {
+            return;
+        }
+        match std::fs::copy(&legacy, &current) {
+            Ok(_) => tracing::info!(
+                "Moved the version registry from {} to {}",
+                legacy.display(),
+                current.display()
+            ),
+            Err(e) => tracing::warn!(
+                "Could not move the version registry from {} to {}: {}",
+                legacy.display(),
+                current.display(),
+                e
+            ),
+        }
     }
 
     /// Create a new version registry
@@ -192,6 +243,7 @@ impl VersionRegistry {
 
     /// Load registry from default path, or create an empty one if the file does not exist.
     pub async fn load_or_create() -> CudaMgrResult<Self> {
+        Self::migrate_from_legacy();
         let path = Self::default_path();
         let mut reg = Self::new(path);
         reg.load().await?;
@@ -466,5 +518,18 @@ mod tests {
         );
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The registry and the trees must share a root, or isolating one environment
+    /// variable moves half of the tool's state and a `list` sees an empty world.
+    #[test]
+    fn the_registry_lives_under_the_same_root_as_the_toolkit_trees() {
+        let root = crate::config::cudamgr_root().expect("home");
+        assert_eq!(VersionRegistry::default_path(), root.join("registry.json"));
+        assert!(
+            VersionRegistry::default_path().starts_with(&root),
+            "the registry must be inside {}",
+            root.display()
+        );
     }
 }

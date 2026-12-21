@@ -1,0 +1,171 @@
+//! Guards that all of CudaMgr's state lives in one directory, and that an upgrade
+//! does not lose the list.
+//!
+//! The layout used to be three: toolkit trees under `$HOME/.cudamgr`, `registry.json`
+//! under `dirs::data_local_dir()` (so `$XDG_DATA_HOME` on Linux), and the
+//! compatibility cache hardcoded to `$HOME/.local/share/cudamgr`. A CI job that
+//! isolated `HOME` therefore saw an empty `list`, and on macOS the cache sat under a
+//! Linux path that no other part of the tool used.
+//!
+//! These tests run the binary, because the question is "what does the tool do with the
+//! environment", not "what does a function return".
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+fn cudamgr() -> Command {
+    Command::new(env!("CARGO_BIN_EXE_cudamgr"))
+}
+
+fn stdout_of(output: &Output) -> String {
+    String::from_utf8_lossy(&output.stdout).to_string()
+}
+
+/// A scratch directory that is never the real home, and its two companions: one for
+/// `$XDG_DATA_HOME` (which must no longer matter) and one that pretends to be the old
+/// registry location inside it.
+struct Sandbox {
+    home: PathBuf,
+    xdg: PathBuf,
+}
+
+impl Sandbox {
+    fn new(tag: &str) -> Self {
+        let base = std::env::temp_dir().join(format!("cudamgr-state-{}-{tag}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let home = base.join("home");
+        let xdg = base.join("xdg");
+        std::fs::create_dir_all(&home).expect("home");
+        std::fs::create_dir_all(&xdg).expect("xdg");
+        Self { home, xdg }
+    }
+
+    /// `HOME` is what `dirs::home_dir()` reads on Unix; `USERPROFILE` is what it reads
+    /// on Windows; `XDG_DATA_HOME` and `LOCALAPPDATA` are the two forms the old
+    /// registry location took. All four are set so the test means the same on every
+    /// platform.
+    fn command(&self, args: &[&str]) -> Command {
+        let mut cmd = cudamgr();
+        cmd.args(args)
+            .env("HOME", &self.home)
+            .env("USERPROFILE", &self.home)
+            .env("XDG_DATA_HOME", &self.xdg)
+            .env("LOCALAPPDATA", self.xdg.join("localappdata"))
+            .env_remove("CUDAMGR_JSON");
+        cmd
+    }
+
+    fn registry(&self) -> PathBuf {
+        self.home.join(".cudamgr").join("registry.json")
+    }
+
+    fn legacy_registry(&self) -> PathBuf {
+        // The old definition was `data_local_dir()/cudamgr/registry.json`, which is
+        // `$XDG_DATA_HOME/cudamgr` on Linux and `%LOCALAPPDATA%` on Windows.
+        #[cfg(windows)]
+        {
+            self.xdg
+                .join("localappdata")
+                .join("cudamgr")
+                .join("registry.json")
+        }
+        #[cfg(not(windows))]
+        {
+            self.xdg.join("cudamgr").join("registry.json")
+        }
+    }
+
+    fn write_legacy_registry(&self, version: &str, install_path: &Path) {
+        let path = self.legacy_registry();
+        std::fs::create_dir_all(path.parent().expect("parent")).expect("legacy dir");
+        let body = format!(
+            r#"{{"versions":[{{"version":"{version}","install_path":"{}","is_active":false,"install_date":"2026-01-01T00:00:00Z","size_bytes":1}}],"active_version":null}}"#,
+            install_path.display()
+        );
+        std::fs::write(&path, body).expect("legacy registry");
+    }
+}
+
+impl Drop for Sandbox {
+    fn drop(&mut self) {
+        if let Some(base) = self.home.parent() {
+            let _ = std::fs::remove_dir_all(base);
+        }
+    }
+}
+
+#[test]
+fn an_existing_registry_moves_to_the_state_root_and_keeps_working() {
+    let sandbox = Sandbox::new("migrate");
+    let tree = sandbox.home.join(".cudamgr").join("versions").join("9.9.9");
+    std::fs::create_dir_all(&tree).expect("fake tree");
+    sandbox.write_legacy_registry("9.9.9", &tree);
+
+    let listed = sandbox.command(&["list", "--json"]).output().expect("list");
+    let stdout = stdout_of(&listed);
+    assert!(
+        stdout.contains("9.9.9"),
+        "an upgrade must not hide an installed toolkit; list said: {stdout}"
+    );
+    assert!(
+        sandbox.registry().is_file(),
+        "the registry should have been copied to {}, it was not",
+        sandbox.registry().display()
+    );
+
+    // Now the old file is gone. If anything still read the old location, the list
+    // would be empty, which is the failure this test exists to catch.
+    std::fs::remove_file(sandbox.legacy_registry()).expect("remove legacy");
+    let listed = sandbox
+        .command(&["list", "--json"])
+        .output()
+        .expect("list again");
+    let stdout = stdout_of(&listed);
+    assert!(
+        stdout.contains("9.9.9"),
+        "the registry under the state root must be the one that is read; list said: {stdout}"
+    );
+}
+
+#[test]
+fn a_write_goes_to_the_state_root_and_never_to_the_old_data_directory() {
+    let sandbox = Sandbox::new("write");
+    let tree = sandbox.home.join(".cudamgr").join("versions").join("9.9.9");
+    std::fs::create_dir_all(&tree).expect("fake tree");
+    // Seed the registry where it belongs. `uninstall` then has to read it and write it
+    // back, which is what makes this test about writes rather than about reads.
+    std::fs::create_dir_all(sandbox.home.join(".cudamgr")).expect("state root");
+    let body = format!(
+        r#"{{"versions":[{{"version":"9.9.9","install_path":"{}","is_active":false,"install_date":"2026-01-01T00:00:00Z","size_bytes":1}}],"active_version":null}}"#,
+        tree.display()
+    );
+    std::fs::write(sandbox.registry(), body).expect("seed registry");
+
+    let removed = sandbox
+        .command(&["uninstall", "9.9.9", "--yes", "--json"])
+        .output()
+        .expect("uninstall");
+    let stdout = stdout_of(&removed);
+    assert!(
+        removed.status.success(),
+        "uninstall should find the seeded entry; it said: {stdout}"
+    );
+    assert!(
+        !tree.exists(),
+        "the toolkit tree should be gone after uninstall"
+    );
+
+    // The write must land in the state root, and the old location must stay untouched:
+    // a file appearing there is the split layout coming back, and it is what made
+    // isolating `HOME` insufficient in CI.
+    assert!(
+        !sandbox.legacy_registry().exists(),
+        "the registry was written to {}, which is the old location",
+        sandbox.legacy_registry().display()
+    );
+    let after = std::fs::read_to_string(sandbox.registry()).expect("read registry");
+    assert!(
+        !after.contains("9.9.9"),
+        "the entry should have been removed from the state-root registry: {after}"
+    );
+}

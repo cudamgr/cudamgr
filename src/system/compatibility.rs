@@ -131,35 +131,14 @@ impl CompatibilityRegistry {
         "https://raw.githubusercontent.com/cudamgr/cudamgr/main/data/compatibility.json"
     }
 
-    /// Platform-specific cache directory for the registry file
+    /// Where the compatibility registry is cached, under the state root.
+    ///
+    /// This used to branch per platform and end at `$HOME/.local/share/cudamgr` on
+    /// every non-Windows host, with `%LOCALAPPDATA%` on Windows. Two answers for one
+    /// file, neither of them the directory the rest of the tool uses, and on macOS the
+    /// Linux path was simply wrong.
     pub fn cache_path() -> PathBuf {
-        #[cfg(target_os = "windows")]
-        {
-            // %LOCALAPPDATA%\cudamgr\compatibility.json
-            if let Some(local_app_data) = std::env::var_os("LOCALAPPDATA") {
-                return PathBuf::from(local_app_data)
-                    .join("cudamgr")
-                    .join("compatibility.json");
-            }
-        }
-
-        #[cfg(not(target_os = "windows"))]
-        {
-            // ~/.local/share/cudamgr/compatibility.json
-            if let Some(home) = dirs::home_dir() {
-                return home
-                    .join(".local")
-                    .join("share")
-                    .join("cudamgr")
-                    .join("compatibility.json");
-            }
-        }
-
-        // Fallback: ~/.cudamgr/compatibility.json
-        dirs::home_dir()
-            .unwrap_or_else(|| PathBuf::from("."))
-            .join(".cudamgr")
-            .join("compatibility.json")
+        crate::config::state_path("compatibility.json")
     }
 
     /// Try to load from the platform cache
@@ -446,6 +425,32 @@ mod builtin_tests {
         assert!(
             builtin.get_max_cuda_version("999.1").is_some(),
             "an unknown-but-newer driver must not produce no answer"
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_compatibility_cache_lives_under_the_state_root() {
+        let root = crate::config::cudamgr_root().expect("home");
+        assert_eq!(
+            CompatibilityRegistry::cache_path(),
+            root.join("compatibility.json")
+        );
+    }
+
+    #[test]
+    fn the_cache_path_is_not_a_linux_path_on_every_platform() {
+        // `~/.local/share` was hardcoded for every non-Windows host, which wrote a
+        // Linux tree on macOS and ignored `$XDG_DATA_HOME` on Linux.
+        let path = CompatibilityRegistry::cache_path();
+        let text = path.to_string_lossy();
+        assert!(
+            !text.contains(".local/share"),
+            "the cache must not use a hardcoded Linux path: {text}"
         );
     }
 }

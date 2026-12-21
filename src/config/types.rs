@@ -46,6 +46,34 @@ pub fn cudamgr_root() -> crate::error::CudaMgrResult<PathBuf> {
     }
 }
 
+/// Path to one of CudaMgr's own files, under the single state root.
+///
+/// Everything the tool keeps lives under `cudamgr_root()`: the toolkit trees in
+/// `versions/`, the registry, the compatibility cache and the logs. It used not to be
+/// true. The registry followed `dirs::data_local_dir()`, which is `$XDG_DATA_HOME` on
+/// Linux, `%LOCALAPPDATA%` on Windows and `~/Library/Application Support` on macOS,
+/// while the trees followed `$HOME`. The cache was a third location, hardcoded to
+/// `$HOME/.local/share/cudamgr` on every non-Windows host, which is a Linux path
+/// written on macOS.
+///
+/// The symptom was not a crash. `HOME=/tmp/x XDG_DATA_HOME=/tmp/y cudamgr install`
+/// wrote the tree under `/tmp/x` and the record of it under `/tmp/y`, so a CI job that
+/// isolated one variable saw an empty `list`, and a user backing up `~/.cudamgr` did not
+/// back up the file that says what is in it.
+///
+/// Falls back to the data directory only when the home directory is unknown, which is
+/// the same fallback `Default` uses, and `cudamgr_root()` already refuses to guess `.`
+/// for a multi-gigabyte install.
+pub fn state_path(name: &str) -> PathBuf {
+    match cudamgr_root() {
+        Ok(root) => root.join(name),
+        Err(_) => dirs::data_local_dir()
+            .unwrap_or_else(|| PathBuf::from("."))
+            .join("cudamgr")
+            .join(name),
+    }
+}
+
 impl Default for CudaMgrConfig {
     fn default() -> Self {
         // `default()` cannot fail, so fall back to the data directory when the
