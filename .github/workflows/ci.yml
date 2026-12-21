@@ -112,6 +112,13 @@ jobs:
       - name: Applying env twice leaves one toolkit entry
         run: ./tests/shells/run.sh
 
+      # `eval "$(cudamgr env)"` executes what this program prints, so a path in it is
+      # code unless it is quoted. The regression this guards: a HOME with a newline in
+      # it put `id > PWNED` on a line of its own and it ran.
+      - name: The activation script cannot be made to run commands
+        run: |
+          CUDAMGR_BIN="$PWD/target/release/cudamgr" ./tests/env-safety/run.sh
+
   installers:
     name: installers, off their platforms
     runs-on: ubuntu-latest

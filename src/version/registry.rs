@@ -97,7 +97,16 @@ impl VersionRegistry {
                     && !entry
                         .install_path
                         .components()
-                        .any(|c| matches!(c, std::path::Component::ParentDir));
+                        .any(|c| matches!(c, std::path::Component::ParentDir))
+                    // A control character is never legitimate in a path, and a line
+                    // break in one escapes the shell comment `cudamgr env` prints and
+                    // turns the rest into commands when the user evals it. Proven on
+                    // 21 December 2026 with a path carrying `id > /tmp/PWNED`.
+                    && !entry
+                        .install_path
+                        .to_string_lossy()
+                        .chars()
+                        .any(|c| c.is_control());
                 if !version_ok || !path_ok {
                     tracing::warn!(
                         "Ignoring registry entry with version {:?} and path {:?}: a version must be digits and dots, and a path may not contain '..'",

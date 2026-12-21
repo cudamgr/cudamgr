@@ -6,6 +6,29 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.6.16] - 2026-12-21
+
+### Security
+
+- A path containing a newline could execute commands when a user ran
+  `eval "$(cudamgr env)"`, which is the documented way to activate a toolkit. The first
+  line of the printed script is a comment carrying the toolkit path, and a comment ends
+  at the newline, so a path of `/tmp/evil\nid > /tmp/PWNED\n#` put `id > /tmp/PWNED` on a
+  line of its own. Reproduced against the published `0.6.14` binary: sourcing the output
+  wrote the output of `id` to a file. Reachable through `HOME` and through an
+  `install_path` in `registry.json`, so it is the same threat model as the deletion bug
+  fixed in `0.6.15` and not a theoretical one. Fixed in three places: control characters
+  in a comment are replaced, the registry rejects an install path containing any, and the
+  executable path in the shell hook is quoted instead of being pasted into `$( )` bare
+  (a directory with a space broke the hook, a directory with `$(` nested a substitution).
+
+### Added
+
+- `tests/env-safety/run.sh`: five hostile paths (newline, `$( )`, backticks, semicolon,
+  quote break) rendered into an activation script, sourced by a real `sh`, with a marker
+  file that proves whether anything ran. Verified to fail on the published `0.6.14` and
+  pass on this release, and it runs in CI.
+
 ## [0.6.15] - 2026-12-21
 
 ### Security

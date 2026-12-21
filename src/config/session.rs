@@ -151,6 +151,20 @@ pub fn write_pinned_version(dir: &Path, version: &str) -> CudaMgrResult<PathBuf>
     Ok(path)
 }
 
+/// Make a path safe to embed in a shell comment.
+///
+/// A comment ends at the newline, so a path containing one turns the rest of the
+/// rendered script into commands. Proven on 21 December 2026: a HOME of
+/// `/tmp/evil\nid > /tmp/PWNED\n#` made `eval "$(cudamgr env)"` run `id` and write
+/// the output to a file. Control characters are replaced rather than escaped,
+/// because a shell comment has no escape mechanism.
+fn comment_safe(value: &str) -> String {
+    value
+        .chars()
+        .map(|c| if c.is_control() { '?' } else { c })
+        .collect()
+}
+
 /// POSIX single-quote escaping: the only safe way to embed a path in shell code.
 fn quote_posix(value: &str) -> String {
     format!("'{}'", value.replace('\'', r"'\''"))
@@ -278,7 +292,7 @@ unset -f _cudamgr_path 2>/dev/null || true
 # 0 even under `set -e`; see the comment in the test for why that matters.
 :
 "#,
-                home = home,
+                home = comment_safe(&home),
                 home_q = quote_posix(&home),
                 bin_q = quote_posix(&bin),
                 lib_q = quote_posix(&lib),
@@ -293,7 +307,7 @@ set -gx CUDA_PATH $CUDA_HOME
 set -gx PATH {bin_q} (string match -v -- {root_pat} $PATH)
 set -gx LD_LIBRARY_PATH {lib_q} (string match -v -- {root_pat} $LD_LIBRARY_PATH)
 "#,
-                home = home,
+                home = comment_safe(&home),
                 home_q = quote_posix(&home),
                 bin_q = quote_posix(&bin),
                 lib_q = quote_posix(&lib),
@@ -323,7 +337,7 @@ $env:CUDA_HOME = {home_q}
 $env:CUDA_PATH = $env:CUDA_HOME
 $env:Path = (@({bin_q}) + ($env:Path -split ';' | Where-Object {{ $_ -and ($_ -notlike {native_pat_q}) -and ($_ -notlike {posix_pat_q}) }})) -join ';'
 "#,
-                home = home,
+                home = comment_safe(&home),
                 home_q = quote_powershell(&home),
                 bin_q = quote_powershell(&bin_native.to_string_lossy()),
                 native_pat_q = quote_powershell(&native_pat),
@@ -388,7 +402,7 @@ _cudamgr_hook
             } else {
                 "bashrc"
             },
-            exe = exe,
+            exe = quote_posix(exe),
             shell = shell.name(),
         ),
         Shell::Fish => format!(
@@ -398,7 +412,7 @@ function __cudamgr_hook --on-variable PWD
 end
 __cudamgr_hook
 "#,
-            exe = exe,
+            exe = quote_posix(exe),
         ),
         Shell::Pwsh => format!(
             r#"# cudamgr shell hook - add this to $PROFILE
@@ -414,7 +428,7 @@ function global:Set-Location {{
 }}
 __cudamgr_hook
 "#,
-            exe = exe,
+            exe = quote_powershell(exe),
         ),
     }
 }
@@ -595,7 +609,9 @@ mod tests {
     #[test]
     fn hook_references_the_env_command() {
         let hook = render_hook(Shell::Bash, "cudamgr");
-        assert!(hook.contains("cudamgr env --shell bash"));
+        // Quoted, because the executable path is a path: a space in it broke the hook
+        // and a `$(` in it nested a substitution.
+        assert!(hook.contains("'cudamgr' env --shell bash"), "got: {hook}");
         assert!(hook.contains("PROMPT_COMMAND"));
 
         let zsh = render_hook(Shell::Zsh, "cudamgr");
@@ -976,5 +992,64 @@ mod tests {
             "the script exited before finishing: {}",
             String::from_utf8_lossy(&run.stdout)
         );
+    }
+    /// A path is not code. The executable path is embedded in the hook, so it has to be
+    /// quoted, or a directory named `x$(...)` runs a command every time the shell
+    /// redraws a prompt.
+    #[test]
+    fn a_hostile_executable_path_cannot_inject_into_the_hook() {
+        let hostile = "/tmp/x$(touch PWNED)";
+        for shell in [Shell::Bash, Shell::Zsh] {
+            let hook = render_hook(shell, hostile);
+            assert!(
+                hook.contains(&format!("'{}' env --shell", hostile)),
+                "the path must sit inside single quotes: {hook}"
+            );
+            // The only occurrence of the substitution must be the quoted one.
+            assert_eq!(
+                hook.matches("$(touch PWNED)").count(),
+                hook.matches(&format!("'{}'", hostile)).count(),
+                "an unquoted copy of the path is present: {hook}"
+            );
+        }
+
+        let fish = render_hook(Shell::Fish, hostile);
+        assert!(
+            fish.contains(&format!("'{}' env --shell fish", hostile)),
+            "got: {fish}"
+        );
+
+        let pwsh = render_hook(Shell::Pwsh, hostile);
+        assert!(
+            pwsh.contains("'/tmp/x$(touch PWNED)' env --shell powershell"),
+            "got: {pwsh}"
+        );
+    }
+
+    /// A comment ends at the newline, so a path in a comment must not be able to carry
+    /// one. Proven end to end on 21 December 2026: a HOME of
+    /// `/tmp/evil\nid > /tmp/PWNED\n#` ran `id` when the output was eval'd.
+    ///
+    /// Only the comment is asserted here. Whether the whole script is safe is a question
+    /// for a shell, and `tests/env-safety/run.sh` asks one.
+    #[test]
+    fn a_path_cannot_escape_the_comment_line() {
+        let hostile = "/tmp/evil\nid > /tmp/PWNED\n#";
+        for shell in [Shell::Bash, Shell::Zsh, Shell::Fish, Shell::Pwsh] {
+            let rendered = render_env(Path::new(hostile), Path::new("/tmp/versions"), shell);
+            let first = rendered.lines().next().expect("a first line");
+            assert!(
+                first.starts_with("# cudamgr: activate CUDA at"),
+                "got: {first}"
+            );
+            // The newline in the comment is replaced, so the payload cannot begin a
+            // line there. A quoted assignment may still span lines, which is inert
+            // inside quotes; only a shell can say whether the whole script is safe, and
+            // `tests/env-safety/run.sh` asks one.
+            assert!(
+                first.contains("?id > /tmp/PWNED"),
+                "the comment should carry the sanitised path: {first}"
+            );
+        }
     }
 }

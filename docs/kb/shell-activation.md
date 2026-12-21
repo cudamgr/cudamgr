@@ -245,3 +245,32 @@ emitted script runs in someone else's shell under someone else's options; it doe
 not get to assume a forgiving environment. `the_rendered_script_succeeds_under_set_e_and_pipefail`
 sources the output under `set -euo pipefail` with `LD_LIBRARY_PATH` set to a single
 cudamgr entry, and it fails with status 1 if either guard is removed.
+
+## What the printed script may contain
+
+`eval "$(cudamgr env)"` runs what this program prints, with the user's privileges, so
+every path in the output is code until it is quoted. Three rules, all of them the
+result of getting it wrong first:
+
+- **Paths in assignments are single-quoted** (`quote_posix`, `quote_powershell`). Inside
+  single quotes a newline is literal and nothing is expanded, which is why the quoting
+  survives even a path with a line break in it.
+- **A path in a comment may not contain a control character.** A comment ends at the
+  newline, and a shell comment has no escape mechanism, so a `\n` in `HOME` put the rest
+  of the path on a line of its own. On 21 December 2026 a HOME of
+  `/tmp/evil\nid > /tmp/PWNED\n#` made the published `0.6.14` run `id` and write the
+  output to a file. Control characters are replaced with `?` now, and the registry
+  rejects an install path containing one, so the value cannot arrive that way either.
+- **The executable path in the hook is quoted per shell.** The hook embeds
+  `current_exe()` inside `$( )`, so a directory with a space broke activation and a
+  directory named `x$(...)` nested a substitution. It is `'...'` for bash, zsh and fish,
+  and `'...'` with doubled quotes for PowerShell.
+
+`tests/env-safety/run.sh` is the proof rather than the argument: five hostile paths go
+through the real binary, the output is sourced by a real `sh`, and a marker file records
+whether anything ran. It fails against `0.6.14` and passes now. `cargo test` cannot see
+this class of bug, because the bug lives in a shell, not in Rust.
+
+The general rule worth remembering: **quoting is per context, not per value.** The same
+path needs different treatment in an assignment, in a comment, in a glob pattern and in a
+`$( )`, and the context that bites is always the one nobody thought about.
