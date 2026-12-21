@@ -6,6 +6,36 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-22
+
+**Objective:** TensorRT can be removed again, and only the files it wrote are touched.
+
+### Added
+
+- **`cudamgr tensorrt remove [--cuda <version>]` deletes the libraries a previous
+  install merged, and nothing else.** TensorRT puts 6.6 GB into a directory it shares
+  with the CUDA toolkit, and until now the only way back was `rm lib/libnvinfer*` by
+  hand, which is a pattern match against a directory this tool does not own. The record
+  written beside the toolkit now lists every file the merge created, and removal deletes
+  exactly those: a neighbour file survives, and the record goes last so a partial failure
+  can be finished rather than leaving gigabytes nobody can account for.
+- **Names in the record are validated before use.** The record is a file on disk, so it
+  is input: a name with a separator or a `..` is refused rather than resolved, and a test
+  proves nothing outside the library directory can be deleted by editing the record.
+- `--dry-run` prints the plan, with a file count and a size, and `--json` gives the same
+  numbers as one document.
+- `docs/kb/tensorrt.md` gains a Removing it section with the command, the three rules and
+  the measured sizes; the README command table lists it.
+
+### Fixed
+
+- **A record written before 0.11.0 cannot be removed, and says so instead of guessing.**
+  Those records carry a file count but no names, so the command refuses and names the two
+  honest options: reinstall with this version and then remove, or delete the
+  `libnvinfer*` files by hand. Matching a pattern would risk a user's own build in a
+  directory the toolkit also writes to, which is not a risk worth taking to save a
+  download.
+
 ## [0.10.1] - 2026-12-22
 
 **Objective:** The numbers a reader is invited to trust are measured ones, and a named release stays named in the command that installs it.

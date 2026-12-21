@@ -343,14 +343,15 @@ pub struct TensorrtPlan {
 
 impl TensorrtPlan {
     /// The record written next to the toolkit after a successful merge.
-    pub fn metadata(&self, files: usize) -> TensorrtMetadata {
+    pub fn metadata(&self, file_names: &[String]) -> TensorrtMetadata {
         TensorrtMetadata {
             tensorrt_version: self.version.clone(),
             cuda_version: self.cuda_version.clone(),
             platform_tag: self.wheel.platform_tag.clone(),
             sha256: self.wheel.sha256.clone(),
             wheel: self.wheel.filename.clone(),
-            files,
+            files: file_names.len(),
+            file_names: file_names.to_vec(),
             installed_at: Some(chrono::Utc::now()),
         }
     }
@@ -380,6 +381,14 @@ pub struct TensorrtMetadata {
     pub wheel: String,
     /// How many library files were copied.
     pub files: usize,
+    /// The names that were copied, relative to the library directory.
+    ///
+    /// Added in 0.11.0 together with `tensorrt remove`: deleting a library directory's
+    /// contents by pattern would take a second TensorRT drop or a user's own file with
+    /// it, and guessing from the wheel is not possible once the wheel is gone. An older
+    /// record has no names, which is why removal refuses rather than guesses.
+    #[serde(default)]
+    pub file_names: Vec<String>,
     /// When the merge happened. `None` in a record written without a clock.
     #[serde(default)]
     pub installed_at: Option<chrono::DateTime<chrono::Utc>>,
@@ -571,6 +580,7 @@ pub fn merge_into_cuda_dir(
     })?;
 
     let mut copied: Vec<PathBuf> = Vec::new();
+    let mut names: Vec<String> = Vec::new();
     let mut failure: Option<CudaMgrError> = None;
 
     for entry in entries {
@@ -612,6 +622,9 @@ pub fn merge_into_cuda_dir(
             break;
         }
         copied.push(to);
+        if let Some(name) = entry.file_name().to_str() {
+            names.push(name.to_string());
+        }
     }
 
     if failure.is_none() && copied.is_empty() {
@@ -628,7 +641,8 @@ pub fn merge_into_cuda_dir(
         return Err(error);
     }
 
-    let metadata = plan.metadata(copied.len());
+    names.sort();
+    let metadata = plan.metadata(&names);
     if let Err(e) = write_metadata(&plan.cuda_dir, &metadata) {
         for path in &copied {
             let _ = std::fs::remove_file(path);
@@ -637,6 +651,147 @@ pub fn merge_into_cuda_dir(
     }
 
     Ok(metadata)
+}
+
+/// Where a merged wheel lives for a given platform tag.
+pub fn library_dir_for(cuda_dir: &Path, platform_tag: &str) -> PathBuf {
+    if platform_tag == "win_amd64" {
+        cuda_dir.join("bin")
+    } else {
+        cuda_dir.join("lib")
+    }
+}
+
+/// What a removal would delete, computed before anything is touched.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemovalPlan {
+    /// Absolute paths that exist and will be deleted.
+    pub files: Vec<PathBuf>,
+    /// Recorded names that are already gone. A file a user deleted by hand is not an
+    /// error: the record still describes what this tool wrote.
+    pub missing: Vec<String>,
+    /// Total size of [`Self::files`].
+    pub bytes: u64,
+    /// Libraries removed out of `.../lib`, for the message.
+    pub library_dir: PathBuf,
+    /// Version the record names.
+    pub tensorrt_version: String,
+}
+
+/// True when `name` is a single ordinary path component.
+///
+/// The record is a file on disk, so it is input, not gospel: a name with a separator or a
+/// `..` in it would delete something outside the library directory. Install only ever
+/// writes base names, so anything else is a corrupted or edited record and is refused.
+fn is_plain_file_name(name: &str) -> bool {
+    !name.is_empty()
+        && name != "."
+        && name != ".."
+        && !name.contains('/')
+        && !name.contains('\\')
+        && !name.contains('\0')
+}
+
+/// Work out which files a removal would delete, without deleting anything.
+pub fn plan_removal(cuda_dir: &Path, metadata: &TensorrtMetadata) -> CudaMgrResult<RemovalPlan> {
+    if metadata.file_names.is_empty() {
+        return Err(CudaMgrError::Install(InstallError::Validation(format!(
+            "The record beside {} lists no file names, so there is nothing safe to delete: it was written before 0.11.0. Reinstall TensorRT with this version, then remove it, or delete the libnvinfer* files in {} by hand. This tool will not match a pattern against a directory it shares with the CUDA toolkit.",
+            cuda_dir.display(),
+            library_dir_for(cuda_dir, &metadata.platform_tag).display()
+        ))));
+    }
+
+    let library_dir = library_dir_for(cuda_dir, &metadata.platform_tag);
+    let mut files = Vec::new();
+    let mut missing = Vec::new();
+    let mut bytes = 0u64;
+
+    for name in &metadata.file_names {
+        if !is_plain_file_name(name) {
+            return Err(CudaMgrError::Install(InstallError::Validation(format!(
+                "The TensorRT record lists '{}', which is not a file name. Refusing to delete anything from it.",
+                name
+            ))));
+        }
+        let path = library_dir.join(name);
+        match std::fs::metadata(&path) {
+            Ok(meta) if meta.is_file() => {
+                bytes += meta.len();
+                files.push(path);
+            }
+            Ok(_) => missing.push(name.clone()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                missing.push(name.clone())
+            }
+            Err(error) => {
+                return Err(CudaMgrError::Install(InstallError::Validation(format!(
+                    "Cannot read {}: {}",
+                    path.display(),
+                    error
+                ))))
+            }
+        }
+    }
+
+    Ok(RemovalPlan {
+        files,
+        missing,
+        bytes,
+        library_dir,
+        tensorrt_version: metadata.tensorrt_version.clone(),
+    })
+}
+
+/// What a completed removal did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Removal {
+    pub tensorrt_version: String,
+    pub removed: usize,
+    pub missing: usize,
+    pub bytes: u64,
+}
+
+/// Delete exactly the files the record names, then the record itself.
+///
+/// The record goes last for the same reason it is written last: if a deletion fails
+/// partway, the record still describes the install and a second `remove` finishes the job
+/// rather than leaving orphaned gigabytes nobody can account for.
+pub fn remove(cuda_dir: &Path) -> CudaMgrResult<Option<Removal>> {
+    let Some(metadata) = read_metadata(cuda_dir)? else {
+        return Ok(None);
+    };
+    let plan = plan_removal(cuda_dir, &metadata)?;
+
+    for path in &plan.files {
+        std::fs::remove_file(path).map_err(|e| {
+            CudaMgrError::Install(InstallError::Installation(format!(
+                "Delete {}: {}",
+                path.display(),
+                e
+            )))
+        })?;
+    }
+
+    let record = cuda_dir.join(METADATA_FILE);
+    match std::fs::remove_file(&record) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => {
+            return Err(CudaMgrError::Install(InstallError::Installation(format!(
+                "Delete {}: {}",
+                record.display(),
+                error
+            ))))
+        }
+    }
+
+    Ok(Some(Removal {
+        tensorrt_version: metadata.tensorrt_version,
+        removed: plan.files.len(),
+        missing: plan.missing.len(),
+        bytes: plan.bytes,
+    }))
 }
 
 /// Write the record that `tensorrt list` reads. Always last.
@@ -963,6 +1118,14 @@ mod tests {
         let metadata = merge_into_cuda_dir(&extracted, &plan).expect("merge");
 
         assert_eq!(metadata.files, 2);
+        assert_eq!(
+            metadata.file_names,
+            vec![
+                "libnvinfer.so.11".to_string(),
+                "libnvinfer_plugin.so.11".to_string()
+            ],
+            "the record lists what it wrote, so removal can delete exactly that"
+        );
         assert!(cuda.join("lib/libnvinfer.so.11").is_file());
         assert!(cuda.join("lib/libnvinfer_plugin.so.11").is_file());
         assert!(
@@ -992,6 +1155,109 @@ mod tests {
         assert!(
             read_metadata(&cuda).unwrap().is_none(),
             "a failed merge must leave no record"
+        );
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A record written before 0.11.0 has no names, and guessing is what would delete a
+    /// user's own files.
+    #[test]
+    fn a_record_without_names_refuses_to_delete_anything() {
+        let root = temp_dir("legacy_record");
+        let cuda = root.join("cuda");
+        std::fs::create_dir_all(cuda.join("lib")).unwrap();
+        let mut metadata = plan_for(&cuda).metadata(&[]);
+        metadata.file_names.clear();
+        metadata.files = 20;
+        std::fs::write(
+            cuda.join(METADATA_FILE),
+            serde_json::to_string(&metadata).unwrap(),
+        )
+        .unwrap();
+        std::fs::write(cuda.join("lib/libnvinfer.so.11"), b"lib").unwrap();
+
+        let error = remove(&cuda)
+            .expect_err("nothing safe to delete")
+            .to_string();
+        assert!(error.contains("0.11.0"), "got: {error}");
+        assert!(error.contains("libnvinfer*"), "got: {error}");
+        assert!(
+            cuda.join("lib/libnvinfer.so.11").is_file(),
+            "a refusal must not delete anything"
+        );
+        assert!(
+            cuda.join(METADATA_FILE).is_file(),
+            "a refusal must keep the record"
+        );
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// The record is a file on disk, so a name in it is input and gets checked.
+    #[test]
+    fn a_record_that_names_a_path_is_refused() {
+        let root = temp_dir("traversal_record");
+        let cuda = root.join("cuda");
+        std::fs::create_dir_all(cuda.join("lib")).unwrap();
+        std::fs::write(root.join("outside"), b"do not delete me").unwrap();
+
+        let metadata = plan_for(&cuda).metadata(&["../outside".to_string()]);
+        std::fs::write(
+            cuda.join(METADATA_FILE),
+            serde_json::to_string(&metadata).unwrap(),
+        )
+        .unwrap();
+
+        let error = remove(&cuda)
+            .expect_err("a path is not a file name")
+            .to_string();
+        assert!(error.contains("not a file name"), "got: {error}");
+        assert!(
+            root.join("outside").is_file(),
+            "nothing outside the library directory may be deleted"
+        );
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn removal_deletes_exactly_what_the_record_lists() {
+        let root = temp_dir("remove");
+        let cuda = root.join("cuda");
+        std::fs::create_dir_all(cuda.join("lib")).unwrap();
+        let extracted = root.join("extract");
+        std::fs::create_dir_all(extracted.join("tensorrt_libs")).unwrap();
+        std::fs::write(extracted.join("tensorrt_libs/libnvinfer.so.11"), b"new").unwrap();
+        std::fs::write(
+            extracted.join("tensorrt_libs/libnvinfer_plugin.so.11"),
+            b"new",
+        )
+        .unwrap();
+
+        let plan = plan_for(&cuda);
+        merge_into_cuda_dir(&extracted, &plan).expect("merge");
+        // A neighbour this tool did not write, which must survive.
+        std::fs::write(cuda.join("lib/libcudart.so.12"), b"cuda").unwrap();
+        // One recorded file the user deleted by hand.
+        std::fs::remove_file(cuda.join("lib/libnvinfer_plugin.so.11")).unwrap();
+
+        let removal = remove(&cuda).expect("remove").expect("something installed");
+        assert_eq!(removal.removed, 1);
+        assert_eq!(removal.missing, 1);
+        assert_eq!(removal.bytes, 3);
+        assert!(!cuda.join("lib/libnvinfer.so.11").exists());
+        assert!(
+            cuda.join("lib/libcudart.so.12").is_file(),
+            "a file the record does not name must survive"
+        );
+        assert!(
+            read_metadata(&cuda).unwrap().is_none(),
+            "the record goes last"
+        );
+        assert!(
+            remove(&cuda).unwrap().is_none(),
+            "a second removal is a no-op, not an error"
         );
 
         let _ = std::fs::remove_dir_all(&root);

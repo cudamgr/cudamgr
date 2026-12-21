@@ -138,6 +138,7 @@ write, it says so and points at `install.sh`.
 | `cudamgr cudnn install <version>` | Install cuDNN into a toolkit, verified, no root |
 | `cudamgr cudnn list` | Which cuDNN each toolkit has |
 | `cudamgr tensorrt install [<version>]` | Install TensorRT runtime libraries into a toolkit, verified, no root |
+| `cudamgr tensorrt remove` | Delete the TensorRT libraries a toolkit has, and nothing else |
 | `cudamgr tensorrt list` | Which TensorRT each toolkit has |
 | `cudamgr --json <command>` | One JSON document on stdout, for CI and editors |
 | `cudamgr completions <shell>` | Print a completion script for bash, zsh, fish, PowerShell or elvish |

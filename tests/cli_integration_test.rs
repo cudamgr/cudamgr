@@ -616,3 +616,80 @@ fn update_refuses_a_tag_that_is_a_path() {
     let text = format!("{}{}", stdout_of(&output), stderr_of(&output));
     assert!(text.contains("not a release tag"), "got: {text}");
 }
+
+/// `tensorrt remove` deletes exactly what the record names, through the real binary.
+///
+/// The sandbox holds a registry entry pointing at a temporary "toolkit" and a record
+/// describing two of its files, plus one neighbour this tool never wrote. Running the
+/// command is the only way to prove the record, the path safety and the lock are wired
+/// together rather than each working alone.
+#[test]
+fn tensorrt_remove_deletes_the_recorded_files_and_nothing_else() {
+    let root = std::env::temp_dir().join(format!("cudamgr-trt-remove-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let home = root.join("home");
+    let cuda = root.join("cuda-12.6.3");
+    std::fs::create_dir_all(cuda.join("lib")).expect("toolkit lib");
+    std::fs::create_dir_all(&home).expect("home");
+
+    std::fs::write(cuda.join("lib/libnvinfer.so.11"), b"tensorrt").expect("lib");
+    std::fs::write(cuda.join("lib/libnvinfer_plugin.so.11"), b"plugin").expect("plugin");
+    std::fs::write(cuda.join("lib/libcudart.so.12"), b"cuda").expect("cuda");
+
+    let record = serde_json::json!({
+        "tensorrt_version": "11.5.0.63",
+        "cuda_version": "12.6.3",
+        "platform_tag": "manylinux_2_28_x86_64",
+        "sha256": "a".repeat(64),
+        "wheel": "tensorrt_cu12_libs-11.5.0.63-py3-none-manylinux_2_28_x86_64.whl",
+        "files": 2,
+        "file_names": ["libnvinfer.so.11", "libnvinfer_plugin.so.11"],
+        "installed_at": null
+    });
+    std::fs::write(
+        cuda.join(".cudamgr-tensorrt.json"),
+        serde_json::to_string_pretty(&record).expect("json"),
+    )
+    .expect("record");
+
+    let registry = serde_json::json!({
+        "versions": [{
+            "version": "12.6.3",
+            "install_path": cuda.display().to_string(),
+            "is_active": true,
+            "install_date": "2026-01-01T00:00:00Z",
+            "size_bytes": 0
+        }],
+        "active_version": "12.6.3"
+    });
+    std::fs::write(
+        home.join("registry.json"),
+        serde_json::to_string_pretty(&registry).expect("json"),
+    )
+    .expect("registry");
+
+    let output = cudamgr()
+        .args(["tensorrt", "remove", "--cuda", "12.6", "--yes"])
+        .env("CUDAMGR_HOME", &home)
+        .output()
+        .expect("run tensorrt remove");
+
+    let text = format!("{}{}", stdout_of(&output), stderr_of(&output));
+    assert!(output.status.success(), "removal failed:\n{text}");
+    assert!(!cuda.join("lib/libnvinfer.so.11").exists(), "got: {text}");
+    assert!(
+        !cuda.join("lib/libnvinfer_plugin.so.11").exists(),
+        "got: {text}"
+    );
+    assert!(
+        cuda.join("lib/libcudart.so.12").is_file(),
+        "a file the record does not name must survive:\n{text}"
+    );
+    assert!(
+        !cuda.join(".cudamgr-tensorrt.json").exists(),
+        "the record must be gone:\n{text}"
+    );
+    assert!(text.contains("removed from CUDA 12.6.3"), "got: {text}");
+
+    let _ = std::fs::remove_dir_all(&root);
+}

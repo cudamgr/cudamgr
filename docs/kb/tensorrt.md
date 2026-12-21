@@ -97,6 +97,46 @@ reports an install that did not finish. The wheel is a zip, so extraction goes
 through the same guarded `extract_zip` every other archive uses: no entry chooses
 where it lands, and the 32 GiB extracted-bytes budget applies.
 
+## Removing it
+
+TensorRT merges 6.6 GB into a directory it shares with the CUDA toolkit, so a user who
+wants it gone needs a way back that is not `rm lib/libnvinfer*`. Since 0.11.0 the record
+written beside the toolkit lists every file the merge created, and:
+
+```console
+$ cudamgr tensorrt remove --cuda 12.6
+  TensorRT   11.5.0.63
+  Location   /home/u/.cudamgr/versions/12.6.3/lib
+  Delete     20 files, 4.1 GB
+✅ TensorRT 11.5.0.63 removed from CUDA 12.6.3
+  20 files deleted, 4.1 GB freed
+```
+
+Three rules, each a test:
+
+- **Only the recorded names are deleted.** A file in `lib/` that the record does not name
+  survives, which is why removal never matches a pattern: that directory is shared with
+  the toolkit, and `libnvinfer*` could be a user's own build.
+- **The record goes last.** If a deletion fails partway, the record still describes the
+  install and a second `remove` finishes the job, rather than leaving orphaned gigabytes
+  nobody can account for.
+- **Names in the record are validated.** The record is a file on disk and therefore input:
+  a name with a separator or a `..` is refused rather than resolved, so a corrupted or
+  edited record cannot delete anything outside the library directory.
+
+A record written before 0.11.0 has a file count but no names, and removal refuses rather
+than guessing:
+
+```
+error: Validation failed: The record beside .../12.6.3 lists no file names, so there is
+nothing safe to delete: it was written before 0.11.0. Reinstall TensorRT with this
+version, then remove it, or delete the libnvinfer* files in .../12.6.3/lib by hand.
+```
+
+That is the honest cost of not having recorded the names earlier: the 4.39 GB wheel has to
+be fetched again before the libraries can be removed cleanly. `--dry-run` prints the plan
+without deleting, which is the safe way to see what a removal would do.
+
 ## Evidence
 
 Measured on 2026-12-21 against the live index, with CUDA 12.6.3 installed:

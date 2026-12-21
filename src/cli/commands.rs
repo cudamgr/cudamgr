@@ -224,6 +224,8 @@ pub struct TensorrtArgs {
 pub enum TensorrtCommand {
     /// Install TensorRT runtime libraries into an installed CUDA version
     Install(TensorrtInstallArgs),
+    /// Remove the TensorRT libraries a previous install merged into a CUDA version
+    Remove(TensorrtRemoveArgs),
     /// List the TensorRT version installed alongside each CUDA version
     List,
 }
@@ -232,6 +234,7 @@ impl TensorrtArgs {
     pub fn validate(&self) -> CudaMgrResult<()> {
         match &self.command {
             TensorrtCommand::Install(args) => args.validate(),
+            TensorrtCommand::Remove(args) => args.validate(),
             TensorrtCommand::List => Ok(()),
         }
     }
@@ -291,6 +294,28 @@ pub fn validate_tensorrt_version(version: &str) -> CudaMgrResult<()> {
         )));
     }
     Ok(())
+}
+
+#[derive(clap::Args)]
+pub struct TensorrtRemoveArgs {
+    /// CUDA version to remove TensorRT from [default: the active version]
+    #[arg(long, value_name = "VERSION")]
+    pub cuda: Option<String>,
+    /// Do not ask for confirmation
+    #[arg(short = 'y', long)]
+    pub yes: bool,
+    /// Show what would be deleted and exit without deleting anything
+    #[arg(long)]
+    pub dry_run: bool,
+}
+
+impl TensorrtRemoveArgs {
+    pub fn validate(&self) -> CudaMgrResult<()> {
+        if let Some(cuda) = &self.cuda {
+            validate_version_string(cuda)?;
+        }
+        Ok(())
+    }
 }
 
 #[derive(clap::Args)]
@@ -1460,6 +1485,115 @@ impl TensorrtHandler {
         Ok(())
     }
 
+    async fn remove(&self, args: &TensorrtRemoveArgs) -> CudaMgrResult<()> {
+        let config = CudaMgrConfig::load()?;
+        config.ensure_directories()?;
+
+        let registry = VersionRegistry::load_or_create().await?;
+        let target = cudnn::select_cuda_target(
+            &registry.versions,
+            registry.active_version.as_deref(),
+            args.cuda.as_deref(),
+        )?;
+
+        let Some(metadata) = tensorrt::read_metadata(&target.install_path)? else {
+            OutputFormatter::info(&format!(
+                "TensorRT is not installed in CUDA {}.",
+                target.version
+            ));
+            return Ok(());
+        };
+
+        // The plan is computed before the prompt so the question can carry a size, and
+        // again by `remove` after it, so a file that changed in between is re-checked.
+        let plan = tensorrt::plan_removal(&target.install_path, &metadata)?;
+
+        if args.dry_run && crate::cli::json::enabled() {
+            #[derive(serde::Serialize)]
+            struct RemoveDryRun {
+                dry_run: bool,
+                tensorrt_version: String,
+                cuda_version: String,
+                location: String,
+                files: usize,
+                missing: usize,
+                bytes: u64,
+                bytes_human: String,
+            }
+            crate::cli::json::emit(
+                "tensorrt",
+                RemoveDryRun {
+                    dry_run: true,
+                    tensorrt_version: plan.tensorrt_version.clone(),
+                    cuda_version: target.version.clone(),
+                    location: plan.library_dir.display().to_string(),
+                    files: plan.files.len(),
+                    missing: plan.missing.len(),
+                    bytes: plan.bytes,
+                    bytes_human: crate::install::downloader::format_bytes(plan.bytes),
+                },
+            )?;
+            return Ok(());
+        }
+
+        OutputFormatter::section("TensorRT removal plan");
+        println!("  TensorRT   {}", plan.tensorrt_version);
+        println!("  CUDA       {}", target.version);
+        println!("  Location   {}", plan.library_dir.display());
+        println!(
+            "  Delete     {} files, {}",
+            plan.files.len(),
+            crate::install::downloader::format_bytes(plan.bytes)
+        );
+        if !plan.missing.is_empty() {
+            println!(
+                "  Already gone  {} recorded files, which is not an error",
+                plan.missing.len()
+            );
+        }
+        println!();
+
+        if args.dry_run {
+            OutputFormatter::info("Dry run: nothing was deleted.");
+            return Ok(());
+        }
+
+        if !args.yes && std::io::stdin().is_terminal() {
+            let proceed = Interactive::confirm(&format!(
+                "Delete TensorRT {} from CUDA {}?",
+                plan.tensorrt_version, target.version
+            ))
+            .unwrap_or(false);
+            if !proceed {
+                OutputFormatter::info("Removal cancelled; nothing was deleted.");
+                return Ok(());
+            }
+        }
+
+        let _lock = crate::install::lock::InstallLock::acquire(&target.install_path).await?;
+        match tensorrt::remove(&target.install_path)? {
+            Some(removal) => {
+                OutputFormatter::success(&format!(
+                    "TensorRT {} removed from CUDA {}",
+                    removal.tensorrt_version, target.version
+                ));
+                println!(
+                    "  {} files deleted, {} freed",
+                    removal.removed,
+                    crate::install::downloader::format_bytes(removal.bytes)
+                );
+                if removal.missing > 0 {
+                    println!("  {} recorded files were already gone", removal.missing);
+                }
+                println!();
+                println!("  The toolkit itself is untouched. Reinstall with:");
+                println!("    cudamgr tensorrt install --cuda {}", target.version);
+            }
+            None => OutputFormatter::info("Nothing to remove; the record was already gone."),
+        }
+        Ok(())
+    }
+
     async fn list() -> CudaMgrResult<()> {
         let registry = VersionRegistry::load_or_create().await?;
 
@@ -1527,6 +1661,7 @@ impl CommandHandler for TensorrtHandler {
     async fn execute(&self) -> CudaMgrResult<()> {
         match &self.args.command {
             TensorrtCommand::Install(args) => self.install(args).await,
+            TensorrtCommand::Remove(args) => self.remove(args).await,
             TensorrtCommand::List => Self::list().await,
         }
     }
