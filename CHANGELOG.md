@@ -6,6 +6,23 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.6.17] - 2026-12-21
+
+### Added
+
+- A completed install writes `.cudamgr-toolkit.json` into the toolkit tree, recording
+  the version, the profile, how many artifacts were extracted and when.
+  `list --verbose` reads it and shows the profile, which it could not answer before: a
+  tree from a `--minimal` install and one from `--full` were indistinguishable to
+  everything except a file count. A tree from an older release says `not recorded`
+  rather than guessing. The file is a record, not a lock: an install never fails because
+  it could not be written.
+- Release candidates: a tag containing `-rc.` is published as a GitHub prerelease, so
+  `/releases/latest` keeps resolving to the last stable build while the candidate is
+  downloadable by URL. This is the gap named in `docs/kb/process.md`: until now a broken
+  release was discovered by users rather than by holding the artifact first.
+  `docs/kb/releasing.md` documents the two step flow.
+
 ## [0.6.16] - 2026-12-21
 
 ### Security

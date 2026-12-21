@@ -202,3 +202,37 @@ entry to read the metadata from yet. When the crate is published, the check is
 not add `cargo binstall` to the README install section before that passes; it
 currently describes a channel that does not work, and the README is the first
 thing a stranger reads.
+
+## What a finished tree says about itself
+
+The last thing an install does, after the files are in place and the `lib64` symlink
+exists, is write `.cudamgr-toolkit.json` into the tree:
+
+```json
+{
+  "schema": 1,
+  "version": "12.6.3",
+  "profile": "minimal",
+  "artifacts": 6,
+  "installed_at": "2026-12-21T10:14:28.585866846+00:00"
+}
+```
+
+Why a file rather than a registry column: the registry is global state that a user can
+edit and that an old build can rewrite, while the tree is the thing being described. A
+record that travels with the tree also survives being copied to another machine, which
+is how people move a toolkit to a box with no network.
+
+Three rules, each one a decision:
+
+- **It is written last.** A marker means "this install finished". A crash mid-extract
+  leaves a tree without one, and that is the useful signal.
+- **Its absence is not an error.** Every tree installed before 0.6.17 has no marker.
+  `list --verbose` prints `not recorded`, which is honest, instead of guessing a profile.
+- **A write failure does not fail the install.** The toolkit is installed and usable,
+  and losing a provenance file is not worth failing a 90 second command. It logs a
+  warning.
+
+Nothing is trusted from the marker that could be checked another way. It records; it
+does not authorise. `uninstall` still decides what to delete from the registry path and
+its own component checks.

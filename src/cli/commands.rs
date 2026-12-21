@@ -1975,10 +1975,10 @@ impl ListHandler {
         if has_registry {
             if *verbose {
                 println!(
-                    "  {:<10} {:<12} {:<8} Path (cudamgr)",
-                    "Version", "Size", "nvcc"
+                    "  {:<10} {:<12} {:<8} {:<9} Path (cudamgr)",
+                    "Version", "Size", "nvcc", "Profile"
                 );
-                println!("  {}", "─".repeat(60));
+                println!("  {}", "─".repeat(70));
                 for v in &registry.versions {
                     let size_gb = v.size_bytes / (1024 * 1024 * 1024);
                     let size_str = format!("{} GB", size_gb);
@@ -1987,12 +1987,19 @@ impl ListHandler {
                     } else {
                         "no"
                     };
+                    // The tree records what installed it. A tree from before 0.6.17
+                    // cannot answer, and saying so is better than guessing "minimal"
+                    // from a file count that never was part of the contract.
+                    let profile = crate::install::marker::ToolkitMarker::read(&v.install_path)
+                        .map(|m| m.profile)
+                        .unwrap_or_else(|| "not recorded".to_string());
                     let active = if v.is_active { " (selected)" } else { "" };
                     println!(
-                        "  {:<10} {:<12} {:<8} {}{}",
+                        "  {:<10} {:<12} {:<8} {:<9} {}{}",
                         v.version,
                         size_str,
                         nvcc_str,
+                        profile,
                         v.install_path.display(),
                         active
                     );

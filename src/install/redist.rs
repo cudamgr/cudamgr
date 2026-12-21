@@ -243,6 +243,15 @@ const TOOLKIT_COMPONENTS: &[&str] = &[
 ];
 
 impl InstallProfile {
+    /// One word for the marker file and for `--json`, where prose does not belong.
+    pub fn name(&self) -> &'static str {
+        match self {
+            InstallProfile::Minimal => "minimal",
+            InstallProfile::Toolkit => "toolkit",
+            InstallProfile::Full => "full",
+        }
+    }
+
     /// Human-readable name for `install --help` and the plan preview.
     pub fn label(&self) -> &'static str {
         match self {

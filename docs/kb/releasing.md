@@ -178,3 +178,29 @@ it was drafted, re-run step 2 before believing anything else.
 
 See [platforms.md](platforms.md) for what is still unverified on Windows, and
 [testing.md](testing.md) for reproducing an install without touching your profile.
+
+## Release candidates
+
+A release that breaks is discovered by users, unless the artifact is built before the
+latest pointer moves. So there are two steps for anything that is not a one line fix:
+
+```bash
+# 1. Candidate: tag with -rc.N, and Cargo.toml must match exactly.
+cargo set-version 0.6.17-rc.1     # or edit Cargo.toml
+git commit -am "chore: 0.6.17-rc.1" && git tag v0.6.17-rc.1 && git push origin main v0.6.17-rc.1
+
+# 2. Hold the artifact: nine assets on a prerelease, and /releases/latest is unchanged.
+gh release view v0.6.17-rc.1 --json isPrerelease,assets
+
+# 3. Final: same tree, version without the suffix.
+```
+
+`release.yml` sets `prerelease` from the tag name, and `install.sh` resolves
+`/releases/latest`, which GitHub computes from stable releases only. That is the whole
+mechanism: no branch, no second workflow, and a candidate can never be served to a user
+who runs the installer.
+
+The candidate is worth actually using before promoting it, because the things that break
+are not the things CI checks: run `cudamgr install` with the release binary, `cudamgr
+doctor`, and `eval "$(cudamgr env)"` in a fresh shell. That is what
+`docs/audits/first-run.md` records, and it takes five minutes.

@@ -1,7 +1,13 @@
 pub mod cudnn;
 pub mod downloader;
 pub mod lock;
+pub mod marker;
 pub mod redist;
+
+/// Profile name for a plan that predates the field.
+fn unknown_profile() -> String {
+    "unknown".to_string()
+}
 
 use crate::config::CudaMgrConfig;
 use crate::error::{CudaMgrError, CudaMgrResult, InstallError};
@@ -26,6 +32,11 @@ pub struct InstallationPlan {
     /// Total compressed download size, when NVIDIA publishes every size.
     pub download_size: Option<u64>,
     pub install_path: PathBuf,
+    /// Which profile produced this plan. Recorded in the tree so `list` can report it
+    /// later without guessing from filenames. Defaulted for plans serialised by an
+    /// older build.
+    #[serde(default = "unknown_profile")]
+    pub profile: String,
     pub required_driver: Option<String>,
     pub dependencies: Vec<Dependency>,
 }
@@ -86,6 +97,7 @@ impl Installer for DefaultInstaller {
             artifacts,
             download_size,
             install_path,
+            profile: profile.name().to_string(),
             required_driver: None,
             dependencies: vec![],
         })
@@ -201,6 +213,25 @@ impl Installer for DefaultInstaller {
         }
 
         ensure_lib64_symlink(&plan.install_path);
+
+        // Last, and after the files are in place, so a marker means what it says. A
+        // write failure is not fatal: the toolkit is installed and usable, and failing
+        // the command over a provenance file would be the wrong trade.
+        let marker = marker::ToolkitMarker::new(
+            &plan.cuda_version,
+            &plan.profile,
+            plan.artifacts.len(),
+            chrono::Utc::now().to_rfc3339(),
+        );
+        if let Err(e) = marker.write(&plan.install_path) {
+            tracing::warn!(
+                "Could not record {} in {}: {}",
+                marker::MARKER_FILE,
+                plan.install_path.display(),
+                e
+            );
+        }
+
         guard.armed = false;
 
         tracing::info!(

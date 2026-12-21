@@ -212,5 +212,11 @@ jobs:
           # v0.1.1 sat unpublished with its install fix. The verify job above
           # is the gate; a human draft step after it is one place to forget.
           draft: false
+          # A candidate is tagged `vX.Y.Z-rc.N` and published as a prerelease, so
+          # `/releases/latest` keeps resolving to the last stable build while the
+          # candidate is downloadable by URL for anyone who wants to test it. The
+          # point is to hold the exact artifacts in hand before the latest pointer
+          # moves, because a broken release is otherwise discovered by users.
+          prerelease: ${{ contains(github.ref_name, '-rc.') }}
           generate_release_notes: true
           fail_on_unmatched_files: true
