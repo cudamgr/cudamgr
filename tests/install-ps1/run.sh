@@ -160,6 +160,16 @@ else
         -e CUDAMGR_INSTALL_DIR=/tmp/cudamgr-install \
         "$powerShellImage" pwsh -NoLogo -File /harness/harness.ps1 > "$work/log-control.txt" 2>&1
 fi
+# The shim models the value a real user has: REG_EXPAND_SZ holding a %VAR% reference. The
+# assertion is the same property the Windows-only test measures against the real registry.
+if grep -q 'registry-calls:.*:ExpandString:.*%USERPROFILE%' "$work/log-control.txt"; then
+    printf '%-22s %s\n' "PATH keeps its reference" PASS
+else
+    printf '%-22s %s\n' "PATH keeps its reference" FAIL
+    grep '^registry-calls:' "$work/log-control.txt" | sed 's/^/    /'
+    failures=$((failures + 1))
+fi
+
 if [ -f "$control_out/cudamgr.exe" ] && grep -q 'HARNESS-OK' "$work/log-control.txt"; then
     printf '%-22s %s\n' "control (real fixtures)" PASS
     grep '^registry-calls:' "$work/log-control.txt" | sed 's/^/    /'

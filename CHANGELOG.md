@@ -6,6 +6,29 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+**Objective:** Your PATH keeps its `%VAR%` references after the installer runs, and a test on a real registry proves it.
+
+### Fixed
+
+- **`install.ps1` expanded the `%VAR%` references in your user PATH.** It read the value with
+  `[Environment]::GetEnvironmentVariable('Path', 'User')`, which resolves `REG_EXPAND_SZ` and
+  returns `C:\Users\you\tools` where the stored value said `%USERPROFILE%\tools`. Writing
+  that back turned a reference into a literal path, so it stopped following the profile and
+  stopped following any variable a tool had put there. The value is now read raw, with the
+  value kind from the same key, and written back unchanged apart from the new directory.
+  This is the same class as the 0.2.0 bug that rewrote the value as `REG_SZ`, one layer in.
+
+### Added
+
+- `tests/windows-path/run.ps1`, run by the `windows-latest` CI job against the real registry:
+  it seeds a `REG_EXPAND_SZ` PATH holding `%USERPROFILE%`, runs the installer twice, and
+  asserts the kind survives, the reference stays literal, the directory is first, and the
+  second run does not duplicate it. It restores the value in `finally`. The old mock could
+  not have caught the expansion bug, because it returned whatever the shim was told to.
+- `CUDAMGR_RELEASE_PUBKEY` for `install.ps1`, which `install.sh` has had since 0.7.0, so a
+  Windows fleet that signs its own mirror can name its key. It is also the seam that lets the
+  Windows test run with a throwaway key and no network.
+
 ## [0.7.1] - 2026-12-21
 
 **Objective:** The Windows installer verifies the release signature by itself, with nothing else installed.

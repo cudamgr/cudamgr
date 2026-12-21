@@ -51,7 +51,9 @@ function Get-Item {
     if ("$Path" -eq 'HKCU:\Environment') {
         $value = [pscustomobject]@{ Kind = 'ExpandString' }
         $value | Add-Member -MemberType ScriptMethod -Name GetValueKind `
-            -Value { param($n) 'ExpandString' } -PassThru
+            -Value { param($n) 'ExpandString' } -PassThru |
+            Add-Member -MemberType ScriptMethod -Name GetValue `
+                -Value { param($n, $default, $options) '%USERPROFILE%\tools' } -PassThru
     }
     else {
         throw "no registry here: $Path"

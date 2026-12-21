@@ -378,22 +378,35 @@ try {
     Write-Info ''
     Write-Info "Installed $BinName $version to $finalPath"
 
-    $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+    # Read the registry value raw, not through [Environment]::GetEnvironmentVariable.
+    # That call expands REG_EXPAND_SZ, so `%USERPROFILE%\tools` comes back as
+    # `C:\Users\someone\tools` and writing it back turns a reference into a literal path
+    # that then never follows the profile. The value kind has to be read in the same place:
+    # a user PATH holding references is ExpandString, and rewriting it as String removes
+    # them just as thoroughly.
+    #
+    # tests/windows-path/run.ps1 caught this on a real registry, which is the only place it
+    # could be caught: the mocked registry in tests/install-ps1 answers with whatever the
+    # shim is told to answer.
+    $expandable = $false
+    $userPath = $null
+    try {
+        $environmentKey = Get-Item 'HKCU:\Environment'
+        if ($null -ne $environmentKey.GetValue('Path', $null)) {
+            $expandable = $environmentKey.GetValueKind('Path') -eq 'ExpandString'
+            $userPath = $environmentKey.GetValue(
+                'Path', $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+        }
+    }
+    catch {
+        # No registry, or no such value: fall back to the process view and write through it.
+        $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+    }
+
     $entries = @()
     if ($userPath) { $entries = $userPath -split ';' | Where-Object { $_ } }
     if ($entries -notcontains $InstallDir) {
         $newPath = (@($InstallDir) + $entries) -join ';'
-        # A user PATH that holds %VAR% references is stored as REG_EXPAND_SZ.
-        # Writing it back through SetEnvironmentVariable would store it as
-        # REG_SZ, turning every reference into a literal directory name and
-        # silently removing those tools from the user's PATH.
-        $expandable = $false
-        try {
-            $expandable = (Get-Item 'HKCU:\Environment').GetValueKind('Path') -eq 'ExpandString'
-        }
-        catch {
-            $expandable = $false
-        }
         if ($expandable -or $newPath -match '%[^%]+%') {
             Set-ItemProperty -Path 'HKCU:\Environment' -Name 'Path' -Value $newPath -Type ExpandString
         }
