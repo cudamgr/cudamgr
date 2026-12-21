@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-21
+
 **Objective:** The Windows installer verifies the release signature by itself, with nothing else installed.
 
 ### Fixed
