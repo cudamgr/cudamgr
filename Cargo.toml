@@ -1,6 +1,6 @@
 [package]
 name = "cudamgr"
-version = "0.13.7"
+version = "0.13.8"
 edition = "2021"
 rust-version = "1.89"
 license = "Apache-2.0"
@@ -98,4 +98,10 @@ tokio-test = "0.4"
 lto = "fat"
 codegen-units = 1
 strip = true
-panic = "abort"
+# No `panic = "abort"`. It costs nothing to leave it out and it silently disables
+# `catch_unwind`, which is how `main` turns a closed pipe into exit 141 and how
+# `tests/broken_pipe_test.rs` can mean anything at all about the shipped binary: under
+# abort, the same panic goes straight to `SIGABRT` and the fix ships broken while the
+# debug-profile test stays green. That is what 0.13.6 did. It also means a panic during
+# an install runs `InstallGuard`'s `Drop` and removes the half-written tree, which is
+# what that guard is for.

@@ -364,6 +364,17 @@ prevent. Cleaning up is worth an exit code.
 strings and the case that must *not* be swallowed: `failed printing to stdout: No
 space left on device` is a real failure and still exits 101 with its message.
 
+**And the profile is part of the program.** `[profile.release] panic = "abort"` makes
+`catch_unwind` a no-op, so the whole mechanism above only works when the artifact
+unwinds. `0.13.6` shipped with abort still set: the debug binary that `cargo test` builds
+exited 141 and every test passed, while the published binary aborted with 134 and an
+empty stderr, because the hook had already silenced the message. Three guards now hold
+the two profiles together: `tests/release_profile_test.rs` refuses abort in the release
+table, the release workflow runs `doctor | head -1` against the binary it is about to
+upload and requires 141, and the Cargo.toml comment explains why the setting is absent
+rather than leaving the next person to reinstate it. `cargo test` green says nothing
+about a `-C panic=abort` artifact, and that was the whole bug.
+
 ## One state root, or a clear error
 
 Every file CudaMgr keeps, the toolkit trees, `registry.json`, the compatibility

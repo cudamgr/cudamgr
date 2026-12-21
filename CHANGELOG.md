@@ -6,6 +6,42 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.13.8] - 2026-12-22
+
+**Objective:** Make the closed-pipe fix real in the artifact, not only in the test profile.
+
+### Fixed
+
+- **`0.13.6` did not ship its own fix.** The release profile had `panic = "abort"`, which
+  makes `catch_unwind` a no-op: `main` had nothing to catch, so the panic still ended in
+  `SIGABRT` and the released binary exited **134** where the changelog promised 141. Every
+  test was green, because `cargo test` builds the debug profile, which unwinds. Measured on
+  the published `v0.13.6` musl binary, with no panic message because the hook had silenced
+  it: an abort with an empty stderr is the worst version of this bug, since it looks like a
+  crash from nowhere.
+
+  The abort setting is gone. A release binary now exits 141 on a closed pipe, verified
+  locally on the fat-LTO artifact and, from this release on, by CI against the binary it is
+  about to upload.
+
+### Added
+
+- **A smoke step in `.github/workflows/release.yml`** that runs `doctor | head -1` on the
+  built artifact for both x86_64 Linux targets and fails the release unless the exit code is
+  141. The gate is on the thing being shipped, which is where the difference between the two
+  profiles lives.
+
+- **`tests/release_profile_test.rs`** reads `[profile.release]` and refuses the setting, with
+  the reason in the failure message. It ignores comments, because the table's own comment
+  names the setting it forbids.
+
+### Changed
+
+- **The release binary is 639 KiB larger** (`5,355,088` to `6,008,872` bytes) because
+  unwinding tables are compiled in. On a tool that downloads multi-gigabyte toolkits this is
+  not a trade worth a second thought, and it buys `InstallGuard`'s cleanup on a panic as
+  well as a quiet pipe.
+
 ## [0.13.7] - 2026-12-22
 
 **Objective:** Make `install --dry-run` a real preview: the same document, and the deletion named.

@@ -124,6 +124,31 @@ jobs:
             cargo build --release --locked --target "${{ matrix.target }}"
           fi
 
+      - name: Smoke test the artifact
+        # The debug profile and the release profile are not the same program: this step
+        # exists because they were not. `panic = "abort"` in `[profile.release]` makes
+        # `catch_unwind` a no-op, so 0.13.6 shipped a broken-pipe fix that its own test
+        # could not see: the test ran a debug binary that unwound and exited 141 while the
+        # released binary aborted with 134. The gate is on the built binary, where the
+        # difference lives.
+        if: matrix.target == 'x86_64-unknown-linux-musl' || matrix.target == 'x86_64-unknown-linux-gnu'
+        shell: bash
+        run: |
+          set -eu
+          bin="target/${{ matrix.target }}/release/cudamgr"
+          "$bin" --version
+          # `head` closes the pipe on purpose. 141 is 128 + SIGPIPE, what a Unix tool
+          # reports; 134 (SIGABRT) or 101 mean the panic escaped again.
+          set +e
+          "$bin" doctor 2>/dev/null | head -1 > /dev/null
+          rc=${PIPESTATUS[0]}
+          set -e
+          if [ "$rc" -ne 141 ]; then
+            echo "a closed pipe must exit 141, got $rc" >&2
+            exit 1
+          fi
+          echo "a closed pipe exits 141"
+
       - name: Package
         shell: bash
         run: |
