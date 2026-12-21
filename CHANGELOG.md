@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.7.4] - 2026-12-21
+
 **Objective:** The first ten minutes are written down and checked against the binary, so a new user is not reading a stale page.
 
 ### Added
