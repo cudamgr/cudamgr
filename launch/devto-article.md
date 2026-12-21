@@ -48,7 +48,7 @@ every switcher I could find was a bash script, a batch file or a Docker image.
 
 NVIDIA publishes the raw material already, each toolkit is independent tarballs
 plus a JSON manifest carrying a `sha256` per artifact, so you do not need the
-3.3 GB `.run` installer to get an `nvcc`.
+4.4 GB `.run` installer to get an `nvcc`.
 
 ## A reproducible walkthrough
 
@@ -78,7 +78,7 @@ $ cudamgr install 12.6 --minimal
   ✅ CUDA 12.6.3 installed at ~/.cudamgr/versions/12.6.3
 ```
 
-82.5 MB rather than 3.3 GB, because minimal is the compiler, runtime and headers
+82.5 MB rather than 4.4 GB, because minimal is the compiler, runtime and headers
 and nothing else. The default profile adds cuBLAS, cuFFT, cuSOLVER and cuSPARSE;
 `--full` is everything except driver libraries, Nsight, docs and demos.
 
@@ -202,7 +202,7 @@ it from that file:
 
 There is a composite action for the whole thing,
 `cudamgr/setup-cudamgr@v1`, which installs a toolkit and hands back `version`,
-`cuda-version` and `cuda-home` as outputs. It has five jobs on real runners,
+`cuda-version` and `cuda-home` as outputs. It has seven jobs on real runners,
 Windows included. Its own test job is also the reason I found the next section.
 
 ## The part nobody documents: what your distro breaks

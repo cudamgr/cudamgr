@@ -59,7 +59,7 @@ https://developer.download.nvidia.com/compute/cuda/redist/redistrib_12.6.3.json
 
 Each entry has a `relative_path` and a `sha256`. You can pull down just
 `cuda_nvcc`, `cuda_cudart` and `cuda_cccl`, about 85 MB, instead of the full
-3.3 GB installer, unpack them into a directory you own, and `export CUDA_HOME` at
+4.4 GB installer, unpack them into a directory you own, and `export CUDA_HOME` at
 it. No root, no system state, and no reinstall of the driver.
 
 I wrote a small Rust binary that automates exactly that (`cudamgr`, Apache-2.0),

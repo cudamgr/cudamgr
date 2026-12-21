@@ -34,7 +34,7 @@ slot:
 
 The long version is not wasted, it is the blog announcement and the X thread,
 which is exactly the "reuse your first comment" advice. It has been corrected for
-`0.6.0`: it used to say aarch64 is refused, which stopped being true.
+`0.6.21`: it used to say aarch64 is refused, which stopped being true, and it gained the `verify` sentence when that command shipped.
 
 ## What the last line is doing
 

@@ -11,9 +11,9 @@ anything else. Product Hunt's own guidance treats a missing maker comment as a
 gap, and it is the only place on the page where a visitor hears from a person
 instead of a tagline.
 
-Written against **0.6.0**, which is what the listing ships with. The version in
-this comment and the version `install.sh` resolves must be the same number, see
-the gate in the notes. It is also the one place the **setup action** gets
+Written against **0.6.21**, which is what the listing ships. The version in this
+comment and the version `install.sh` resolves must be the same number, see the
+gate in the notes, and re-check it on the morning of the launch. It is also the one place the **setup action** gets
 explained, because the listing description is at its character limit and the
 action is the thing a working engineer will act on fastest.
 
@@ -25,30 +25,36 @@ Hey PH 👋 I'm Mohak. I've broken my own CUDA install more times than I'd like 
 admit, and I built CudaMgr so I would stop doing it.
 
 **The problem.** Every project I have wants a different CUDA toolkit. On Linux
-that means a 5 GB `apt` package and hand-edited `LD_LIBRARY_PATH`. On Windows it
-means a 3 GB `.exe` that quietly replaces the last one. And nothing warns you
+that means a 4.4 GB `run` installer and hand-edited `LD_LIBRARY_PATH`. On Windows it
+means a 3.2 GB `.exe` that quietly replaces the last one. And nothing warns you
 that your driver caps an older CUDA until *after* the download.
 
 **What CudaMgr does.** One binary, no root, nothing system-wide. `doctor` reads
 your GPU and driver and tells you the newest CUDA you can actually run. `install
-12.6 --minimal` pulls NVIDIA's own redistributables, 82.5 MB instead of 3.3 GB,
+12.6 --minimal` pulls NVIDIA's own redistributables, 82.5 MB instead of 4.4 GB,
 checks every SHA256 against NVIDIA's manifest, and unpacks them under
 `~/.cudamgr`. `cudamgr pin 12.6` writes a `.cuda-version`; the shell hook from
 `cudamgr init` applies it when you `cd`. cuDNN installs the same way. `cudamgr
 cudnn install 9.5 --cuda 12.6` merges it into the toolkit you already have, so
 the same `eval` finds it.
 
-**New in 0.5, it works in CI now.** `cudamgr env --shell github` writes bare
+**New in 0.6, and it works in CI.** `cudamgr env --shell github` writes bare
 `KEY=value` lines, so `cudamgr env --shell github >> "$GITHUB_ENV"` is the whole
 integration for any runner. There is also a composite action,
 `cudamgr/setup-cudamgr@v1`, which installs a toolkit without root, exports
 `CUDA_HOME` and `LD_LIBRARY_PATH`, and hands you `version`, `cuda-version` and
-`cuda-home` as outputs. Five jobs test it on real GitHub runners, Windows
+`cuda-home` as outputs. Seven jobs test it on real GitHub runners, Windows
 included.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/cudamgr/cudamgr/main/install.sh | sh
 ```
+
+**Prove it, don't trust it.** `cudamgr verify 12.6 --compile` runs the `nvcc` it
+just installed, checks the header and the runtime library, and compiles a kernel.
+No GPU needed, so the same command works in a CI job. It also catches the thing
+that wastes the most time and that no file check can see: a host compiler your
+CUDA version refuses. This week that check found GCC 16 on my own machine.
 
 **Two things I got wrong, and how I found out.** `doctor --json` promised one
 JSON document on stdout, then printed a second one whenever the verdict was
@@ -80,9 +86,10 @@ conda, or Docker? Genuinely curious which one I should support best.
 - **The identity line comes first, not the product.** "I'm Mohak, I broke my own
   install" is falsifiable and specific. "We're building the future of GPU
   tooling" is neither, and it is the sentence that makes people scroll.
-- **The problem statement uses sizes, not adjectives.** 5 GB, 3 GB. Every claim
-  in the middle section is checkable in the README, and a skeptical reader will
-  check one of them.
+- **The problem statement uses sizes, not adjectives.** 4.4 GB and 3.2 GB, both
+  measured with a `HEAD` request against NVIDIA's own installer URLs for 12.6.3 on
+  21 Dec 2026, against 82.5 MB for the minimal profile. Every claim in the middle
+  section is checkable, and a skeptical reader will check one of them.
 - **The install command is in the comment body.** Most visitors will not scroll
   back up to a link field. If the command is not here, a fraction of them leave
   without it.
@@ -107,11 +114,11 @@ conda, or Docker? Genuinely curious which one I should support best.
   curl -s https://api.github.com/repos/cudamgr/cudamgr/releases/latest \
     | grep -o '"tag_name": *"[^"]*"'
   ```
-  As of 20 Dec it prints `v0.5.9`. Whatever it prints is the number this comment
+  As of 21 Dec it prints `v0.6.21`. Whatever it prints is the number this comment
   must say; if it is older than the last release in `CHANGELOG.md`, cut that
   release rather than editing the comment down. If it prints something older than
   `v0.5.0`, delete the CI paragraph as well. `env --shell github` did not exist
-  before it.
+  before it, and `verify` (below) did not exist before 0.6.18.
 - **The limits paragraph stays.** It is the single most credibility-generating
   block on the page, and it pre-empts the replies that would otherwise be
   gotchas. Do not let anyone edit it out for being "negative". cuDNN and

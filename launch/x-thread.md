@@ -16,7 +16,7 @@ are under 280.
 
 Your machine has one nvcc. Your repos want different ones.
 
-CudaMgr installs and switches CUDA toolkits without sudo, without a 5 GB system installer, and without touching anything outside your home directory.
+CudaMgr installs and switches CUDA toolkits without sudo, without a 4.4 GB system installer, and without touching anything outside your home directory.
 
 One binary. Linux and Windows.
 
@@ -76,15 +76,15 @@ Two repos, two toolkits, one shell, no export, no restart.
 
 Every other CUDA switcher is a bash script.
 
-On Windows you get a 3 GB .exe per version and PATH archaeology in the registry. CudaMgr is the same binary and the same commands in PowerShell.
+On Windows you get a 3.2 GB .exe per version and PATH archaeology in the registry. CudaMgr is the same binary and the same commands in PowerShell.
 
 ---
 
 **9/13, 272 chars**
 
-Install profiles, because 3.3 GB is a lot to find out you did not want.
+Install profiles, because 4.4 GB is a lot to find out you did not want.
 
---minimal is ~85 MB (compiler, runtime, headers). The default toolkit profile is ~1.1 GB. --full is ~3.3 GB.
+--minimal is ~85 MB (compiler, runtime, headers). The default toolkit profile is ~1.1 GB. --full is ~4.4 GB.
 
 install --dry-run prints the plan and downloads nothing. A dropped transfer resumes.
 
@@ -151,7 +151,7 @@ What do you actually use to juggle CUDA versions - update-alternatives, conda, o
 - **Post 9 says `~85 MB`.** The exact figure from the recorded session is
   `82.5 MB across 6 components` (see LAUNCH.md). If you re-run the install
   before posting and the component count differs, use the number you saw. The
-  `~1.1 GB` and `~3.3 GB` figures are the documented profile sizes in README.md.
+  `~1.1 GB` and `~4.4 GB` figures are the documented profile sizes in README.md.
 - **Post 10 is non-negotiable.** Stating the limits up front is what makes the
   rest of the thread credible, and it pre-empts the gotcha replies. It now leads
   with cuDNN shipping and keeps three limits: TensorRT, unproven-on-real-ARM, macOS.

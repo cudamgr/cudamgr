@@ -11,7 +11,7 @@ same day. HN punishes anything that reads like a launch announcement.
 |---|---|---|
 | 1 | `Show HN: CudaMgr – install and switch CUDA toolkits without root` | 64 |
 | 2 | `Show HN: CudaMgr – nvm for CUDA, no sudo, Linux and Windows` | 59 |
-| 3 | `Show HN: CudaMgr – per-project CUDA toolkits without a 5 GB installer` | 69 |
+| 3 | `Show HN: CudaMgr – per-project CUDA toolkits without a 4.4 GB installer` | 69 |
 
 Option 1 is the one to use. It states the category, the verb, and the
 differentiator without a single adjective.
@@ -21,7 +21,7 @@ differentiator without a single adjective.
 ## Body
 
 I have three projects that each want a different CUDA toolkit, and one `nvcc` on
-`PATH`. The usual advice is a 5 GB distro package plus hand-edited
+`PATH`. The usual advice is a 4.4 GB distro package plus hand-edited
 `LD_LIBRARY_PATH`, or a Docker image, or a bash script that exports a few
 variables and assumes the toolkit is already installed. On Windows none of that
 applies at all.
@@ -52,7 +52,7 @@ does this on `cd`, resolving the nearest `.cuda-version` walking upward. It also
 strips previously activated versions from `PATH` first, so switching twice does
 not stack.
 
-**Profiles exist because the default installer is 3.3 GB of things you will not
+**Profiles exist because the default installer is 4.4 GB of things you will not
 use.** `--minimal` is the compiler, runtime and headers (~85 MB). The default
 toolkit profile adds cuBLAS, cuFFT, cuSOLVER, cuSPARSE and friends (~1.1 GB).
 `--full` is everything except the driver libraries, Nsight, docs and demos. GPU
