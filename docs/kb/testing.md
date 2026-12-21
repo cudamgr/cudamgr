@@ -172,9 +172,10 @@ passed while resolving outside the tree. Reproduced against the published `0.6.1
    **And the shipped binary is executed, not just compiled.** `cargo test` on `windows-latest`
    builds a test harness; it never runs the artifact a user downloads. `tests/windows-wine/run.sh`
    downloads the released `.exe`, checks its `SHA256SUMS` entry, and runs it under Wine in
-   `sc/alpine`. Four assertions cover the `cfg(windows)` branch of the real binary: `--version`,
-   a `--json` envelope that must be exactly one document, the PowerShell hook from `init`, and
-   `doctor` detecting a Windows host. That is what caught 0.5.5 → 0.5.7 importing
+   `scottyhardy/docker-wine`. Six assertions cover the `cfg(windows)` branch of the real binary:
+   `--version`, a `--json` envelope that must be exactly one document, the PowerShell hook from
+   `init`, `doctor` detecting a Windows host, and the two registry round-trips that keep a
+   `REG_EXPAND_SZ` PATH from being flattened to `REG_SZ` and the reverse. That is what caught 0.5.5 → 0.5.7 importing
    `VCRUNTIME140.dll`: the binary compiled fine on `windows-latest` and refused to start on a
    machine without the VC++ redistributable. It is `workflow_dispatch` plus a weekly cron
    (`windows-wine.yml`) rather than per-push, because the Wine image is a 400 MB pull and the
@@ -186,6 +187,14 @@ passed while resolving outside the tree. Reproduced against the published `0.6.1
    Docker's default seccomp profile blocks the socket wineserver wants, which surfaces as
    `wine: socket : Function not implemented`; the job passes `--security-opt seccomp=unconfined`.
    Print stderr and the container's uid before concluding anything about a Wine failure.
+
+   The third trap is ours, not Docker's: the harness wrote `registry.json` to
+   `%LOCALAPPDATA%\cudamgr`, where it lived before 0.6.19 moved it to
+   `%USERPROFILE%\.cudamgr`. The one-time migration carries only entries whose tree is under
+   the new root, and the test's tree is `C:\cudamgr-test`, so the entry was dropped and `use`
+   answered "not installed". The job had been red since the move and nobody saw it, because a
+   weekly schedule is the only thing that runs it. When a test seeds state for the binary, seed
+   it where the binary looks, and let the failure print that directory.
 3. **The network, in `cargo test`.** No unit or integration test issues an HTTP request:
    `CompatibilityRegistry::new` loads from cache or built-in defaults and never fetches
    (`system/compatibility.rs:52-69`). The one suite that does use the network is
