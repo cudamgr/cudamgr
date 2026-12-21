@@ -2,6 +2,7 @@ pub mod commands;
 pub mod interactive;
 pub mod json;
 pub mod output;
+pub mod pipe;
 
 #[cfg(test)]
 mod tests;

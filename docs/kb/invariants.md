@@ -336,6 +336,34 @@ installed" about something that cannot compile (`has_nvcc` in
 `cli/commands.rs`, shared with the `[no nvcc]` marker in `list` so the two cannot
 disagree).
 
+## A closed pipe is not a crash
+
+When the reader of stdout goes away, the command stops quietly. Nothing about our own
+output failure is worth a stack trace, a `SIGABRT`, or a nonzero exit that a
+`set -o pipefail` job would blame on the install.
+
+Rust ignores `SIGPIPE`, so `println!` turns `EPIPE` into a panic, and release builds
+aborted on it: `cudamgr doctor | head -1` exited **134** on `v0.13.4` and printed
+`thread 'main' panicked at ... failed printing to stdout: Broken pipe (os error 32)`.
+`head` closing the pipe is not unusual, it is the normal way to read the top of
+something.
+
+`src/cli/pipe.rs` installs a panic hook that stays quiet for these panics and points
+the standard streams at the null device so cleanup code that prints cannot panic a
+second time; `main` runs the command inside `catch_unwind` and turns the unwound
+panic into exit **141**, the `128 + SIGPIPE` a shell already understands.
+
+The unwinding is the point. Restoring the default `SIGPIPE` handler is shorter and
+would kill the process before `InstallGuard`'s `Drop` runs, so a closed pipe during
+`install` would leave the partial toolkit that the previous invariant exists to
+prevent. Cleaning up is worth an exit code.
+
+**How it is checked:** `tests/broken_pipe_test.rs` spawns `doctor` and
+`list --json` with the read end of stdout closed before either can write, and asserts
+141 with no `panicked at` on stderr. `src/cli/pipe.rs` unit-tests the Windows cause
+strings and the case that must *not* be swallowed: `failed printing to stdout: No
+space left on device` is a real failure and still exits 101 with its message.
+
 ## One state root, or a clear error
 
 Every file CudaMgr keeps, the toolkit trees, `registry.json`, the compatibility

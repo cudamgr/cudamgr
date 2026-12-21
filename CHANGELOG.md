@@ -6,6 +6,36 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.13.6] - 2026-12-22
+
+**Objective:** Stop a closed pipe from looking like a crash, without giving up the cleanup that a crash would skip.
+
+### Fixed
+
+- **`cudamgr doctor | head -1` exited 134 and printed a Rust panic.** So did any command
+  whose reader stopped early: `list | less` when the user quits, `--json | jq` when the
+  filter has its value, `| head` in CI. Rust ignores `SIGPIPE`, so the next `println!` got
+  `EPIPE` and the standard library panicked with `failed printing to stdout: Broken pipe`;
+  the release binary aborted with `SIGABRT`. A successful command now exits 141, the
+  `128 + SIGPIPE` a C tool reports, and says nothing.
+
+  Resetting `SIGPIPE` to its default would have been two lines and wrong: `InstallGuard`
+  removes a half-written toolkit by dropping, and a signal death runs no destructors, so a
+  closed pipe during `install` would leave the exact tree that guard exists to prevent. The
+  process unwinds first, every destructor runs, and only then does `main` translate the
+  broken-pipe panic into the exit code.
+
+  The match is on `failed printing to std` **and** a pipe cause, so a full disk still
+  reports itself: `doctor > /dev/full` exits 101 with the real message rather than 141 in
+  silence.
+
+### Added
+
+- **`src/cli/pipe.rs`** owns the panic hook and the exit code, with unit tests for the
+  `.exe` case on Windows (error 232, error 109) and for the full-disk false positive.
+- **`tests/broken_pipe_test.rs`** closes the read end of a spawned `doctor` and
+  `list --json` and asserts 141 with no panic text.
+
 ## [0.13.5] - 2026-12-22
 
 **Objective:** Make a missing home directory one answer instead of two, so no command reads another account's state.

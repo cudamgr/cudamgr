@@ -8,8 +8,33 @@ use cudamgr::error::CudaMgrError;
 /// Exit code for a runtime failure (anything that is not a usage error).
 const EXIT_FAILURE: u8 = 1;
 
-#[tokio::main]
-async fn main() -> ExitCode {
+fn main() -> ExitCode {
+    // Before anything else can print: a reader that goes away must not look like a
+    // crash. See `cli::pipe` for why unwinding first matters.
+    cudamgr::cli::pipe::install_hook();
+
+    // The runtime is built by hand rather than by `#[tokio::main]` so the command runs
+    // inside `catch_unwind`. A closed pipe is a panic in `std`, and this is the one
+    // place that can turn it back into the exit code a shell expects after every
+    // destructor has run, `InstallGuard` included.
+    let runtime = match tokio::runtime::Runtime::new() {
+        Ok(runtime) => runtime,
+        Err(error) => {
+            eprintln!("error: Cannot start the async runtime: {error}");
+            return ExitCode::from(EXIT_FAILURE);
+        }
+    };
+
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| runtime.block_on(run()))) {
+        Ok(code) => code,
+        Err(payload) if cudamgr::cli::pipe::is_broken_pipe(payload.as_ref()) => {
+            ExitCode::from(cudamgr::cli::pipe::EXIT_BROKEN_PIPE)
+        }
+        Err(payload) => std::panic::resume_unwind(payload),
+    }
+}
+
+async fn run() -> ExitCode {
     // Logs go to stderr and to `~/.cudamgr/logs/cudamgr.log`, never to stdout, so
     // they can never corrupt machine-readable output. The default filter is `warn`,
     // not `error`, so real problems in the install pipeline are not silent.
