@@ -38,27 +38,59 @@ artifact's URL (`install/mod.rs:79`) and `required_driver`/`dependencies` are al
 
 ## Profiles
 
-`InstallProfile` is `Minimal | Toolkit | Full` (`redist.rs:166-174`); `includes()` checks
-`ALWAYS_SKIPPED` **first** (`redist.rs:237-239`), so no profile can opt back in.
+`InstallProfile` is `Minimal | Toolkit | Full` (`redist.rs:196-203`); `includes()` checks
+`ALWAYS_SKIPPED` **first** (`redist.rs:296-298`), so no profile can opt back in.
 
 | Constant | Members (verbatim) | Declared at |
 |---|---|---|
-| `ALWAYS_SKIPPED` | `nvidia_driver`, `nvidia_fs`, `cuda_documentation`, `cuda_demo_suite`, `fabricmanager`, `imex`, `nsight_compute`, `nsight_systems`, `cuda_nsight`, `cuda_gdb`, `cuda_nvvp`, `cuda_nvprof`, `libnvsdm`, `libnvidia_nscq` | `redist.rs:182-197` |
-| `MINIMAL_COMPONENTS` | `cuda_nvcc`, `cuda_cudart`, `cuda_cccl`, `cuda_nvrtc`, `cuda_nvtx`, `cuda_profiler_api`, `cuda_driver` | `redist.rs:200-208` |
-| `TOOLKIT_COMPONENTS` | `libcublas`, `libcufft`, `libcurand`, `libcusolver`, `libcusparse`, `libnvjitlink`, `libnpp`, `libnvjpeg`, `libnvfatbin`, `cuda_cupti`, `cuda_sanitizer_api` | `redist.rs:211-223` |
+| `ALWAYS_SKIPPED` | `nvidia_driver`, `nvidia_fs`, `cuda_documentation`, `cuda_demo_suite`, `fabricmanager`, `imex`, `nsight_compute`, `nsight_systems`, `cuda_nsight`, `cuda_gdb`, `cuda_nvvp`, `cuda_nvprof`, `libnvsdm`, `libnvidia_nscq` | `redist.rs:210-225` |
+| `MINIMAL_COMPONENTS` | `cuda_nvcc`, `cuda_cudart`, `cuda_crt`, `cuda_cccl`, `cccl`, `libnvvm`, `cuda_nvrtc`, `cuda_nvtx`, `cuda_profiler_api` | `redist.rs:249-259` |
+| `TOOLKIT_COMPONENTS` | `libcublas`, `libcufft`, `libcurand`, `libcusolver`, `libcusparse`, `libnvjitlink`, `libnpp`, `libnvjpeg`, `libnvfatbin`, `cuda_cupti`, `cuda_sanitizer_api` | `redist.rs:262-274` |
 
 `--minimal` is `MINIMAL_COMPONENTS` only; the default adds the maths libraries
 (`redist.rs:242-245`); `--full` is everything not `ALWAYS_SKIPPED` (`:241`). Matching is
 name-or-`_`/`-`-suffix, never a substring (`:256-263`), so `cuda_cudart` cannot drag in a longer
 key, pinned by `component_matching_is_not_a_substring_match` (`redist.rs:505`).
 
-**One documentation drift.** [invariants.md](invariants.md) says `Minimal` and `Toolkit` exclude
-`cuda_driver`; the code *includes* it (`redist.rs:207`). What is excluded is `nvidia_driver` and
-`nvidia_fs` (`:183-184`), the driver itself, not the stub library a toolkit links against. The
-intent holds, the sentence names the wrong component.
-`profiles_exclude_the_driver_and_heavy_tools` (`redist.rs:478`) pins all three profiles
+**One entry used to select nothing.** The list carried `cuda_driver`, which is not a key in
+any manifest this was checked against (11.8.0, 12.6.3, 13.5.1), so it was dead and made
+[invariants.md](invariants.md) describe a component that does not exist. 0.12.2 removed it.
+What is excluded is `nvidia_driver` and `nvidia_fs` (`:211-212`), the driver itself, and the
+stub `libcuda.so` a build links against ships in `cuda_cudart`.
+`profiles_exclude_the_driver_and_heavy_tools` (`redist.rs:544`) pins all three profiles
 against `nvidia_driver`, `nsight_compute` and `cuda_documentation`;
-`minimal_profile_stays_small` (`:494`) pins `libcublas` as toolkit-only.
+`minimal_profile_stays_small` (`:560`) pins `libcublas` as toolkit-only.
+
+### CUDA 13 moved three components out from under the minimal set
+
+A component that is not in the manifest is skipped in silence, so a renamed key does not
+fail, it just stops installing its files. 13.0 renamed or split three of them, and the
+first `nvcc` a user ran reported it:
+
+| Needed | 12.x lives in | 13.x lives in | Without it |
+|---|---|---|---|
+| `include/crt/host_config.h` | `cuda_cudart` | `cuda_crt` | `crt/host_config.h: No such file or directory` |
+| `nvvm/bin/cicc` | `cuda_nvcc` | `libnvvm` | `nvvm/bin/cicc: No such file or directory` |
+| Thrust, CUB, libcu++ | `cuda_cccl` | `cccl` | missing C++ headers, not a compile failure at once |
+
+Both namings are listed rather than branching on the version, because presence in the
+manifest is what selects a component and a name a release does not have costs nothing.
+`minimal_profile_covers_the_cuda_13_manifest_split` (`redist.rs:578`) pins all six.
+
+Measured end to end on 2026-12-21, after the fix, with a sandbox `HOME`:
+
+```
+$ cudamgr install 13.5 --minimal
+✅ CUDA 13.5.1 installed successfully at .../versions/13.5.1
+$ nvcc -o hello hello.cu && ./hello
+cudamgr compiled and ran on the GPU: 2
+```
+
+Before it, the same install produced `crt/host_config.h: No such file or directory`, then
+`nvvm/bin/cicc: No such file or directory`. Neither was visible in `list`, `verify` or
+`doctor`, which is the lesson: only compiling a kernel catches a component split, so the
+weekly job in `.github/workflows/upstream.yml` now installs and compiles on 12.6.3 and on
+13.5.1 instead of pinning 12.6.3 alone.
 
 ## Download and hash
 

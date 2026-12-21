@@ -29,13 +29,27 @@ permissions:
 
 jobs:
   live-install:
-    name: install from NVIDIA, then compile
-    # 22.04 on purpose: its GCC is inside the band CUDA 12.6 accepts. On a newer image
-    # the compile step fails for the host-compiler reason, which is a real signal, but
-    # it is not the signal this job exists to measure, so pinning the image keeps the
-    # failure meaningful.
-    runs-on: ubuntu-22.04
+    name: install from NVIDIA, then compile (${{ matrix.cuda }})
+    # Two releases, not one. A single pin at 12.6.3 is how 0.11.1 shipped a `--minimal`
+    # install that could not compile on CUDA 13: NVIDIA split `cuda_crt` and `libnvvm`
+    # out of `cuda_cudart` and `cuda_nvcc` in 13.0, a component missing from the
+    # manifest is skipped in silence, and no weekly job ever left 12.x to notice.
+    #
+    # Each row pins its image for a reason. 22.04 keeps 12.6 inside the GCC band it
+    # accepts; 24.04 is the oldest image whose GCC 13 is inside the band CUDA 13
+    # accepts. Changing the image changes which failure this job measures.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - cuda: 12.6.3
+            os: ubuntu-22.04
+          - cuda: 13.5.1
+            os: ubuntu-24.04
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
+    env:
+      CUDA_VERSION: ${{ matrix.cuda }}
     steps:
       - uses: actions/checkout@v4
 

@@ -225,14 +225,37 @@ const ALWAYS_SKIPPED: &[&str] = &[
 ];
 
 /// The pieces required to compile and link against CUDA.
+///
+/// Names are matched against manifest keys by presence, so listing a component a
+/// given release does not have costs nothing. That is what makes it safe to carry
+/// both namings across a manifest split instead of branching on the version.
+///
+/// CUDA 13.0 split this set in two places, and neither split announced itself: a
+/// `cuda_*` key that is not in the manifest is skipped silently, so `--minimal` on
+/// 13.x installed `nvcc` without the headers it includes, and the first `nvcc`
+/// invocation failed with `crt/host_config.h: No such file or directory`.
+///
+/// - `cuda_crt` (13.x) carries `include/crt/*.h`. In 12.x those files ship inside
+///   `cuda_cudart`, which is why this went unnoticed until a 13.x install was
+///   compiled rather than merely listed.
+/// - `cuda_cccl` (12.x) became `cccl` (13.x): Thrust, CUB and libcu++.
+/// - `libnvvm` (13.x) carries `nvvm/bin/cicc`, the compiler `nvcc` shells out to.
+///   In 12.x it ships inside `cuda_nvcc`. Without it the first compile fails with
+///   `nvvm/bin/cicc: No such file or directory` even though `nvcc` itself runs.
+///
+/// Each of those was found by installing a real 13.x toolkit and compiling a kernel,
+/// not by reading the manifest, which is why the list is verified by
+/// `.github/workflows/upstream.yml` on a version that is not 12.x.
 const MINIMAL_COMPONENTS: &[&str] = &[
     "cuda_nvcc",
     "cuda_cudart",
+    "cuda_crt",
     "cuda_cccl",
+    "cccl",
+    "libnvvm",
     "cuda_nvrtc",
     "cuda_nvtx",
     "cuda_profiler_api",
-    "cuda_driver",
 ];
 
 /// Maths and code-generation libraries most projects link against.
@@ -542,6 +565,29 @@ mod tests {
         assert!(!InstallProfile::Minimal.includes("libcublas"));
         assert!(InstallProfile::Toolkit.includes("libcublas"));
         assert!(InstallProfile::Full.includes("cuda_nvprune"));
+    }
+
+    /// CUDA 13 moved three things out of the components 12.x shipped them in.
+    ///
+    /// A missing manifest key is skipped in silence, so a minimal install on 13.x
+    /// looked correct in `list` and failed at the first `nvcc`: `crt/host_config.h`
+    /// was absent, then `nvvm/bin/cicc` was. The components below are the ones that
+    /// carry them, and this test is the pin that stops a future tidy up from
+    /// trimming them back to the 12.x names.
+    #[test]
+    fn minimal_profile_covers_the_cuda_13_manifest_split() {
+        for component in ["cuda_crt", "cccl", "libnvvm"] {
+            assert!(
+                InstallProfile::Minimal.includes(component),
+                "{component} carries a file nvcc needs on CUDA 13.x"
+            );
+        }
+        // And the 12.x names, which are simply absent from a 13.x manifest.
+        for component in ["cuda_cccl", "cuda_cudart", "cuda_nvcc"] {
+            assert!(InstallProfile::Minimal.includes(component));
+        }
+        // None of the three is a maths library, so `minimal` is still the small one.
+        assert!(!InstallProfile::Minimal.includes("libcufft"));
     }
 
     #[test]

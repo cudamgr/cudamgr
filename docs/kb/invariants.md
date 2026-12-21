@@ -99,10 +99,21 @@ POSIX file modes, and the second component's archive always collides.
 prefix would shadow the system driver and break the machine in a way that looks
 like CudaMgr's fault.
 
-Do not confuse that with `cuda_driver`, which **is** installed by the minimal
-profile: it is the stub `libcuda.so` that build systems link against, not the
-kernel driver. An earlier version of this file said the minimal profile excluded
-`cuda_driver`, which was wrong.
+Do not confuse that with the stub driver library, which **is** installed: it is
+`libcuda.so` under `lib/stubs/`, the link target build systems need, not the kernel
+driver. Measured rather than assumed, that stub ships inside `cuda_cudart`:
+
+```
+$ tar -tJf cuda_cudart-linux-x86_64-13.5.76-archive.tar.xz | grep stubs
+cuda_cudart-linux-x86_64-13.5.76-archive/lib/stubs/
+cuda_cudart-linux-x86_64-13.5.76-archive/lib/stubs/libcuda.so
+```
+
+An earlier version of this file said the minimal profile installs a component named
+`cuda_driver`, and that component does not exist: `cuda_driver` is not a key in the
+11.8.0, 12.6.3 or 13.5.1 manifest, so listing it selected nothing. It was removed from
+`MINIMAL_COMPONENTS` in 0.12.2 for that reason, which is why this paragraph now names a
+file instead of a component.
 
 **Why:** `nvidia_driver` is 375 MB of a 3.3 GB full install and installing it is
 the one mistake a version manager cannot recover from cleanly.
