@@ -293,12 +293,31 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $bin = "$PWD\target\release\cudamgr.exe"
+
+          # nvcc shells out to cl.exe, and a runner does not put it on PATH. Load the
+          # Visual Studio environment the way a user opens a Developer Prompt: find the
+          # installation with vswhere (the same tool `src/system/visual_studio.rs` calls)
+          # and import what vcvars64.bat sets.
+          if (-not (Get-Command cl.exe -ErrorAction SilentlyContinue)) {
+            $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+            if (Test-Path $vswhere) {
+              $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+              if ($vsPath) {
+                $vcvars = Join-Path $vsPath "VC\Auxiliary\Build\vcvars64.bat"
+                if (Test-Path $vcvars) {
+                  cmd /c "`"$vcvars`" >nul 2>&1 && set" | ForEach-Object {
+                    if ($_ -match '^([^=]+)=(.*)$') { Set-Item -Path "env:$($matches[1])" -Value $matches[2] }
+                  }
+                }
+              }
+            }
+          }
           $cl = Get-Command cl.exe -ErrorAction SilentlyContinue
           if (-not $cl) {
-            # nvcc needs cl.exe on PATH, which on a runner means loading the VS
-            # environment. That is a separate thing to get right, so this step reports
-            # rather than gates: everything above already proves the toolkit works.
-            Write-Host "::warning::cl.exe is not on PATH, so the kernel compile was not attempted on Windows"
+            # Still no compiler. Report rather than gate: everything above already proves
+            # the toolkit itself works, and a missing VS environment is a fact about the
+            # image, not about cudamgr.
+            Write-Host "::warning::cl.exe is still not on PATH, so the kernel compile was not attempted on Windows"
             return
           }
           Write-Host "host compiler: $((& cl.exe 2>&1 | Select-Object -First 1))"
