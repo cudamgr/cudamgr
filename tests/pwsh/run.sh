@@ -166,10 +166,11 @@ else
     fail=$((fail + 1))
 fi
 
-# The checkouts differ on line endings, and a comparison that fails on CRLF would be a
-# test about git rather than about the verifier.
-embedded="$(sed -n '/^# >>> ed25519$/,/^# <<< ed25519$/p' "$repo_root/install.ps1" | tr -d '\r')"
-reference="$(sed -n '/^# >>> ed25519$/,/^# <<< ed25519$/p' "$repo_root/tests/pwsh/ed25519.ps1" | tr -d '\r')"
+# `.gitattributes` checks out every .ps1 with CRLF, so strip the carriage returns before
+# matching the markers, not after. Doing it the other way round passes on a working tree
+# that was never re-checked-out and fails in CI, which is exactly how this test first ran.
+embedded="$(tr -d '\r' < "$repo_root/install.ps1" | sed -n '/^# >>> ed25519$/,/^# <<< ed25519$/p')"
+reference="$(tr -d '\r' < "$repo_root/tests/pwsh/ed25519.ps1" | sed -n '/^# >>> ed25519$/,/^# <<< ed25519$/p')"
 if [[ -n "$embedded" && "$embedded" == "$reference" ]]; then
     printf 'PASS  %s\n' "install.ps1 carries the tested verifier"
     pass=$((pass + 1))
