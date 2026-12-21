@@ -36,9 +36,17 @@ closes is "never executed at all", not "verified on Windows".
 The Wine image is about 1.5 GB. That does not belong on every pull request, so
 this runs weekly and on `workflow_dispatch` (`.github/workflows/windows-wine.yml`).
 
-## One trap, recorded because it wasted a run
+## Two traps, recorded because each wasted a run
 
 `mktemp -d` creates a `0700` directory. The Wine image runs as an unprivileged
 user, so it cannot traverse that directory even though Docker mounted it as root,
 and the symptom is not "permission denied", it is Wine printing nothing at all,
 so four assertions fail with empty output. The script `chmod 755`s its workspace.
+
+The registry the test writes must be the one the binary reads. Until 0.6.19 that
+was `%LOCALAPPDATA%\cudamgr\registry.json`; it is now
+`%USERPROFILE%\.cudamgr\registry.json`, next to the trees, and the one-time
+migration deliberately drops entries whose tree is not under the new root. The
+test's tree is `C:\cudamgr-test`, so it was dropped and `use` answered "CUDA
+version '12.6.3' is not installed". This went unnoticed for weeks because the job
+runs weekly: write the file where the binary looks, not where it used to.

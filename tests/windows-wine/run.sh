@@ -100,14 +100,20 @@ check "doctor sees a Windows host" "$ok" "got: $(printf '%s' "$out" | head -c 80
 # implements the same registry API, so this runs the winreg calls rather than
 # modelling them, which is what the crate's tests do.
 cdrive="$(winepath -u 'C:\' 2>/dev/null | tr -d '\r\n')"
-lad="$(wine cmd /c 'echo %LOCALAPPDATA%' 2>/dev/null | tr -d '\r\n')"
-lad_unix="$(winepath -u "$lad" 2>/dev/null | tr -d '\r\n')"
+# 0.6.19 moved the registry from `%LOCALAPPDATA%\cudamgr` to `%USERPROFILE%\.cudamgr`,
+# next to the trees. Writing the old location here is not a harmless anachronism: the
+# one-time migration carries only entries whose tree sits under the new root, and this
+# test's tree is `C:\cudamgr-test`, so the entry was dropped, the registry came back
+# empty, and `use` said the version was not installed. It was green only because the
+# weekly run had not happened since the move.
+profile="$(wine cmd /c 'echo %USERPROFILE%' 2>/dev/null | tr -d '\r\n')"
+profile_unix="$(winepath -u "$profile" 2>/dev/null | tr -d '\r\n')"
 ok=no
 detail="could not reach the registry through winepath/cmd"
-if [ -n "$cdrive" ] && [ -n "$lad_unix" ]; then
-    mkdir -p "$cdrive/cudamgr-test/12.6.3/bin" "$lad_unix/cudamgr"
+if [ -n "$cdrive" ] && [ -n "$profile_unix" ]; then
+    mkdir -p "$cdrive/cudamgr-test/12.6.3/bin" "$profile_unix/.cudamgr"
     : > "$cdrive/cudamgr-test/12.6.3/bin/nvcc.exe"
-    cat > "$lad_unix/cudamgr/registry.json" <<'REG'
+    cat > "$profile_unix/.cudamgr/registry.json" <<'REG'
 {"versions":[{"version":"12.6.3","install_path":"C:/cudamgr-test/12.6.3","is_active":false,"install_date":"2026-01-01T00:00:00Z","size_bytes":1}],"active_version":null}
 REG
     wine reg add 'HKCU\Environment' /v Path /t REG_EXPAND_SZ \
@@ -117,7 +123,7 @@ REG
     if printf '%s' "$q" | grep -q 'REG_EXPAND_SZ' \
        && printf '%s' "$q" | grep -q '%SystemRoot%' \
        && printf '%s' "$q" | grep -q 'cudamgr-test'; then ok=ok; else ok=no; fi
-    detail="type/value: $(printf '%s' "$q" | tail -1 | cut -c1-90)"
+    detail="type/value: $(printf '%s' "$q" | tail -1 | cut -c1-90) registry: $(ls "$profile_unix/.cudamgr" 2>/dev/null | tr '\n' ' ')"
 fi
 check "use keeps PATH REG_EXPAND_SZ" "$ok" "$detail"
 
