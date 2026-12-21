@@ -144,6 +144,16 @@ write, it says so and points at `install.sh`.
 | `cudamgr download <version>...` | Fetch redistributables without installing |
 | `cudamgr uninstall <version>` | Remove a version |
 
+### Environment
+
+| Variable | Effect |
+|---|---|
+| `CUDAMGR_HOME` | Move the state root (toolkits, registry, log). Needed on Windows, where no environment variable moves the profile folder |
+| `CUDAMGR_JSON=1` | Same as `--json`: one document on stdout |
+| `RUST_LOG` | Log detail, `debug` to record the install pipeline in `cudamgr logs` |
+| `HTTPS_PROXY`, `NO_PROXY` | Honoured the way `curl` honours them |
+| `CUDAMGR_BASE_URL` | `install.sh` downloads from a mirror instead of GitHub |
+
 ### Install profiles
 
 `install` defaults to the **toolkit** profile: compiler, runtime and the core maths libraries.

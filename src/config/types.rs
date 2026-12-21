@@ -30,18 +30,41 @@ pub enum LogLevel {
     Trace,
 }
 
-/// Root directory for CudaMgr state: `$HOME/.cudamgr`.
+/// Environment variable that relocates the state root, for CI and for containers.
+///
+/// `HOME` cannot do this on every platform: `dirs::home_dir` reads the profile known
+/// folder on Windows, so no environment variable moves it there, and a Windows CI job
+/// therefore could not sandbox the registry or the log. One variable that this crate
+/// reads itself works on all three platforms, which is what a test fixture and a
+/// container both need.
+pub const HOME_ENV: &str = "CUDAMGR_HOME";
+
+/// Root directory for CudaMgr state: `$CUDAMGR_HOME`, else `$HOME/.cudamgr`.
 ///
 /// Never falls back to the current directory: with `HOME` unset (cron, some
 /// containers) that would install a multi-gigabyte toolkit into whatever
-/// directory the user happened to be in.
+/// directory the user happened to be in. `CUDAMGR_HOME` is taken as given, because
+/// an explicit answer is the caller's to get right and the directory is created when
+/// the first file is written.
 pub fn cudamgr_root() -> crate::error::CudaMgrResult<PathBuf> {
-    match dirs::home_dir() {
+    root_from(std::env::var_os(HOME_ENV), dirs::home_dir())
+}
+
+/// The decision `cudamgr_root` makes, with the environment passed in so a test can
+/// describe a machine it is not running on.
+pub(crate) fn root_from(
+    explicit: Option<std::ffi::OsString>,
+    home: Option<PathBuf>,
+) -> crate::error::CudaMgrResult<PathBuf> {
+    if let Some(path) = explicit.filter(|path| !path.is_empty()) {
+        return Ok(PathBuf::from(path));
+    }
+    match home {
         Some(home) if home.is_dir() => Ok(home.join(".cudamgr")),
-        _ => Err(crate::error::ConfigError::Environment(
-            "Cannot determine your home directory. Set HOME (or USERPROFILE on Windows) and retry."
-                .to_string(),
-        )
+        _ => Err(crate::error::ConfigError::Environment(format!(
+            "Cannot determine your home directory. Set {} (or HOME) and retry.",
+            HOME_ENV
+        ))
         .into()),
     }
 }
@@ -137,5 +160,44 @@ impl CudaMgrConfig {
         std::fs::create_dir_all(&self.install_dir)?;
         std::fs::create_dir_all(&self.cache_dir)?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::ffi::OsString;
+
+    #[test]
+    fn an_explicit_state_root_wins_over_home() {
+        let root = root_from(
+            Some(OsString::from("/tmp/cudamgr-home-test")),
+            Some(PathBuf::from("/home/someone")),
+        )
+        .expect("an explicit root cannot fail");
+        assert_eq!(root, PathBuf::from("/tmp/cudamgr-home-test"));
+
+        // An empty value is "not set", not "the current directory": that difference
+        // is a multi-gigabyte toolkit in the wrong place.
+        let home = std::env::temp_dir();
+        let root = root_from(Some(OsString::new()), Some(home.clone())).expect("home is used");
+        assert_eq!(root, home.join(".cudamgr"));
+    }
+
+    #[test]
+    fn a_home_that_is_not_a_directory_is_refused() {
+        let missing = std::env::temp_dir().join("cudamgr-no-such-home-xyz");
+        let _ = std::fs::remove_dir_all(&missing);
+        let error = root_from(None, Some(missing))
+            .expect_err("must not guess")
+            .to_string();
+        assert!(
+            error.contains(HOME_ENV),
+            "the error has to name the variable that fixes it, got: {error}"
+        );
+        assert!(
+            root_from(None, None).is_err(),
+            "no home and no override is an error, never the current directory"
+        );
     }
 }

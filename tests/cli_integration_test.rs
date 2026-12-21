@@ -4,6 +4,7 @@
 //! users run, without shelling out to `cargo run` (which is slow and can
 //! deadlock on the cargo package cache lock).
 
+use std::path::PathBuf;
 use std::process::{Command, Output};
 
 fn cudamgr() -> Command {
@@ -445,61 +446,56 @@ fn tensorrt_dry_run_without_an_installed_cuda_names_the_problem() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// Every run writes a log file under the state root, and `logs --path` names it.
+/// `CUDAMGR_HOME` moves the log on every platform, and `logs` reads what was written.
 ///
-/// This is the smallest test that proves the two halves agree: the writer in
-/// `logging::init` and the reader in the `logs` command. A sandbox `HOME` keeps the
-/// real machine's log out of it, which is the same isolation every other test uses.
+/// `HOME` cannot do this test's job: on Windows `dirs::home_dir` reads the profile
+/// known folder, so setting an environment variable there relocates nothing and the
+/// test would write into the runner's real profile. `CUDAMGR_HOME` is read by this
+/// crate on all three platforms, which is why it exists.
 #[test]
-fn a_run_writes_a_log_file_and_logs_names_it() {
-    let dir = std::env::temp_dir().join(format!("cudamgr-logs-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).expect("temp dir");
+fn cudamgr_home_relocates_the_log_and_logs_reads_it() {
+    let root = std::env::temp_dir().join(format!("cudamgr-home-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).expect("temp dir");
 
-    // `HOME` is what `dirs::home_dir` reads on Unix, `USERPROFILE` on Windows. Both
-    // are set, because a test that only aims at one of them writes to the real
-    // profile on the other platform, which is how this failed on windows-latest.
     let version = cudamgr()
         .args(["--version"])
-        .env("HOME", &dir)
-        .env("USERPROFILE", &dir)
+        .env("CUDAMGR_HOME", &root)
         .output()
         .expect("run --version");
     assert!(version.status.success());
 
-    let expected = dir.join(".cudamgr/logs/cudamgr.log");
+    let log = root.join("logs/cudamgr.log");
     assert!(
-        expected.is_file(),
-        "every run must leave a log file behind: {}",
-        expected.display()
+        log.is_file(),
+        "a run under CUDAMGR_HOME must leave its log there: {}",
+        log.display()
     );
 
     let path = cudamgr()
         .args(["logs", "--path"])
-        .env("HOME", &dir)
-        .env("USERPROFILE", &dir)
+        .env("CUDAMGR_HOME", &root)
         .output()
         .expect("run logs --path");
     assert!(path.status.success());
     assert_eq!(
-        stdout_of(&path).trim(),
-        expected.display().to_string(),
-        "`logs --path` must print the file the writer uses"
+        PathBuf::from(stdout_of(&path).trim()),
+        log,
+        "`logs --path` must name the file the writer uses"
     );
 
-    // The reader end: a line written into the file comes back, and `--lines` caps it.
-    std::fs::write(&expected, "first\nsecond\nthird\n").expect("seed log");
+    // The reader end: a line written into that file comes back, and `--lines` caps it.
+    std::fs::write(&log, "first\nsecond\nthird\n").expect("seed log");
     let tail = cudamgr()
         .args(["logs", "--lines", "2"])
-        .env("HOME", &dir)
-        .env("USERPROFILE", &dir)
+        .env("CUDAMGR_HOME", &root)
         .output()
         .expect("run logs");
     assert!(tail.status.success());
     let text = stdout_of(&tail);
     assert_eq!(text.trim(), "second\nthird", "got: {text}");
 
-    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&root);
 }
 
 /// A home that cannot hold a log directory must not stop the command.

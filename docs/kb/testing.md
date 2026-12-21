@@ -52,8 +52,11 @@ tests spawn the built binary rather than `cargo run`, which the module docstring
 
 ## The isolation trick
 
-One environment variable relocates everything, and that is the point: `HOME` decides
-one root, and every file the tool owns lives under it.
+One environment variable relocates everything, and that is the point: `CUDAMGR_HOME`
+decides one root, and every file the tool owns lives under it. On Unix, `HOME` does
+the same thing without it; on Windows `dirs::home_dir` reads the profile known folder,
+which no environment variable moves, so `CUDAMGR_HOME` is the only way a Windows CI
+job can sandbox the state. The integration suite uses it for that reason.
 
 | State | Path | Code |
 |---|---|---|

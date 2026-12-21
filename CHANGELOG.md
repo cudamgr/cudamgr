@@ -18,6 +18,12 @@ All notable changes to this project are documented here. The format follows
   reasonable thing to ask. The file is capped at 2 MiB with one rotation, holds the
   same `warn` default as stderr, and duplicates stderr rather than replacing it.
   `cudamgr logs --lines 200` prints the end of it and `--path` names it.
+- **`CUDAMGR_HOME` relocates the state root on every platform.** On Unix, `HOME`
+  already did; on Windows `dirs::home_dir` reads the profile known folder, which no
+  environment variable moves, so a Windows CI job could not sandbox the registry or
+  the log and had to write into the runner's real profile. One variable the crate
+  reads itself fixes both, and the integration suite now uses it instead of
+  `HOME`/`USERPROFILE` gymnastics.
 - The log file can never fail a command. If the directory cannot be created or the
   file cannot be opened, the program falls back to stderr and behaves exactly as it
   did before, which a test asserts with a `HOME` whose parent is a file.
