@@ -321,36 +321,49 @@ jobs:
           }
           if ($candidates.Count -eq 0) { $candidates = @('') }
 
-          function Import-VcVars([string]$Path, [string]$Toolset) {
-            $inner = if ($Toolset) { "`"$Path`" -vcvars_ver=$Toolset >nul 2>&1 && set" } else { "`"$Path`" >nul 2>&1 && set" }
-            cmd /c $inner | ForEach-Object {
-              if ($_ -match '^([^=]+)=(.*)$') { Set-Item -Path "env:$($matches[1])" -Value $matches[2] }
-            }
-          }
-
+          # Each attempt runs in its own cmd, because vcvars appends to PATH and importing it
+          # twice into one process leaves a PATH the second attempt cannot use: the first run
+          # of this step found 14.44 and then failed with "cl.exe is not recognized", which is
+          # an artefact of the harness, not of the machine. One Developer Prompt per attempt
+          # is also what a person actually does.
           $worked = $null
           $refused = @()
           foreach ($toolset in $candidates) {
             $label = if ($toolset) { $toolset } else { 'default' }
-            if ($vcvars -and (Test-Path $vcvars)) { Import-VcVars $vcvars $toolset }
-            if (-not (Get-Command cl.exe -ErrorAction SilentlyContinue)) {
-              Write-Host "no cl.exe from toolset $label"
+            $json = Join-Path $env:RUNNER_TEMP "compile-$label.json"
+            $cmdFile = Join-Path $env:RUNNER_TEMP "compile-$label.cmd"
+            $vcvarsArg = if ($toolset) { "-vcvars_ver=$toolset" } else { '' }
+
+            $lines = @('@echo off')
+            if ($vcvars -and (Test-Path $vcvars)) {
+              $lines += "call `"$vcvars`" $vcvarsArg".TrimEnd()
+            }
+            $lines += "`"$bin`" verify %CUDA_VERSION% --compile --json > `"$json`""
+            $lines += 'exit /b %ERRORLEVEL%'
+            Set-Content -Path $cmdFile -Value ($lines -join "`r`n") -Encoding ascii
+
+            cmd /c $cmdFile
+            $code = $LASTEXITCODE
+            if (-not (Test-Path $json)) {
+              Write-Host "toolset $label produced no output; skipping"
               continue
             }
-            $clVersion = (& cl.exe 2>&1 | Select-Object -First 1)
-            Write-Host "trying MSVC $label ($clVersion)"
-            & $bin verify $env:CUDA_VERSION --compile --json > "$env:RUNNER_TEMP\compile.json"
-            $code = $LASTEXITCODE
-            $doc = Get-Content "$env:RUNNER_TEMP\compile.json" -Raw | ConvertFrom-Json
+            $doc = Get-Content $json -Raw | ConvertFrom-Json
             $compile = $doc.data.checks | Where-Object { $_.name -eq "compile" }
+            if ($null -eq $compile) {
+              # nvcc produced nothing this build could parse, which is a real failure: the
+              # check exists precisely so a missing compiler cannot look like success.
+              throw "verify produced no compile check for toolset ${label}: $(Get-Content $json -Raw)"
+            }
             if ($code -eq 0 -and $doc.ok -and $doc.data.compiled) {
               $worked = $label
-              "`n### compile (windows)`n`ntoolset $label, $clVersion`n`n$($compile.detail)" |
+              "`n### compile (windows)`n`ntoolset $label`n`n$($compile.detail)" |
                 Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
               break
             }
+            Write-Host "toolset $label: $($compile.detail)"
             if ($compile.detail -match "unsupported|too new|not supported") {
-              $refused += "$label ($clVersion)"
+              $refused += $label
               continue
             }
             throw "compile failed with toolset ${label}: $($compile.detail)"
