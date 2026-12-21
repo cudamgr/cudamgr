@@ -172,13 +172,18 @@ does what a user does: `install 12.6.3 --minimal`, then `verify`, then
 `verify --compile`, which builds a kernel with the `nvcc` it just downloaded and the
 runner's own `gcc`. No GPU is involved, so it works on a hosted runner.
 
-Measured on 2026-12-21 on this machine, for the order of magnitude to expect:
+Measured twice on 2026-12-21, once here and once on the runner, because the
+difference between the two is larger than either number suggests:
 
-| Step | Result |
-|---|---|
-| `install 12.6.3 --minimal --yes` | 27 s wall clock, 549 MB on disk, 6 components |
-| `verify 12.6.3` | tree, marker, nvcc, header, runtime all ok |
-| `verify 12.6.3 --compile` | fails here, and correctly: GCC 16.2.1 is outside the band CUDA 12.6 accepts |
+| Step | This machine (GCC 16.2.1) | `ubuntu-22.04` runner (GCC 11.4.0) |
+|---|---|---|
+| `install 12.6.3 --minimal --yes` | 27 s, 549 MB on disk | 11 s, 550 MB on disk |
+| `verify 12.6.3` | tree, marker, nvcc, header, runtime all ok | same |
+| `verify 12.6.3 --compile` | fails, and correctly: GCC 16.2.1 is outside the band | compiles in 1 s |
+| `doctor --json` | `CompatibleWithWarnings`, exit 0 | `Incompatible`, exit 1, still one document |
+
+The runner is faster because its link is, and the last row is the trap below:
+a hosted runner has no GPU, so `doctor` always exits non-zero there.
 
 That last row is why the job runs on `ubuntu-22.04` and not `ubuntu-latest`. The image's
 GCC is inside the band, so a green compile means the toolkit works, not that the host

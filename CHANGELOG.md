@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.6.20] - 2026-12-21
+
+### Added
+
+- `.github/workflows/upstream.yml`: a weekly job that installs a real toolkit from
+  NVIDIA's servers, verifies it, and compiles a kernel with the `nvcc` it just
+  downloaded. Every other job runs against fixtures, which pass while a redist URL has
+  moved or a manifest has changed shape. Measured green on `ubuntu-22.04`: install 11 s,
+  550 MB, compile 1 s. It runs on dispatch too (`gh workflow run upstream.yml`).
+
 ### Fixed
 
 - The 0.6.19 registry migration carried every entry, including ones whose tree lives
