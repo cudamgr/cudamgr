@@ -6,6 +6,30 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.7.3] - 2026-12-21
+
+**Objective:** When nvcc refuses the compiler on Windows, cudamgr names the compiler it found and the command that selects one nvcc accepts.
+
+### Changed
+
+- **`verify --compile` on Windows used to say "nvcc failed: ...".** It now reads the `cl`
+  banner, parses the build window out of nvcc's own sentence ("build versions 19.20 and
+  19.44"), and says to select a toolset inside it with `vcvars64.bat -vcvars_ver=<version>`
+  rather than to install an older compiler that is very likely already on the machine.
+  Four tests hold the shape, including one that a failure with no known cause keeps nvcc's
+  own words instead of inventing a reason.
+
+### Fixed
+
+- The weekly `upstream` job on Windows reports "does a kernel compile here" instead of a
+  warning. Measured on 2026-12-21: the default toolset is MSVC 14.52 and nvcc refuses it,
+  and `-vcvars_ver=14.44.35207` compiles. The step now tries each installed toolset and
+  names the one that worked, so the platform is verified weekly rather than assumed.
+- Workflow PowerShell is parsed before it runs. `scripts/extract-pwsh-blocks.sh` pulls every
+  `shell: pwsh` block out of the workflows and `tests/pwsh/run.sh` checks that each one
+  parses, with a negative case proving the check rejects a scope-qualified variable. It
+  caught two instances of that bug in the compile step before either reached a runner.
+
 ## [0.7.2] - 2026-12-21
 
 **Objective:** Your PATH keeps its `%VAR%` references after the installer runs, and a test on a real registry proves it.

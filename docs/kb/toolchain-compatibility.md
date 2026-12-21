@@ -189,6 +189,25 @@ they are reported before the download, alongside the driver check that
 `cudamgr` was built around. A version manager that installs a toolkit you cannot
 compile with has not done its job.
 
+## What nvcc refusal now says
+
+nvcc states the window it accepts inside its own error, for example "Only the versions
+between 2017 and 2022 (build versions 19.20 and 19.44) are supported". `verify --compile`
+parses that sentence and repeats it, because "install an older compiler" is wrong advice for
+a machine that already has one installed side by side: the fix is to select it.
+
+```
+Microsoft (R) C/C++ Optimizing Compiler Version 19.52.37032 for x64 is newer than this
+toolkit accepts. nvcc supports an older MSVC than the one installed; select it with
+`vcvars64.bat -vcvars_ver=<version>` before retrying. -allow-unsupported-compiler overrides
+nvcc's check at your own risk.
+```
+
+That is the text measured on `windows-latest` on 2026-12-21, where the default toolset is
+14.52 and selecting `-vcvars_ver=14.44.35207` compiles a kernel. Four tests hold the shape:
+with a window, without one, the GCC wording, and a failure with no known cause keeping
+nvcc's own words rather than inventing a cause.
+
 ## Where the code is
 
 | File | Responsibility |
@@ -196,7 +215,7 @@ compile with has not done its job.
 | `src/system/compiler.rs` | Detects gcc/clang/MSVC, parses versions, applies the GCC 13 band |
 | `src/system/glibc.rs` | Reads the host libc, applies the 2.41 threshold, and explains it |
 | `src/system/report.rs` | Turns both into the warnings and the `--json` fields above |
-| `src/install/verify.rs` | The post-install proof: runs `nvcc`, checks the header and runtime, and compiles a kernel with `--compile` |
+| `src/install/verify.rs` | The post-install proof: runs `nvcc`, checks the header and runtime, and compiles a kernel with `--compile`. On Windows it reads the `cl` banner and, when nvcc refuses that compiler, names the build window nvcc itself states and the `vcvars64.bat -vcvars_ver` command that selects one inside it |
 
 `src/system/glibc.rs` carries the same measurement table in its module docs and
 asserts it in tests, so changing the threshold means changing a test that quotes

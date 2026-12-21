@@ -211,12 +211,22 @@ installed a real toolkit on Windows. Measured on `windows-latest` on 2026-12-21:
 | `verify` | ok: `nvcc.exe`, `include\cuda_runtime.h`, `cudart64_12.dll` |
 | `env --shell powershell` | activated in a real pwsh; `nvcc` on PATH reports `cuda_12.6.r12.6/compiler.35059454_0` |
 | the `$PROFILE` hook | parses, defines `__cudamgr_hook`, and activates on `Set-Location` |
-| `verify --compile` | refused by nvcc: the image's MSVC is 19.52, newer than CUDA 12.6 supports |
+| `verify --compile`, default toolset | refused by nvcc: the image's MSVC is 19.52, newer than CUDA 12.6 accepts |
+| `verify --compile`, `-vcvars_ver=14.44.35207` | **compiles**, measured 2026-12-21 (run 50836191598) |
 
-The last row is a fact about the image, not about the toolkit, and the step reports it as a
-warning instead of failing. It is the same class of finding as GCC 16 on a modern Linux
-host, and it means "Windows compile" stays unverified until an image ships an MSVC inside
-CUDA 12.6's band.
+The image ships several MSVC toolsets side by side, so the step no longer stops at the first
+refusal. It lists `VC\Tools\MSVC`, newest first, and for each one writes a `cmd` file that
+calls `vcvars64 -vcvars_ver=<toolset>`, runs `verify --compile --json`, and exits with its
+status. The first toolset nvcc accepts is the one that compiles, and the step names it.
+
+Two things were learned building that loop. Importing `vcvars64.bat` twice into one
+PowerShell process leaves a `PATH` the second attempt cannot use, which surfaced as
+`cl.exe is not recognized` for a toolset that had just printed its banner; one `cmd` per
+attempt is both the fix and what a person does. And the first version of the step used
+`"$label: ..."` in a string, which PowerShell reads as a scope-qualified variable and
+refuses to parse. That is now impossible to repeat: `scripts/extract-pwsh-blocks.sh` pulls
+every `shell: pwsh` block out of the workflows and `tests/pwsh/run.sh` parses each one,
+writing a block with the exact bug and asserting the parser rejects it.
 
 There is no sandbox on Windows on purpose: `dirs::home_dir()` reads a Win32 known folder
 that no environment variable redirects, so the job installs into the runner's profile. That
