@@ -153,6 +153,17 @@ jobs:
           cargo build --locked --release --quiet
           CUDAMGR_BIN="$PWD/target/release/cudamgr" ./tests/update/run.sh
 
+      # The release body comes from this script, so a bug here publishes a blank page
+      # on the one day nobody is watching for it.
+      - name: release-notes.sh reads the changelog and refuses to invent one
+        run: |
+          ./scripts/release-notes.sh v0.6.22 | tee /tmp/notes.md
+          grep -q '^\*\*Objective:\*\*' /tmp/notes.md
+          if ./scripts/release-notes.sh v0.0.0-no-such-release; then
+            echo 'a version with no section should have failed'
+            exit 1
+          fi
+
       # `tests/maintainers_test.rs` parses MAINTAINERS with its own small parser, so
       # the script a human runs is the one thing that could disagree with the test
       # without either failing. This is the cheapest way to keep them honest.

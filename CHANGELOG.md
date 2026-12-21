@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+**Objective:** A self update can come from your own mirror, and whatever it cannot verify it refuses.
+
 ### Added
 
 - `cudamgr update` can be pointed at a mirror with `CUDAMGR_BASE_URL` and pinned to a tag
@@ -17,7 +19,17 @@ All notable changes to this project are documented here. The format follows
   installs unverified bytes is worse than no self-updater, and until now the refusal was
   covered only by unit tests that never reached the network.
 
+### Changed
+
+- The releases page now shows the changelog entry for the tag, objective first, instead
+  of GitHub's generated list of commit subjects. `scripts/release-notes.sh` extracts it
+  and the release job refuses to publish without one, so the page a stranger reads and
+  the page we wrote cannot drift. `tests/release_objective_test.rs` requires every entry
+  to open with a sentence saying what a user can now do.
+
 ## [0.6.22] - 2026-12-21
+
+**Objective:** Update in place instead of re-running the installer by hand.
 
 ### Added
 
@@ -35,6 +47,8 @@ All notable changes to this project are documented here. The format follows
   needs it once.
 
 ## [0.6.21] - 2026-12-21
+
+**Objective:** The PowerShell activation works on the platforms it claims, and a real pwsh proves it.
 
 ### Fixed
 
@@ -60,6 +74,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [0.6.20] - 2026-12-21
 
+**Objective:** A real install from the network is checked every week, and the registry migration stops carrying entries it does not own.
+
 ### Added
 
 - `.github/workflows/upstream.yml`: a weekly job that installs a real toolkit from
@@ -80,6 +96,8 @@ All notable changes to this project are documented here. The format follows
   still copied byte for byte so the loader can quarantine it.
 
 ## [0.6.19] - 2026-12-21
+
+**Objective:** All state lives in one directory, and an existing registry moves there once.
 
 ### Changed
 
@@ -110,6 +128,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [0.6.18] - 2026-12-21
 
+**Objective:** You can ask whether a toolkit on disk actually works, including compiling on it.
+
 ### Added
 
 - `cudamgr verify <version>` answers a question `list` cannot: is the tree on disk
@@ -124,6 +144,8 @@ All notable changes to this project are documented here. The format follows
   right advice for a damaged tree and the wrong advice for an unsupported `g++`.
 
 ## [0.6.17] - 2026-12-21
+
+**Objective:** An installed tree records what installed it, and a candidate can be published without moving latest.
 
 ### Added
 
@@ -141,6 +163,8 @@ All notable changes to this project are documented here. The format follows
   `docs/kb/releasing.md` documents the two step flow.
 
 ## [0.6.16] - 2026-12-21
+
+**Objective:** A hostile path name can no longer run commands.
 
 ### Security
 
@@ -164,6 +188,8 @@ All notable changes to this project are documented here. The format follows
   pass on this release, and it runs in CI.
 
 ## [0.6.15] - 2026-12-21
+
+**Objective:** A corrupted registry entry can no longer delete a directory outside the install tree.
 
 ### Security
 
@@ -206,6 +232,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [0.6.14] - 2026-12-21
 
+**Objective:** The last command that deletes anything now takes the lock first.
+
 ### Fixed
 
 - `uninstall` takes the toolkit lock before deleting anything. It was the fourth and
@@ -220,6 +248,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [0.6.13] - 2026-12-21
 
+**Objective:** The cuDNN and download commands wait on the same lock as install.
+
 ### Fixed
 
 - `cudnn install` and `download` take the same destination lock that `install` takes
@@ -233,6 +263,8 @@ All notable changes to this project are documented here. The format follows
   download.
 
 ## [0.6.12] - 2026-12-21
+
+**Objective:** Two installs of one version at the same time leave one usable tree.
 
 ### Fixed
 
@@ -264,6 +296,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [0.6.11] - 2026-12-21
 
+**Objective:** Going offline says why, and names the proxy it tried.
+
 ### Added
 
 - `list --available` says why it fell back to the built-in version list, and names
@@ -290,6 +324,8 @@ All notable changes to this project are documented here. The format follows
   stale test.
 
 ## [0.6.10] - 2026-12-21
+
+**Objective:** Concurrent installs cannot interleave, and production code never reaches a shell.
 
 ### Fixed
 
@@ -337,6 +373,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [0.6.9] - 2026-12-20
 
+**Objective:** The Windows runner executes the uninstall test instead of skipping it.
+
 ### Fixed
 
 - The `uninstall --json` test added in `0.6.8` failed on `windows-latest`: it aimed
@@ -348,6 +386,8 @@ All notable changes to this project are documented here. The format follows
   job, against the shipped `.exe`.
 
 ## [0.6.8] - 2026-12-20
+
+**Objective:** The uninstall command answers in JSON on every platform.
 
 ### Fixed
 
@@ -371,6 +411,8 @@ All notable changes to this project are documented here. The format follows
   `before=11.8.0 after=12.6.3` in all three, 6/6 checks.
 
 ## [0.6.7] - 2026-12-20
+
+**Objective:** The fish shell stops duplicating PATH, and every supported shell is tested by that shell.
 
 ### Fixed
 
@@ -397,6 +439,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [0.6.6] - 2026-12-20
 
+**Objective:** The symlink test runs on Windows too.
+
 ### Fixed
 
 - The symlink test added in `0.6.5` failed on `windows-latest`: `#[cfg(unix)]` was
@@ -405,6 +449,8 @@ All notable changes to this project are documented here. The format follows
   behaviour change, but it is why `0.6.5`'s CI was red.
 
 ## [0.6.5] - 2026-12-20
+
+**Objective:** A toolkit tree that exists on disk but not in the registry shows up in list.
 
 ### Added
 
@@ -419,6 +465,8 @@ All notable changes to this project are documented here. The format follows
   meant a `HOME=`-only test still read the real registry.
 
 ## [0.6.4] - 2026-12-20
+
+**Objective:** The doctor ends in steps a person can take, and a script proves an installed toolkit compiles.
 
 ### Fixed
 
@@ -441,6 +489,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [0.6.3] - 2026-12-20
 
+**Objective:** The cuDNN plan answers in JSON when asked for JSON.
+
 ### Fixed
 
 - `cudamgr cudnn install --dry-run --json` printed the prose plan and ignored
@@ -459,6 +509,8 @@ All notable changes to this project are documented here. The format follows
   quietly dropped.
 
 ## [0.6.2] - 2026-12-20
+
+**Objective:** A reinstall no longer claims a broken toolkit is already installed, and it clears the old tree first.
 
 ### Fixed
 
@@ -482,6 +534,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [0.6.1] - 2026-12-20
 
+**Objective:** The doctor stops reporting no sudo on accounts that have it.
+
 ### Fixed
 
 - `doctor` reported `user, no sudo` on accounts that can sudo whenever `$USER`
@@ -493,6 +547,8 @@ All notable changes to this project are documented here. The format follows
   which runs the binary under `env -i` and showed the wrong line on screen.
 
 ## [0.6.0] - 2026-12-20
+
+**Objective:** A Jetson or a Grace machine installs from the same tool as everything else.
 
 ### Added
 
@@ -527,6 +583,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [0.5.11] - 2026-12-20
 
+**Objective:** A dry run answers in JSON when asked for JSON, and cargo binstall can find the archive.
+
 ### Fixed
 
 - `cudamgr install <version> --dry-run --json` printed the prose plan and ignored
@@ -554,6 +612,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [0.5.10] - 2026-12-20
 
+**Objective:** A .cuda-version naming a version this machine does not have says so, at the moment it is needed.
+
 ### Fixed
 
 - A `.cuda-version` naming a version this machine does not have now says so in
@@ -569,6 +629,8 @@ All notable changes to this project are documented here. The format follows
   [docs/kb/invariants.md](docs/kb/invariants.md).
 
 ## [0.5.9] - 2026-12-20
+
+**Objective:** The version you selected is no longer called active, and the first run audit is written down.
 
 ### Changed
 
@@ -587,6 +649,8 @@ All notable changes to this project are documented here. The format follows
   `HOME`, including what it does not cover.
 
 ## [0.5.8] - 2026-12-20
+
+**Objective:** The doctor stops reporting failures that are not failures, and its advice matches the system in front of it.
 
 ### Fixed
 
@@ -608,6 +672,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [0.5.7] - 2026-12-20
 
+**Objective:** The Windows exe starts on a machine with no Visual C++ redistributable.
+
 ### Fixed
 
 - The Windows `.exe` no longer requires the Visual C++ redistributable. Rust's
@@ -627,8 +693,9 @@ All notable changes to this project are documented here. The format follows
   every push; what remains unverified is a person installing the product on a
   machine with a GPU, not the code paths themselves.
 
-
 ## [0.5.6] - 2026-12-20
+
+**Objective:** The doctor reports the glibc of the build you actually installed.
 
 ### Fixed
 
@@ -644,8 +711,9 @@ All notable changes to this project are documented here. The format follows
   warning. The gnu build keeps using the symbol, which cannot describe a
   different libc than the one it runs on.
 
-
 ## [0.5.5] - 2026-12-20
+
+**Objective:** The doctor refuses to call a system ready to compile when its glibc is too old.
 
 ### Added
 
@@ -664,8 +732,9 @@ All notable changes to this project are documented here. The format follows
   `--json` carries it as `system_info.glibc` (`can_compile_cuda12`), absent off
   glibc rather than `false`, because musl and Windows have no such conflict.
 
-
 ## [0.5.4] - 2026-12-20
+
+**Objective:** The doctor stops recommending a PPA that Ubuntu 24.04 does not need.
 
 ### Fixed
 
@@ -680,6 +749,8 @@ All notable changes to this project are documented here. The format follows
   because all three repeated it.
 
 ## [0.5.3] - 2026-12-20
+
+**Objective:** JSON output is one document again, and a resumed download no longer reports a stale digest.
 
 ### Fixed
 
@@ -703,6 +774,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [0.5.2] - 2026-12-20
 
+**Objective:** Activating a version no longer aborts a shell that runs set -e.
+
 ### Fixed
 
 - `eval "$(cudamgr env)"` no longer aborts a shell that has `set -e` and
@@ -715,10 +788,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [0.5.1] - 2026-12-20
 
-A patch for the release above: the $GITHUB_ENV parser detail below is the whole
-of it.
+**Objective:** The env file parser that 0.5.0 shipped is fixed, and that is the whole of the patch.
 
 ## [0.5.0] - 2026-12-20
+
+**Objective:** A CI system can consume the environment as KEY=value lines.
 
 ### Added
 
@@ -740,6 +814,8 @@ of it.
   not `KEY=value`.
 
 ## [0.4.0] - 2026-12-20
+
+**Objective:** Machines can read the output: --json, and completions for every shell.
 
 ### Added
 
@@ -775,6 +851,8 @@ of it.
 
 ## [0.3.0] - 2026-12-19
 
+**Objective:** A download that dies can resume, and doctor stops trusting a driver table compiled into the binary.
+
 ### Added
 
 - Resumable downloads. A transfer streams into `<destination>.part` and only
@@ -795,6 +873,8 @@ of it.
   615/13.4, 610/13.3 and 595/13.2.
 
 ## [0.2.0] - 2026-12-19
+
+**Objective:** The release that survives a real Windows machine and an old glibc, with resumable downloads and a landing page.
 
 ### Fixed
 
@@ -850,6 +930,8 @@ of it.
 
 ## [0.1.1]
 
+**Objective:** Installing a toolkit no longer aborts with Permission denied under concurrency.
+
 ### Fixed
 
 - Installing a toolkit no longer aborts with `Permission denied` when two
@@ -864,7 +946,7 @@ of it.
 
 ## [0.1.0]
 
-First public release: install, pin and switch CUDA toolkits without root.
+**Objective:** First public release: install, pin and switch CUDA toolkits without root.
 
 ### Added
 

@@ -193,6 +193,35 @@ jobs:
           path: artifacts
           merge-multiple: true
 
+      # The release page is the one place a stranger decides whether to trust a build.
+      # GitHub can generate notes from commit titles, and the result reads like a
+      # changelog for maintainers: "fix(lock): take the toolkit lock too" says nothing to
+      # someone who has not hit that bug. The entry in CHANGELOG.md was written for them,
+      # opens with the objective of the release, and is the version we proofread.
+      - name: Take the release notes from the changelog
+        run: |
+          set -eu
+          tag="${GITHUB_REF_NAME#v}"
+          if ./scripts/release-notes.sh "$tag" > notes.md; then
+            echo "notes come from the changelog entry for $tag"
+          elif [[ "$tag" == *-rc.* ]]; then
+            # A candidate is testing the next release before it is named, so it borrows
+            # that release's drafted entry, with a line saying where latest still points.
+            {
+              printf 'Release candidate for %s. The latest pointer still resolves to the last stable release.\n\n' "${tag%%-rc.*}"
+              ./scripts/release-notes.sh Unreleased
+            } > notes.md
+            echo "notes come from the Unreleased entry this candidate is testing"
+          else
+            echo "::error::CHANGELOG.md has no section for $tag; a release without notes does not go out"
+            exit 1
+          fi
+          if ! grep -q '^\*\*Objective:\*\*' notes.md; then
+            echo "::error::the notes for $tag do not state what the release is for"
+            exit 1
+          fi
+          cat notes.md
+
       - name: Generate SHA256SUMS
         working-directory: artifacts
         run: |
@@ -218,5 +247,8 @@ jobs:
           # point is to hold the exact artifacts in hand before the latest pointer
           # moves, because a broken release is otherwise discovered by users.
           prerelease: ${{ contains(github.ref_name, '-rc.') }}
-          generate_release_notes: true
+          # `notes.md` above, not generated notes. A release page is read by people
+          # choosing a tool, and commit subjects are written for people reviewing one.
+          body_path: notes.md
+          generate_release_notes: false
           fail_on_unmatched_files: true

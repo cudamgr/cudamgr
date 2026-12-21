@@ -111,8 +111,8 @@ This repository does the same.
 4. Update the knowledge base page for the area. A fix that teaches something the next
    person needs is not finished until it is written down, and
    [README.md](README.md) explains why that rule exists here.
-5. The release notes say what a user will notice, which is the same question the
-   commit message answered.
+5. The changelog entry opens with the objective of the release, and the same text
+   becomes the release page. Details below the sentence, never instead of it.
 
 ## The one rule that is ours
 
@@ -303,3 +303,41 @@ backported without guesswork.
   one that names an assistant. Kernel practice is why: every trailer is a claim that
   someone reviewed or tested the work, and the chain of trust is built out of those
   claims. Whole history audited on 21 December 2026, 166 commits, no such trailer.
+
+## A release has to say what it is for
+
+The repository had 41 changelog entries and no answer to the only question a stranger
+asks on the releases tab: what can this build do that mine cannot. Entries began with
+`### Fixed` and a list of things that were wrong, which reads as an apology rather than a
+delivery, and the release page itself was GitHub's generated list of commit subjects. To
+someone deciding whether to install a tool, `fix(lock): cuDNN and download take the
+toolkit lock too` is a sentence about our internals, not about their afternoon.
+
+Two rules, both mechanical because a rule that lives in a habit is a rule for the first
+week only.
+
+**Every entry opens with one sentence.** `**Objective:**` then what a user can now do that
+they could not before. `tests/release_objective_test.rs` holds it: the line must exist for
+every entry including `Unreleased`, come before any `### ` section, be at least 25
+characters, start with a capital, end with a full stop, and contain none of `TBD`,
+`TODO`, `misc`, `various`, `stuff`. Writing it takes a minute and it has already argued
+one change out of a release, which is the point: if the sentence is hard to write, the
+change is not ready.
+
+Backfilling those 41 sentences was worth doing by hand rather than generating them,
+because it asked the same question of every release: 0.6.7 shipped "fish stops duplicating
+`PATH`", not "shell hook fixes". Where an entry was a test only, the sentence says so,
+which is honest and tells a maintainer that the release was repair work.
+
+**A patch names the defect it fixes.** Small numbered releases are for repairs and for
+one thing landing on the install path. When the only commits between two tags are chores
+or docs, they wait for the next release that has a sentence worth writing. Version
+numbers are a promise about how much changed, and spending one on housekeeping is how a
+project teaches people to stop reading the releases tab.
+
+The second rule is enforced in `.github/workflows/release.yml`: the publish job runs
+`scripts/release-notes.sh <tag>`, which prints the changelog entry for the tag, and
+refuses to publish when it is empty or has no objective line. A candidate tag borrows the
+`Unreleased` entry, because that is the text it is testing. `generate_release_notes: true`
+is gone, deliberately: commit subjects are written for the person reviewing a diff, and
+the release page is read by someone who will never open one.
