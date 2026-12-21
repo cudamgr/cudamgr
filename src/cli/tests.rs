@@ -383,6 +383,47 @@ mod json_contract {
         }
     }
 
+    /// `cudnn remove` carries the same flags as `tensorrt remove`, and the pair has to
+    /// stay in step: a script that switches between the two should not discover that one
+    /// of them asks for confirmation and the other does not.
+    #[test]
+    fn cudnn_remove_takes_the_same_flags_as_tensorrt_remove() {
+        use crate::cli::commands::{Command, CudnnCommand, TensorrtCommand};
+        use crate::cli::Cli;
+        use clap::Parser;
+
+        let cudnn = Cli::try_parse_from([
+            "cudamgr",
+            "cudnn",
+            "remove",
+            "--cuda",
+            "12.6.3",
+            "--dry-run",
+            "--yes",
+        ])
+        .expect("cudnn remove must parse");
+        let Command::Cudnn(args) = cudnn.command else {
+            panic!("expected the cudnn command");
+        };
+        let CudnnCommand::Remove(remove) = args.command else {
+            panic!("expected the remove subcommand");
+        };
+        assert_eq!(remove.cuda.as_deref(), Some("12.6.3"));
+        assert!(remove.dry_run);
+        assert!(remove.yes);
+        assert!(!cudnn.json, "prose unless --json is asked for");
+
+        // The same argv for tensorrt must parse too.
+        Cli::try_parse_from(["cudamgr", "tensorrt", "remove", "--cuda", "12.6.3", "--yes"])
+            .map(|cli| {
+                let Command::Tensorrt(args) = cli.command else {
+                    panic!("expected tensorrt");
+                };
+                assert!(matches!(args.command, TensorrtCommand::Remove(_)));
+            })
+            .expect("tensorrt remove must parse");
+    }
+
     #[test]
     fn the_argv_table_covers_every_subcommand() {
         // If a variant is added without a row above, this fails rather than the

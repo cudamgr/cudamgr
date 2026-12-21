@@ -136,6 +136,7 @@ write, it says so and points at `install.sh`.
 | `cudamgr update` | Replace this binary with the newest release (`--check` to only ask) |
 | `cudamgr logs` | Print the end of the log file this tool keeps (`--path` to find it) |
 | `cudamgr cudnn install <version>` | Install cuDNN into a toolkit, verified, no root |
+| `cudamgr cudnn remove` | Delete exactly the files the install wrote, leaving the toolkit intact |
 | `cudamgr cudnn list` | Which cuDNN each toolkit has |
 | `cudamgr tensorrt install [<version>]` | Install TensorRT runtime libraries into a toolkit, verified, no root |
 | `cudamgr tensorrt remove` | Delete the TensorRT libraries a toolkit has, and nothing else |

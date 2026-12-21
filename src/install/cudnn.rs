@@ -218,6 +218,9 @@ impl CudnnInstallPlan {
             sha256: self.artifact.sha256.clone(),
             relative_path: self.artifact.relative_path.clone(),
             installed_at: Some(Timestamp::now()),
+            // Filled in by the merge, which is the only place that knows what was
+            // actually written. A plan can be printed with `--dry-run`, where nothing is.
+            files: Vec::new(),
         }
     }
 }
@@ -245,6 +248,14 @@ pub struct CudnnMetadata {
     /// When the merge happened. `None` in a record written without a clock.
     #[serde(default)]
     pub installed_at: Option<Timestamp>,
+    /// Every path the merge wrote, relative to the CUDA directory, so a removal can
+    /// delete exactly those and nothing else.
+    ///
+    /// cuDNN lands in both `include/` and `lib/`, which the toolkit also owns, so
+    /// matching `libcudnn*` by pattern is the thing this list exists to avoid. Empty in
+    /// a record written before 0.13.0, and a removal refuses those rather than guess.
+    #[serde(default)]
+    pub files: Vec<String>,
 }
 
 /// Platform keys to try for the target this binary was built for, in preference
@@ -696,17 +707,239 @@ pub async fn install(
         plan.cuda_dir.display()
     );
 
+    // Read before the merge overwrites the record: this is the only description of what
+    // the version being replaced put on disk.
+    let previous = read_metadata(&plan.cuda_dir)?;
+
     let metadata = plan.metadata();
     merge_into_cuda_dir(&content_root, &plan.cuda_dir, &metadata)?;
+    let record = read_metadata(&plan.cuda_dir)?.unwrap_or(metadata);
+
+    // After a successful merge, every file the previous record named and this merge did
+    // not write belongs to the version just replaced. Left alone they are up to a
+    // gigabyte of libraries nothing links to, which is exactly the state 0.12.2 could
+    // reach, because it had no list to compare against.
+    if let Some(previous) = &previous {
+        let pruned = prune_replaced_files(&plan.cuda_dir, previous, &record.files);
+        if pruned.removed > 0 {
+            eprintln!(
+                "  Removed {} files from the cuDNN {} it replaced, {} freed",
+                pruned.removed,
+                previous.cudnn_version,
+                super::downloader::format_bytes(pruned.bytes)
+            );
+        }
+        if !pruned.failed.is_empty() {
+            tracing::warn!(
+                "replacing cuDNN {} left {} files that could not be deleted: {:?}",
+                previous.cudnn_version,
+                pruned.failed.len(),
+                pruned.failed
+            );
+        }
+        if previous.files.is_empty() && pruned.removed == 0 {
+            tracing::warn!(
+                "the record for cuDNN {} listed no file names, so files from an older \
+                 install in the same toolkit could not be identified and may still be \
+                 there",
+                previous.cudnn_version
+            );
+        }
+    }
 
     tracing::info!(
         "cuDNN {} ({}) merged into CUDA {} at {}",
-        metadata.cudnn_version,
-        metadata.variant,
+        record.cudnn_version,
+        record.variant,
         plan.cuda_version,
         plan.cuda_dir.display()
     );
-    Ok(metadata)
+    Ok(record)
+}
+
+/// Files a replacement swept up.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Pruned {
+    /// How many files were deleted.
+    pub removed: usize,
+    /// Bytes those files occupied.
+    pub bytes: u64,
+    /// Files that was tried and could not be deleted, with the reason.
+    pub failed: Vec<String>,
+}
+
+/// Delete the previous version's files that the new merge did not overwrite.
+///
+/// Call this only after the new merge committed. Until then the journal can restore the
+/// old version, and deleting its files would make that rollback a lie.
+///
+/// A failure here never fails the install: the toolkit is complete and usable, and the
+/// only cost is disk held by a version no longer installed. The caller warns instead.
+pub fn prune_replaced_files(cuda_dir: &Path, previous: &CudnnMetadata, keep: &[String]) -> Pruned {
+    let mut pruned = Pruned::default();
+    let kept: std::collections::BTreeSet<&str> = keep.iter().map(String::as_str).collect();
+
+    for name in &previous.files {
+        if kept.contains(name.as_str()) || !is_contained_relative(name) {
+            continue;
+        }
+        let path = cuda_dir.join(name);
+        match std::fs::symlink_metadata(&path) {
+            Ok(meta) if meta.is_file() || meta.file_type().is_symlink() => {
+                let size = meta.len();
+                match std::fs::remove_file(&path) {
+                    Ok(()) => {
+                        pruned.removed += 1;
+                        pruned.bytes += size;
+                    }
+                    Err(error) => pruned.failed.push(format!("{}: {}", path.display(), error)),
+                }
+            }
+            // Already gone is not a failure: the user may have deleted it by hand.
+            Ok(_) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => pruned.failed.push(format!("{}: {}", path.display(), error)),
+        }
+    }
+
+    pruned
+}
+
+/// What a removal would delete, computed before anything is touched.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemovalPlan {
+    /// Absolute paths that exist and will be deleted.
+    pub files: Vec<PathBuf>,
+    /// Recorded paths that are already gone. A file a user deleted by hand is not an
+    /// error: the record still describes what this tool wrote.
+    pub missing: Vec<String>,
+    /// Total size of [`Self::files`].
+    pub bytes: u64,
+    /// Version the record names.
+    pub cudnn_version: String,
+    /// The toolkit the files live in.
+    pub cuda_dir: PathBuf,
+}
+
+/// True when `name` is a relative path with no way out of the tree.
+///
+/// The record is a file on disk, so it is input rather than gospel. The merge only ever
+/// writes paths inside the toolkit, so anything with a root, a `..`, or a nul byte is a
+/// corrupted or edited record, and deleting by it could reach outside the install.
+fn is_contained_relative(name: &str) -> bool {
+    if name.is_empty() || name.contains('\0') {
+        return false;
+    }
+    let path = Path::new(name);
+    path.is_relative()
+        && path
+            .components()
+            .all(|part| matches!(part, std::path::Component::Normal(_)))
+}
+
+/// Work out which files a removal would delete, without deleting anything.
+pub fn plan_removal(cuda_dir: &Path, metadata: &CudnnMetadata) -> CudaMgrResult<RemovalPlan> {
+    if metadata.files.is_empty() {
+        return Err(CudaMgrError::Install(InstallError::Validation(format!(
+            "The record beside {} lists no file names, so there is nothing safe to delete: it was written before 0.13.0. Reinstall cuDNN with this version, then remove it, or delete the cuDNN files in {}/lib and {}/include by hand. This tool will not match a pattern against a directory it shares with the CUDA toolkit.",
+            cuda_dir.display(),
+            cuda_dir.display(),
+            cuda_dir.display(),
+        ))));
+    }
+
+    let mut files = Vec::new();
+    let mut missing = Vec::new();
+    let mut bytes = 0u64;
+
+    for name in &metadata.files {
+        if !is_contained_relative(name) {
+            return Err(CudaMgrError::Install(InstallError::Validation(format!(
+                "The cuDNN record lists '{}', which is not a path inside the toolkit. Refusing to delete anything from it.",
+                name
+            ))));
+        }
+        let path = cuda_dir.join(name);
+        // `symlink_metadata`, not `metadata`: the merge writes `libcudnn.so` as a symlink
+        // to `libcudnn.so.9`, and following it would measure and then delete the target,
+        // leaving the link behind.
+        match std::fs::symlink_metadata(&path) {
+            Ok(meta) if meta.is_file() || meta.file_type().is_symlink() => {
+                bytes += meta.len();
+                files.push(path);
+            }
+            Ok(_) => missing.push(name.clone()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                missing.push(name.clone())
+            }
+            Err(error) => {
+                return Err(CudaMgrError::Install(InstallError::Validation(format!(
+                    "Cannot read {}: {}",
+                    path.display(),
+                    error
+                ))))
+            }
+        }
+    }
+
+    Ok(RemovalPlan {
+        files,
+        missing,
+        bytes,
+        cudnn_version: metadata.cudnn_version.clone(),
+        cuda_dir: cuda_dir.to_path_buf(),
+    })
+}
+
+/// What a completed removal did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Removal {
+    pub cudnn_version: String,
+    pub removed: usize,
+    pub missing: usize,
+    pub bytes: u64,
+}
+
+/// Delete exactly the files the record names, then the record itself.
+///
+/// The record goes last for the same reason it is written last: if a deletion fails
+/// partway, the record still describes the install, so a second `remove` finishes the job
+/// instead of leaving orphaned files nobody can account for.
+pub fn remove(cuda_dir: &Path) -> CudaMgrResult<Option<Removal>> {
+    let Some(metadata) = read_metadata(cuda_dir)? else {
+        return Ok(None);
+    };
+    let plan = plan_removal(cuda_dir, &metadata)?;
+
+    for path in &plan.files {
+        std::fs::remove_file(path).map_err(|e| {
+            CudaMgrError::Install(InstallError::Installation(format!(
+                "Delete {}: {}",
+                path.display(),
+                e
+            )))
+        })?;
+    }
+
+    let record = cuda_dir.join(METADATA_FILE);
+    match std::fs::remove_file(&record) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => {
+            return Err(CudaMgrError::Install(InstallError::Installation(format!(
+                "Delete {}: {}",
+                record.display(),
+                error
+            ))))
+        }
+    }
+
+    Ok(Some(Removal {
+        cudnn_version: plan.cudnn_version,
+        removed: plan.files.len(),
+        missing: plan.missing.len(),
+        bytes: plan.bytes,
+    }))
 }
 
 /// Read the record left by a successful merge, if there is one.
@@ -877,7 +1110,12 @@ pub(crate) fn merge_into_cuda_dir(
 
     let result = (|| -> CudaMgrResult<()> {
         merge_tree(source_root, cuda_dir, &mut journal)?;
-        write_metadata(cuda_dir, metadata, &mut journal)?;
+        // The journal is the only record of what this merge touched, and the removal
+        // that may come later depends on it being written down now. The metadata file
+        // itself is excluded: it is not part of the install, it describes it.
+        let mut record = metadata.clone();
+        record.files = journal.written_relative(cuda_dir, METADATA_FILE);
+        write_metadata(cuda_dir, &record, &mut journal)?;
         verify_merged(cuda_dir)
     })();
 
@@ -1134,6 +1372,23 @@ struct MergeJournal {
 }
 
 impl MergeJournal {
+    /// Paths this merge wrote, relative to `cuda_dir`, excluding `skip`.
+    ///
+    /// A replaced file counts as written: the toolkit holds this merge's copy now, so a
+    /// removal that skipped it would leave cuDNN behind under a name the record named.
+    /// Sorted so the record is stable and a diff of two records is readable.
+    fn written_relative(&self, cuda_dir: &Path, skip: &str) -> Vec<String> {
+        self.created
+            .iter()
+            .chain(self.replaced.iter().map(|(dest, _)| dest))
+            .filter_map(|path| path.strip_prefix(cuda_dir).ok())
+            .map(|path| path.to_string_lossy().replace('\\', "/"))
+            .filter(|path| path != skip)
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .collect()
+    }
+
     fn begin(cuda_dir: &Path) -> CudaMgrResult<Self> {
         let stamp = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -1396,6 +1651,7 @@ mod tests {
             relative_path: "cudnn/linux-x86_64/cudnn-linux-x86_64-9.5.0.50_cuda12-archive.tar.xz"
                 .to_string(),
             installed_at: None,
+            files: Vec::new(),
         }
     }
 
@@ -1741,7 +1997,31 @@ mod tests {
         let recorded = read_metadata(&cuda)
             .expect("read")
             .expect("metadata exists");
-        assert_eq!(recorded, metadata);
+        // The one field the merge adds is the list of what it wrote, which a plan cannot
+        // know. Everything else has to come back exactly as it was planned.
+        assert_eq!(
+            recorded,
+            CudnnMetadata {
+                files: recorded.files.clone(),
+                ..metadata.clone()
+            }
+        );
+        assert_eq!(
+            recorded.files,
+            vec![
+                "LICENSE".to_string(),
+                "include/cudnn.h".to_string(),
+                "include/cudnn_version.h".to_string(),
+                "lib/libcudnn.so".to_string(),
+                "lib/libcudnn.so.9".to_string(),
+                "lib/libcudnn.so.9.5.0".to_string(),
+            ],
+            "the record must name every file the merge wrote, symlinks included"
+        );
+        assert!(
+            !recorded.files.iter().any(|name| name == "include/cuda.h"),
+            "a toolkit header the merge never wrote must not be in the record"
+        );
 
         // The licence file is part of the archive and lands at the toolkit root.
         assert!(cuda.join("LICENSE").is_file());
@@ -1750,6 +2030,186 @@ mod tests {
             merge_workspaces(&cuda).is_empty(),
             "a committed merge must not leave a workspace behind: {:?}",
             merge_workspaces(&cuda)
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Replacing a version must not leave the old one's libraries behind. 0.12.2 could
+    /// reach exactly that state, because its record had no list to compare against.
+    #[test]
+    fn replacing_a_version_prunes_the_files_it_alone_had() {
+        let dir = temp_dir("prune");
+        let cuda = dir.join("versions/12.6.3");
+        std::fs::create_dir_all(cuda.join("lib")).unwrap();
+        std::fs::create_dir_all(cuda.join("include")).unwrap();
+
+        // The previous version wrote three files. One of them has a name the new version
+        // also uses, so it is not a leftover; the other two are.
+        for name in [
+            "lib/libcudnn.so.9.5.0",
+            "lib/libcudnn_adv.so.9.5.0",
+            "include/cudnn.h",
+        ] {
+            std::fs::write(cuda.join(name), b"old").unwrap();
+        }
+        let mut previous = metadata_for("9.5.0.50");
+        previous.files = vec![
+            "lib/libcudnn.so.9.5.0".to_string(),
+            "lib/libcudnn_adv.so.9.5.0".to_string(),
+            "include/cudnn.h".to_string(),
+        ];
+        // The merge that just ran wrote the shared name plus one of its own.
+        let keep = vec![
+            "include/cudnn.h".to_string(),
+            "lib/libcudnn.so.9.17.1".to_string(),
+        ];
+
+        let pruned = prune_replaced_files(&cuda, &previous, &keep);
+        assert_eq!(pruned.removed, 2, "{pruned:?}");
+        assert!(pruned.failed.is_empty(), "{pruned:?}");
+        assert_eq!(pruned.bytes, 6, "two files of three bytes each");
+
+        assert!(cuda.join("include/cudnn.h").is_file(), "a kept name stays");
+        assert!(
+            std::fs::symlink_metadata(cuda.join("lib/libcudnn.so.9.5.0")).is_err(),
+            "the replaced version's library must be gone"
+        );
+        assert!(
+            std::fs::symlink_metadata(cuda.join("lib/libcudnn_adv.so.9.5.0")).is_err(),
+            "the replaced version's sub-library must be gone"
+        );
+
+        // A name outside the toolkit is never deleted, even if a record names it.
+        let mut hostile = metadata_for("9.5.0.50");
+        hostile.files = vec!["../outside.txt".to_string()];
+        std::fs::write(dir.join("outside.txt"), b"keep").unwrap();
+        let pruned = prune_replaced_files(&cuda, &hostile, &[]);
+        assert_eq!(pruned.removed, 0);
+        assert!(
+            dir.join("outside.txt").is_file(),
+            "must not reach the parent"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The pair that makes removal safe: the record names every file the merge wrote,
+    /// and deleting those leaves the toolkit's own files exactly as they were.
+    #[test]
+    fn a_removal_deletes_the_recorded_files_and_nothing_else() {
+        let dir = temp_dir("remove");
+        let staging = write_staging_tree(&dir);
+        let cuda = dir.join("versions/12.6.3");
+        std::fs::create_dir_all(cuda.join("include")).unwrap();
+        std::fs::create_dir_all(cuda.join("lib")).unwrap();
+        std::fs::write(cuda.join("include/cuda.h"), b"/* cuda */").unwrap();
+        std::fs::write(cuda.join("lib/libcudart.so"), b"not cudnn").unwrap();
+
+        let metadata = metadata_for("9.5.0.50");
+        let content = find_content_root(&staging).expect("one wrapper directory");
+        merge_into_cuda_dir(&content, &cuda, &metadata).expect("merge");
+
+        let recorded = read_metadata(&cuda).unwrap().expect("record");
+        let plan = plan_removal(&cuda, &recorded).expect("plan");
+        assert_eq!(plan.files.len(), 6, "six files: {:?}", plan.files);
+        assert!(plan.missing.is_empty(), "nothing has been deleted yet");
+        assert_eq!(plan.cudnn_version, "9.5.0.50");
+
+        let removal = remove(&cuda).expect("remove").expect("something to remove");
+        assert_eq!(removal.removed, 6);
+        assert_eq!(removal.cudnn_version, "9.5.0.50");
+
+        for gone in [
+            "include/cudnn.h",
+            "include/cudnn_version.h",
+            "lib/libcudnn.so",
+            "lib/libcudnn.so.9",
+            "lib/libcudnn.so.9.5.0",
+            "LICENSE",
+        ] {
+            assert!(
+                std::fs::symlink_metadata(cuda.join(gone)).is_err(),
+                "{gone} must be gone"
+            );
+        }
+        // The two files the merge never wrote are the whole point of recording names.
+        assert_eq!(
+            std::fs::read_to_string(cuda.join("include/cuda.h")).unwrap(),
+            "/* cuda */",
+            "a toolkit header must survive"
+        );
+        assert_eq!(
+            std::fs::read(cuda.join("lib/libcudart.so")).unwrap(),
+            b"not cudnn",
+            "a toolkit library must survive"
+        );
+        assert!(
+            read_metadata(&cuda).unwrap().is_none(),
+            "the record goes last, so nothing is left to remove twice"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A record written before 0.13.0 has no names. Guessing by pattern would delete
+    /// toolkit files, so the removal refuses and says why.
+    #[test]
+    fn a_record_without_file_names_is_refused_rather_than_guessed() {
+        let dir = temp_dir("old-record");
+        let cuda = dir.join("versions/12.6.3");
+        std::fs::create_dir_all(cuda.join("lib")).unwrap();
+        std::fs::write(cuda.join("lib/libcudnn.so.9"), TEST_LIB_BYTES).unwrap();
+
+        let mut metadata = metadata_for("9.5.0.50");
+        metadata.files.clear();
+        std::fs::write(
+            cuda.join(METADATA_FILE),
+            serde_json::to_string_pretty(&metadata).unwrap(),
+        )
+        .unwrap();
+
+        let error = plan_removal(&cuda, &metadata).expect_err("no names must mean no removal");
+        let message = error.to_string();
+        assert!(message.contains("before 0.13.0"), "{message}");
+        assert!(message.contains("Reinstall cuDNN"), "{message}");
+        assert!(
+            cuda.join("lib/libcudnn.so.9").is_file(),
+            "refusing must delete nothing"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The record is a file on disk, so it is input. A name that could reach outside the
+    /// toolkit is refused before anything is deleted.
+    #[test]
+    fn a_record_that_points_outside_the_tree_deletes_nothing() {
+        let dir = temp_dir("escape");
+        let cuda = dir.join("versions/12.6.3");
+        std::fs::create_dir_all(cuda.join("lib")).unwrap();
+        std::fs::write(dir.join("outside.txt"), b"keep me").unwrap();
+
+        for evil in [
+            "../outside.txt",
+            "/etc/passwd",
+            "lib/../../outside.txt",
+            "",
+            "lib/\0evil",
+        ] {
+            let mut metadata = metadata_for("9.5.0.50");
+            metadata.files = vec![evil.to_string()];
+            let error =
+                plan_removal(&cuda, &metadata).expect_err(&format!("{evil:?} must be refused"));
+            assert!(
+                error.to_string().contains("not a path inside the toolkit"),
+                "{evil:?} gave {error}"
+            );
+        }
+
+        assert!(
+            dir.join("outside.txt").is_file(),
+            "a refusal must not have deleted the file the record pointed at"
         );
 
         let _ = std::fs::remove_dir_all(&dir);
@@ -1804,8 +2264,18 @@ mod tests {
 
         let recorded = read_metadata(&cuda).unwrap().expect("metadata");
         assert_eq!(
-            recorded, second,
+            recorded,
+            CudnnMetadata {
+                files: recorded.files.clone(),
+                ..second.clone()
+            },
             "the metadata must describe the last merge, not the first"
+        );
+        assert_eq!(
+            recorded.files.len(),
+            6,
+            "a repeated merge writes the same six paths, not twelve: {:?}",
+            recorded.files
         );
         assert!(merge_workspaces(&cuda).is_empty());
 

@@ -6,6 +6,37 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-22
+
+**Objective:** Make `cudnn install` reversible, and make replacing one cuDNN version stop leaving the previous one's libraries on disk.
+
+### Added
+
+- **`cudamgr cudnn remove [--cuda <version>] [--dry-run] [--yes]`.** Until now cuDNN could
+  be merged into a toolkit and never taken out, while `tensorrt remove` had existed since
+  0.11.0. Removal deletes only the paths the merge recorded, so the toolkit's own headers
+  and libraries in the same two directories are untouched. A record written before 0.13.0
+  names no files and is refused with a message that says so, rather than matched by
+  pattern.
+
+  Measured on a real CUDA 13.5.1 install: `--dry-run` reported 53 files and 1.1 GB, the
+  removal freed both, the toolkit afterwards still compiled and ran a kernel, and
+  `include/cuda.h` and `lib/libcudart.so` were still there.
+
+### Fixed
+
+- **Replacing a cuDNN version left the previous version's libraries behind.** Installing
+  9.13 over 9.17 and then removing 9.17 left eight `libcudnn*.so.9.13.1` files, 439 MB, held
+  by nothing. The merge now records what it wrote, and a successful merge deletes the paths
+  the previous record named that it did not overwrite. Measured after the fix: `Removed 8
+  files from the cuDNN 9.13.1.26 it replaced, 439.4 MB freed`, and no `9.13.1` file was
+  left.
+
+### Changed
+
+- **`.cudamgr-cudnn.json` gains a `files` list.** It is `#[serde(default)]`, so every record
+  written by 0.8.x through 0.12.x still loads and `cudnn list` is unaffected.
+
 ## [0.12.2] - 2026-12-22
 
 **Objective:** Make a CUDA 13 install compile, and make the weekly job able to see a manifest split instead of discovering it in a user's first `nvcc`.

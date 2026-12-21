@@ -146,6 +146,8 @@ pub struct CudnnArgs {
 pub enum CudnnCommand {
     /// Install cuDNN into an installed CUDA version
     Install(CudnnInstallArgs),
+    /// Remove the cuDNN files a previous install merged into a CUDA version
+    Remove(CudnnRemoveArgs),
     /// List the cuDNN version installed alongside each CUDA version
     List,
 }
@@ -154,8 +156,31 @@ impl CudnnArgs {
     pub fn validate(&self) -> CudaMgrResult<()> {
         match &self.command {
             CudnnCommand::Install(args) => args.validate(),
+            CudnnCommand::Remove(args) => args.validate(),
             CudnnCommand::List => Ok(()),
         }
+    }
+}
+
+#[derive(clap::Args)]
+pub struct CudnnRemoveArgs {
+    /// CUDA version to remove cuDNN from [default: the active version]
+    #[arg(long, value_name = "VERSION")]
+    pub cuda: Option<String>,
+    /// Do not ask for confirmation
+    #[arg(short = 'y', long)]
+    pub yes: bool,
+    /// Show what would be deleted and exit without deleting anything
+    #[arg(long)]
+    pub dry_run: bool,
+}
+
+impl CudnnRemoveArgs {
+    pub fn validate(&self) -> CudaMgrResult<()> {
+        if let Some(cuda) = &self.cuda {
+            validate_version_string(cuda)?;
+        }
+        Ok(())
     }
 }
 
@@ -1240,6 +1265,121 @@ impl CudnnHandler {
         Ok(())
     }
 
+    /// Remove exactly the files a previous `cudnn install` wrote.
+    ///
+    /// The old binary merged cuDNN into the toolkit with no record of which files it
+    /// wrote, and the toolkit's own libraries live in the same two directories, so an
+    /// older record is refused rather than matched by pattern. See
+    /// `docs/kb/cudnn-plan.md`.
+    async fn remove(&self, args: &CudnnRemoveArgs) -> CudaMgrResult<()> {
+        let config = CudaMgrConfig::load()?;
+        config.ensure_directories()?;
+
+        let registry = VersionRegistry::load_or_create().await?;
+        let target = cudnn::select_cuda_target(
+            &registry.versions,
+            registry.active_version.as_deref(),
+            args.cuda.as_deref(),
+        )?;
+
+        let Some(metadata) = cudnn::read_metadata(&target.install_path)? else {
+            OutputFormatter::info(&format!(
+                "cuDNN is not installed in CUDA {}.",
+                target.version
+            ));
+            return Ok(());
+        };
+
+        // Computed before the prompt so the question can carry a size, and again by
+        // `remove` after it, so a file that changed in between is re-checked.
+        let plan = cudnn::plan_removal(&target.install_path, &metadata)?;
+
+        if args.dry_run && crate::cli::json::enabled() {
+            #[derive(serde::Serialize)]
+            struct RemoveDryRun {
+                dry_run: bool,
+                cudnn_version: String,
+                cuda_version: String,
+                location: String,
+                files: usize,
+                missing: usize,
+                bytes: u64,
+                bytes_human: String,
+            }
+            crate::cli::json::emit(
+                "cudnn",
+                RemoveDryRun {
+                    dry_run: true,
+                    cudnn_version: plan.cudnn_version.clone(),
+                    cuda_version: target.version.clone(),
+                    location: plan.cuda_dir.display().to_string(),
+                    files: plan.files.len(),
+                    missing: plan.missing.len(),
+                    bytes: plan.bytes,
+                    bytes_human: crate::install::downloader::format_bytes(plan.bytes),
+                },
+            )?;
+            return Ok(());
+        }
+
+        OutputFormatter::section("cuDNN removal plan");
+        println!("  cuDNN      {}", plan.cudnn_version);
+        println!("  CUDA       {}", target.version);
+        println!("  Location   {}", plan.cuda_dir.display());
+        println!(
+            "  Delete     {} files, {}",
+            plan.files.len(),
+            crate::install::downloader::format_bytes(plan.bytes)
+        );
+        if !plan.missing.is_empty() {
+            println!(
+                "  Already gone  {} recorded files, which is not an error",
+                plan.missing.len()
+            );
+        }
+        println!();
+
+        if args.dry_run {
+            OutputFormatter::info("Dry run: nothing was deleted.");
+            return Ok(());
+        }
+
+        if !args.yes && std::io::stdin().is_terminal() {
+            let proceed = Interactive::confirm(&format!(
+                "Delete cuDNN {} from CUDA {}?",
+                plan.cudnn_version, target.version
+            ))
+            .unwrap_or(false);
+            if !proceed {
+                OutputFormatter::info("Removal cancelled; nothing was deleted.");
+                return Ok(());
+            }
+        }
+
+        let _lock = crate::install::lock::InstallLock::acquire(&target.install_path).await?;
+        match cudnn::remove(&target.install_path)? {
+            Some(removal) => {
+                OutputFormatter::success(&format!(
+                    "cuDNN {} removed from CUDA {}",
+                    removal.cudnn_version, target.version
+                ));
+                println!(
+                    "  {} files deleted, {} freed",
+                    removal.removed,
+                    crate::install::downloader::format_bytes(removal.bytes)
+                );
+                if removal.missing > 0 {
+                    println!("  {} recorded files were already gone", removal.missing);
+                }
+                println!();
+                println!("  The toolkit itself is untouched. Put cuDNN back with:");
+                println!("    cudamgr cudnn install 9 --cuda {}", target.version);
+            }
+            None => OutputFormatter::info("Nothing to remove; the record was already gone."),
+        }
+        Ok(())
+    }
+
     async fn list() -> CudaMgrResult<()> {
         let registry = VersionRegistry::load_or_create().await?;
 
@@ -1676,6 +1816,7 @@ impl CommandHandler for CudnnHandler {
     async fn execute(&self) -> CudaMgrResult<()> {
         match &self.args.command {
             CudnnCommand::Install(args) => self.install(args).await,
+            CudnnCommand::Remove(args) => self.remove(args).await,
             CudnnCommand::List => Self::list().await,
         }
     }
