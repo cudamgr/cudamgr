@@ -55,6 +55,7 @@ F:	src/install/mod.rs
 F:	src/install/redist.rs
 F:	src/install/lock.rs
 F:	src/install/marker.rs
+F:	src/install/verify.rs
 P:	docs/kb/install-pipeline.md
 
 NETWORK TRANSPORT AND PROXIES

@@ -146,6 +146,36 @@ cudamgr doctor --json | jq '.data.system_info | {
 musl hosts, Windows and macOS, where this conflict does not exist. Absent means
 "not applicable", never "fine".
 
+## Proving gate 2 after the install
+
+`doctor` predicts gate 2 from the host. `cudamgr verify <version> --compile` proves
+it, by compiling a kernel with the installed `nvcc` and the host compiler. It needs
+no GPU, so the same command that a user runs on a workstation runs in CI.
+
+This is the output on a host with GCC 16 and CUDA 12.6.3 installed. Every file
+check passes and the compile is what fails, which is the whole point of the command:
+
+```
+  ok       tree     /home/mohak/.cudamgr/versions/12.6.3
+  note     marker   not recorded (installed before 0.6.17)
+  ok       nvcc     Cuda compilation tools, release 12.6, V12.6.85
+  ok       header   /home/mohak/.cudamgr/versions/12.6.3/include/cuda_runtime.h
+  ok       runtime  /home/mohak/.cudamgr/versions/12.6.3/lib64/libcudart.so
+  FAIL     compile  g++ (GCC) 16.2.1 20260810 is too new for this toolkit
+                    (nvcc: unsupported GNU version! gcc versions later than 13 are
+                    not supported). Use an older host compiler or a newer CUDA;
+                    -allow-unsupported-compiler overrides nvcc's check at your own risk.
+```
+
+Two design points are worth keeping:
+
+- The remedy is chosen from the check that failed. Only `compile` failing means
+  "reinstall will not help, change the compiler or the CUDA version"; any other
+  failure means "the tree is damaged, reinstall with `--force`". Advice that does
+  not address the actual failure is worse than silence.
+- `marker` is reported and is not required, because every tree installed before
+  0.6.17 legitimately has no marker.
+
 ## Why `doctor` is the right place for this
 
 Both compile gates are decided by the **host**, and both are cheap to detect,
@@ -161,6 +191,7 @@ compile with has not done its job.
 | `src/system/compiler.rs` | Detects gcc/clang/MSVC, parses versions, applies the GCC 13 band |
 | `src/system/glibc.rs` | Reads the host libc, applies the 2.41 threshold, and explains it |
 | `src/system/report.rs` | Turns both into the warnings and the `--json` fields above |
+| `src/install/verify.rs` | The post-install proof: runs `nvcc`, checks the header and runtime, and compiles a kernel with `--compile` |
 
 `src/system/glibc.rs` carries the same measurement table in its module docs and
 asserts it in tests, so changing the threshold means changing a test that quotes

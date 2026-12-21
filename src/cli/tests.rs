@@ -360,6 +360,7 @@ mod json_contract {
         (&["cudamgr", "init"], "init"),
         (&["cudamgr", "completions", "bash"], "completions"),
         (&["cudamgr", "logs"], "logs"),
+        (&["cudamgr", "verify", "12.6.3"], "verify"),
     ];
 
     #[test]

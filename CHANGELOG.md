@@ -6,6 +6,21 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.6.18] - 2026-12-21
+
+### Added
+
+- `cudamgr verify <version>` answers a question `list` cannot: is the tree on disk
+  usable, or does it merely exist? It runs `nvcc --version`, looks for the header a
+  first program includes and for the runtime library, and reports each check with the
+  evidence it saw. A truncated extract, a tree half restored from a backup and a
+  toolkit unpacked for the wrong platform all look the same to a file listing.
+- `cudamgr verify <version> --compile` goes one step further and compiles a small
+  kernel, which catches the failure that wastes the most time and that no file check
+  can see: a host compiler the toolkit refuses. It needs no GPU, so it is usable in CI.
+  The remedy printed is chosen from the check that failed, because "reinstall" is the
+  right advice for a damaged tree and the wrong advice for an unsupported `g++`.
+
 ## [0.6.17] - 2026-12-21
 
 ### Added

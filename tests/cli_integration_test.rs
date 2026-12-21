@@ -42,6 +42,7 @@ fn test_cli_help() {
         "current",
         "pin",
         "init",
+        "verify",
     ] {
         assert!(
             stdout.contains(subcommand),
@@ -315,4 +316,47 @@ fn a_dead_proxy_is_named_without_its_password() {
         !text.contains("s3cret") && !text.contains("alice"),
         "the proxy password and user must never be printed:\n{text}"
     );
+}
+
+/// `verify` is the command a user runs when they want proof, so its contract is
+/// narrow: one document in JSON mode, a non-zero exit when a required check fails.
+#[test]
+fn verify_reports_a_missing_version_without_a_document_claim() {
+    let output = cudamgr()
+        .args(["verify", "9.9.9"])
+        .output()
+        .expect("run verify");
+    assert!(!output.status.success(), "an unknown version must fail");
+    let text = format!("{}{}", stdout_of(&output), stderr_of(&output));
+    assert!(
+        text.contains("not installed"),
+        "the failure should say the version is not installed: {text}"
+    );
+}
+
+#[test]
+fn verify_json_is_exactly_one_document_even_on_failure() {
+    // Run in a throwaway data directory so the real registry is never read.
+    let dir = std::env::temp_dir().join(format!("cudamgr-verify-cli-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+
+    let output = cudamgr()
+        .args(["verify", "12.6.3", "--json"])
+        .env("XDG_DATA_HOME", &dir)
+        .env("HOME", &dir)
+        .output()
+        .expect("run verify --json");
+
+    let stdout = stdout_of(&output);
+    let trimmed = stdout.trim();
+    assert!(!trimmed.is_empty(), "JSON mode must print a document");
+    // One document: parse the whole string, not the first object in it. The verdict is
+    // false here because nothing is installed in this directory, which is the point:
+    // the document is still well formed.
+    let value: serde_json::Value = serde_json::from_str(trimmed)
+        .unwrap_or_else(|e| panic!("not one JSON document: {e}\n{stdout}"));
+    assert_eq!(value["command"], "verify");
+
+    let _ = std::fs::remove_dir_all(&dir);
 }

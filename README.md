@@ -109,6 +109,7 @@ eval "$(cudamgr init)"        # add the printed lines to your shell profile
 | `cudamgr init [shell]` | Print the shell hook for bash, zsh, fish or PowerShell |
 | `cudamgr list` | Installed versions (including system-detected ones) |
 | `cudamgr list --available` | Versions available to install |
+| `cudamgr verify <version>` | Prove an installed tree works: `nvcc`, header, runtime, and `--compile` to build a kernel |
 | `cudamgr cudnn install <version>` | Install cuDNN into a toolkit, verified, no root |
 | `cudamgr cudnn list` | Which cuDNN each toolkit has |
 | `cudamgr --json <command>` | One JSON document on stdout, for CI and editors |

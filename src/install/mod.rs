@@ -3,6 +3,7 @@ pub mod downloader;
 pub mod lock;
 pub mod marker;
 pub mod redist;
+pub mod verify;
 
 /// Profile name for a plan that predates the field.
 fn unknown_profile() -> String {

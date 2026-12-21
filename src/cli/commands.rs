@@ -34,6 +34,8 @@ pub enum Command {
     Download(DownloadArgs),
     /// Uninstall a CUDA version
     Uninstall(UninstallArgs),
+    /// Check that an installed CUDA version actually works
+    Verify(VerifyArgs),
     /// Print shell code that activates the selected CUDA version
     Env(EnvArgs),
     /// Show which CUDA version is active and where it lives
@@ -337,6 +339,25 @@ impl LogsArgs {
 }
 
 #[derive(clap::Args)]
+pub struct VerifyArgs {
+    /// CUDA version to check (default: the selected version)
+    #[arg(value_name = "VERSION")]
+    pub cuda_version: Option<String>,
+    /// Compile a kernel as part of the check (needs no GPU)
+    #[arg(long)]
+    pub compile: bool,
+}
+
+impl VerifyArgs {
+    pub fn validate(&self) -> CudaMgrResult<()> {
+        if let Some(version) = &self.cuda_version {
+            validate_version_string(version)?;
+        }
+        Ok(())
+    }
+}
+
+#[derive(clap::Args)]
 pub struct EnvArgs {
     /// Version to activate (default: .cuda-version, then `cudamgr use`)
     #[arg(value_name = "VERSION")]
@@ -437,6 +458,7 @@ impl CommandRouter {
             Command::List(args) => ListHandler::new(args).execute().await,
             Command::Download(args) => DownloadHandler::new(args).execute().await,
             Command::Uninstall(args) => UninstallHandler::new(args).execute().await,
+            Command::Verify(args) => VerifyHandler::new(args).execute().await,
             Command::Env(args) => EnvHandler::new(args).execute().await,
             Command::Current => CurrentHandler.execute().await,
             Command::Pin(args) => PinHandler::new(args).execute().await,
@@ -464,6 +486,7 @@ impl Command {
             Command::List(_) => "list",
             Command::Download(_) => "download",
             Command::Uninstall(_) => "uninstall",
+            Command::Verify(_) => "verify",
             Command::Env(_) => "env",
             Command::Current => "current",
             Command::Pin(_) => "pin",
@@ -482,6 +505,7 @@ impl Command {
             Command::List(args) => args.validate(),
             Command::Download(args) => args.validate(),
             Command::Uninstall(args) => args.validate(),
+            Command::Verify(args) => args.validate(),
             Command::Env(args) => args.validate(),
             Command::Current => Ok(()),
             Command::Pin(args) => args.validate(),
@@ -2288,6 +2312,124 @@ struct UninstalledPayload<'a> {
     removed: bool,
     was_active: bool,
     freed_bytes: u64,
+}
+
+pub struct VerifyHandler {
+    args: VerifyArgs,
+}
+
+impl VerifyHandler {
+    pub fn new(args: VerifyArgs) -> Self {
+        Self { args }
+    }
+
+    /// Which tree to check: the one asked for, or the selected version.
+    fn resolve(&self, registry: &VersionRegistry) -> CudaMgrResult<(String, PathBuf)> {
+        if let Some(version) = &self.args.cuda_version {
+            let info = registry.find_version(version).ok_or_else(|| {
+                CudaMgrError::Version(VersionError::NotFound(format!(
+                    "CUDA version '{}' is not installed. Run 'cudamgr list' to see installed versions.",
+                    version
+                )))
+            })?;
+            return Ok((info.version.clone(), info.install_path.clone()));
+        }
+        let selected = registry
+            .versions
+            .iter()
+            .find(|v| v.is_active)
+            .ok_or_else(|| {
+                CudaMgrError::Cli(
+                    "No version selected. Pass a version, or run 'cudamgr use <version>' first."
+                        .to_string(),
+                )
+            })?;
+        Ok((selected.version.clone(), selected.install_path.clone()))
+    }
+}
+
+#[async_trait]
+impl CommandHandler for VerifyHandler {
+    async fn execute(&self) -> CudaMgrResult<()> {
+        let registry = VersionRegistry::load_or_create().await?;
+        let (version, path) = self.resolve(&registry)?;
+        let report = crate::install::verify::verify_tree(&version, &path, self.args.compile);
+
+        if crate::cli::json::enabled() {
+            #[derive(serde::Serialize)]
+            struct CheckJson {
+                name: &'static str,
+                ok: bool,
+                detail: String,
+                required: bool,
+            }
+            #[derive(serde::Serialize)]
+            struct VerifyJson {
+                version: String,
+                path: String,
+                ok: bool,
+                compiled: bool,
+                checks: Vec<CheckJson>,
+            }
+            let data = VerifyJson {
+                version: report.version.clone(),
+                path: report.path.display().to_string(),
+                ok: report.ok(),
+                compiled: report.compiled,
+                checks: report
+                    .checks
+                    .iter()
+                    .map(|c| CheckJson {
+                        name: c.name,
+                        ok: c.ok,
+                        detail: c.detail.clone(),
+                        required: c.required,
+                    })
+                    .collect(),
+            };
+            // The document is printed whether or not the verdict is good, so a failing
+            // verify still gives a CI job the checks that failed. Then the exit code
+            // carries the verdict, the same way `doctor` does it.
+            crate::cli::json::emit("verify", &data)?;
+            if !report.ok() {
+                return Err(CudaMgrError::Cli(format!(
+                    "CUDA {} did not pass verification",
+                    report.version
+                )));
+            }
+            return Ok(());
+        }
+
+        OutputFormatter::section(&format!("Verifying CUDA {}", report.version));
+        println!("  Path: {}", report.path.display());
+        println!();
+        for check in &report.checks {
+            let mark = if check.ok {
+                "ok"
+            } else if check.required {
+                "FAIL"
+            } else {
+                "note"
+            };
+            println!("  {:<8} {:<8} {}", mark, check.name, check.detail);
+        }
+        println!();
+        if report.ok() {
+            let extra = if report.compiled {
+                ", compiled a kernel"
+            } else {
+                ""
+            };
+            OutputFormatter::success(&format!("CUDA {} works{}", report.version, extra));
+            Ok(())
+        } else {
+            Err(CudaMgrError::Cli(format!(
+                "CUDA {} did not pass verification. {}",
+                report.version,
+                report.remedy()
+            )))
+        }
+    }
 }
 
 pub struct UninstallHandler {
