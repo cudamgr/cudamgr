@@ -6,6 +6,39 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.13.7] - 2026-12-22
+
+**Objective:** Make `install --dry-run` a real preview: the same document, and the deletion named.
+
+### Fixed
+
+- **A cuDNN an older release merged was deleted by `--force` with no warning at all.** The
+  warning read the record and then dropped it when `files` was empty, and `files` only
+  arrived in 0.13.0, so every tree merged by an earlier release was silently emptied of its
+  cuDNN. `--force` over such a tree now says
+  `this also deletes the cuDNN 9.5.1.17 merged into it (recorded by an older release, so the
+  file list is unknown)`, and the document reports `removed_addon: "cuDNN 9.5.1.17"`. The
+  record is no longer filtered: an empty file list means the extent is unknown, not that
+  there is nothing to lose. Measured on a real forced reinstall of 12.6 over a legacy
+  merge, which the warning named before the 82.5 MB download and which the tree then lost.
+
+- **`install --dry-run` said nothing about the add-on a real run would delete.** The warning
+  was emitted after the dry-run branch had already returned, so the one mode whose purpose
+  is deciding printed a clean plan over a tree that was about to lose 1.1 GB of cuDNN. It
+  now prints before either branch, on stderr in JSON mode, so the document stays parsable.
+
+- **`install --dry-run --json` and `install --json` were two different documents.** The dry
+  run had no `removed_addon` key, so a consumer that read the field from a real install got
+  a missing key from a preview. Both paths now serialise one struct with nine fields:
+  `dry_run`, `installed`, `version`, `location`, `profile`, `components`, `download_bytes`,
+  `download_human`, `removed_addon`.
+
+### Added
+
+- **Unit tests for the two decisions that were wrong**, on the record shape rather than the
+  command: a record with no `files` still reports the add-on, a record with two files counts
+  them, and no record means no warning.
+
 ## [0.13.6] - 2026-12-22
 
 **Objective:** Stop a closed pipe from looking like a crash, without giving up the cleanup that a crash would skip.

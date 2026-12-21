@@ -282,6 +282,14 @@ download_human, removed_addon }`.
 tree that has cuDNN merged into it deletes that cuDNN, and the document says `"cuDNN
 9.17.1.4"` instead of leaving the caller to notice. It is `null` when nothing was lost.
 
+A dry run carries the field too, and it is the same value the install would report. That is
+the point of a preview: `--dry-run` used to return before the warning and before the field,
+so the mode a user runs to decide was the mode that hid the deletion.
+
+A record written before 0.13.0 has no file list, and `removed_addon` still names that cuDNN.
+The field means "a merge is recorded here and `--force` deletes it", which does not depend
+on knowing how many files it wrote.
+
 Before 0.13.4 the success path printed the install plan with a bare `println!` and emitted
 no document at all, so `cudamgr install 12.6 --json | jq` got prose and then nothing. That
 is the failure the one rule at the end of this page exists to prevent, and it is why the

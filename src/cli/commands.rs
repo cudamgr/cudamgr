@@ -971,9 +971,13 @@ impl CommandHandler for InstallHandler {
         // goes with it. That used to happen in silence: the only trace was a tracing log
         // line, so a user could lose a 1.1 GB add-on without being told. The record is
         // read here, before the download, so the warning arrives before the wait.
-        let replaced_addons = crate::install::cudnn::read_metadata(&plan.install_path)?
-            .map(|record| (record.cudnn_version, record.files.len()))
-            .filter(|(_, files)| *files > 0);
+        // No filter on the file count. `files` was added in 0.13.0, so a cuDNN that an
+        // older release merged carries no list, and filtering on `files > 0` hid exactly
+        // the deletion this warning exists to announce: `--force` deletes the tree, the
+        // add-on goes with it, and the user was told nothing. An empty list means "we do
+        // not know which files", never "there is nothing to lose".
+        let replaced_addons =
+            replaced_addon(crate::install::cudnn::read_metadata(&plan.install_path)?);
 
         let num_artifacts = plan.artifacts.len();
         if num_artifacts == 0 {
@@ -987,31 +991,60 @@ impl CommandHandler for InstallHandler {
             .map(crate::install::downloader::format_bytes)
             .unwrap_or_else(|| "unknown size".to_string());
 
+        // Before the dry run branches, not after: a preview that hides a deletion is the
+        // bug the warning exists for, and `--dry-run` is exactly when a user is deciding.
+        // In JSON mode this goes to stderr, so the document stays parsable.
+        if let Some((version, files)) = &replaced_addons {
+            let extent = replaced_addon_extent(*files);
+            OutputFormatter::warning(&format!(
+                "CUDA {} is being reinstalled, and this also deletes the cuDNN {} merged into it ({}). Put it back with: cudamgr cudnn install {} --cuda {}",
+                plan.cuda_version,
+                version,
+                extent,
+                cudnn_version_minor(version),
+                plan.cuda_version,
+            ));
+        }
+
+        // One struct for the dry run and the real thing, so `--dry-run` is a preview of
+        // the document the install will emit rather than a similar one. They had drifted:
+        // the dry run had no `removed_addon`, so a caller that read the field parsed one
+        // run and got a missing key on the other.
+        #[derive(serde::Serialize)]
+        struct InstalledData {
+            dry_run: bool,
+            installed: bool,
+            version: String,
+            location: String,
+            profile: &'static str,
+            components: usize,
+            download_bytes: Option<u64>,
+            download_human: String,
+            /// What this install deletes with the old tree, if anything. A dry run names
+            /// it too: a preview that hides a deletion is the bug this field exists for.
+            removed_addon: Option<String>,
+        }
+        let removed_addon = replaced_addons
+            .as_ref()
+            .map(|(version, _)| format!("cuDNN {version}"));
+
         // `--json` is documented as valid after any subcommand, and a dry run is
         // exactly what a CI job wants to parse: the plan without the download.
         // Before this, `install --dry-run --json` printed the prose plan, so a
         // parser got a human table where it expected one envelope.
         if self.args.dry_run && crate::cli::json::enabled() {
-            #[derive(serde::Serialize)]
-            struct DryRunData {
-                dry_run: bool,
-                version: String,
-                location: String,
-                profile: &'static str,
-                components: usize,
-                download_bytes: Option<u64>,
-                download_human: String,
-            }
             crate::cli::json::emit(
                 "install",
-                DryRunData {
+                InstalledData {
                     dry_run: true,
+                    installed: false,
                     version: plan.cuda_version.clone(),
                     location: plan.install_path.display().to_string(),
                     profile: self.args.profile().label(),
                     components: num_artifacts,
                     download_bytes: plan.download_size,
                     download_human: size_label.clone(),
+                    removed_addon,
                 },
             )?;
             return Ok(());
@@ -1060,17 +1093,6 @@ impl CommandHandler for InstallHandler {
             }
         }
 
-        if let Some((version, files)) = &replaced_addons {
-            OutputFormatter::warning(&format!(
-                "CUDA {} is being reinstalled, and this also deletes the cuDNN {} merged into it ({} files). Put it back with: cudamgr cudnn install {} --cuda {}",
-                plan.cuda_version,
-                version,
-                files,
-                cudnn_version_minor(version),
-                plan.cuda_version,
-            ));
-        }
-
         if !self.args.yes && std::io::stdin().is_terminal() {
             let question = match &replaced_addons {
                 Some((version, _)) => format!(
@@ -1115,19 +1137,6 @@ impl CommandHandler for InstallHandler {
             .await?;
 
         if crate::cli::json::enabled() {
-            #[derive(serde::Serialize)]
-            struct InstalledData {
-                dry_run: bool,
-                installed: bool,
-                version: String,
-                location: String,
-                profile: &'static str,
-                components: usize,
-                download_bytes: Option<u64>,
-                download_human: String,
-                /// What a forced reinstall deleted with the old tree, if anything.
-                removed_addon: Option<String>,
-            }
             crate::cli::json::emit(
                 "install",
                 InstalledData {
@@ -1139,9 +1148,7 @@ impl CommandHandler for InstallHandler {
                     components: num_artifacts,
                     download_bytes: plan.download_size,
                     download_human: size_label.clone(),
-                    removed_addon: replaced_addons
-                        .as_ref()
-                        .map(|(version, _)| format!("cuDNN {version}")),
+                    removed_addon,
                 },
             )?;
             return Ok(());
@@ -3871,5 +3878,78 @@ mod install_warning_tests {
         // Something that is not a version at all must not be mangled into a wrong one.
         assert_eq!(cudnn_version_minor("9"), "9");
         assert_eq!(cudnn_version_minor(""), "");
+    }
+}
+
+/// The cuDNN a forced reinstall takes with it, if the record says one is there.
+///
+/// No filter on the file count. `files` arrived in 0.13.0, so a record written by an
+/// older release carries an empty list, and treating that as "nothing to lose" hid the
+/// deletion the caller is about to perform. An empty list means the file list is
+/// unknown, which is a reason to warn, not a reason to stay quiet.
+fn replaced_addon(record: Option<crate::install::cudnn::CudnnMetadata>) -> Option<(String, usize)> {
+    record.map(|record| (record.cudnn_version, record.files.len()))
+}
+
+/// How much of that add-on the record can account for, in the words the warning uses.
+fn replaced_addon_extent(files: usize) -> String {
+    if files > 0 {
+        format!("{files} files")
+    } else {
+        // "0 files" reads as "nothing much", and the truth is that a merge happened and
+        // this release cannot say what it wrote.
+        "recorded by an older release, so the file list is unknown".to_string()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const LEGACY: &str = r#"{
+        "cudnn_version": "9.5.1.17",
+        "release_date": "2024-10-25",
+        "variant": "cuda12",
+        "platform": "linux-x86_64",
+        "cuda_version": "12.6.3",
+        "sha256": "35dd20b9",
+        "relative_path": "cudnn/linux-x86_64/x.tzst"
+    }"#;
+
+    const MODERN: &str = r#"{
+        "cudnn_version": "9.17.1.4",
+        "release_date": "2025-09-01",
+        "variant": "cuda12",
+        "platform": "linux-x86_64",
+        "cuda_version": "13.5.1",
+        "sha256": "aa",
+        "relative_path": "cudnn/linux-x86_64/y.tzst",
+        "files": ["include/cudnn.h", "lib/libcudnn.so"]
+    }"#;
+
+    fn parse(text: &str) -> crate::install::cudnn::CudnnMetadata {
+        serde_json::from_str(text).expect("metadata")
+    }
+
+    #[test]
+    fn a_record_from_before_the_file_list_still_names_the_addon() {
+        // This is the bug: the tree held a cuDNN, the record had no `files`, and the
+        // filter dropped it, so `--force` deleted the add-on in silence.
+        let addon = replaced_addon(Some(parse(LEGACY))).expect("a merged cuDNN is present");
+        assert_eq!(addon.0, "9.5.1.17");
+        assert_eq!(addon.1, 0);
+        assert!(replaced_addon_extent(addon.1).contains("older release"));
+    }
+
+    #[test]
+    fn a_record_with_files_counts_them() {
+        let addon = replaced_addon(Some(parse(MODERN))).expect("a merged cuDNN is present");
+        assert_eq!(addon, ("9.17.1.4".to_string(), 2));
+        assert_eq!(replaced_addon_extent(addon.1), "2 files");
+    }
+
+    #[test]
+    fn no_record_means_nothing_to_warn_about() {
+        assert!(replaced_addon(None).is_none());
     }
 }
