@@ -6,6 +6,23 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.6.22] - 2026-12-21
+
+### Added
+
+- `cudamgr update` replaces the binary you are running with the newest release, and
+  `cudamgr update --check` asks without downloading anything. Until this, a fix reached
+  only the people who remembered the `curl | sh` line and re-ran it: the PowerShell hook
+  that did not parse stayed broken for two minor releases precisely because there was no
+  path short of re-reading the README.
+  The rules are the installer's, because a second code path that verifies differently is a
+  second chance to get it wrong: resolve `/releases/latest` by redirect and fall back to
+  the API, require a `SHA256SUMS` line whose second field is exactly this asset, and write
+  the new file beside the old one before renaming it over, so an interrupted update cannot
+  leave a machine with no `cudamgr`.
+- Everyone on 0.6.22 or later can stop running the installer by hand. Anyone older still
+  needs it once.
+
 ## [0.6.21] - 2026-12-21
 
 ### Fixed

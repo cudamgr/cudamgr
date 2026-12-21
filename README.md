@@ -96,6 +96,18 @@ Then install the shell hook once, so `.cuda-version` is applied automatically wh
 eval "$(cudamgr init)"        # add the printed lines to your shell profile
 ```
 
+### Updating
+
+```bash
+cudamgr update --check   # asks GitHub what the newest release is, downloads nothing
+cudamgr update           # shows both versions, asks, then replaces this binary
+```
+
+The download is checked against the release's `SHA256SUMS` before anything is replaced, and
+the new file is written beside the old one and renamed over it, so an interrupted update
+cannot leave you without a working `cudamgr`. If the binary is in a directory you cannot
+write, it says so and points at `install.sh`.
+
 ## Commands
 
 | Command | What it does |
@@ -111,6 +123,7 @@ eval "$(cudamgr init)"        # add the printed lines to your shell profile
 | `cudamgr list` | Installed versions (including system-detected ones) |
 | `cudamgr list --available` | Versions available to install |
 | `cudamgr verify <version>` | Prove an installed tree works: `nvcc`, header, runtime, and `--compile` to build a kernel |
+| `cudamgr update` | Replace this binary with the newest release (`--check` to only ask) |
 | `cudamgr cudnn install <version>` | Install cuDNN into a toolkit, verified, no root |
 | `cudamgr cudnn list` | Which cuDNN each toolkit has |
 | `cudamgr --json <command>` | One JSON document on stdout, for CI and editors |

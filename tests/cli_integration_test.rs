@@ -43,6 +43,7 @@ fn test_cli_help() {
         "pin",
         "init",
         "verify",
+        "update",
     ] {
         assert!(
             stdout.contains(subcommand),
@@ -359,4 +360,25 @@ fn verify_json_is_exactly_one_document_even_on_failure() {
     assert_eq!(value["command"], "verify");
 
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// `update` replaces the binary that is running, so the one rule that must never bend is
+/// that machine mode does not do it silently. This test needs no network: the refusal
+/// happens before any request.
+#[test]
+fn update_refuses_to_replace_the_binary_without_yes_in_json_mode() {
+    let output = run(&["update", "--json"]);
+    assert!(!output.status.success(), "it must not update unasked");
+
+    let stdout = stdout_of(&output);
+    let value: serde_json::Value = serde_json::from_str(stdout.trim())
+        .unwrap_or_else(|e| panic!("not one document: {e}\n{stdout}"));
+    assert_eq!(value["command"], "update");
+    assert_eq!(value["ok"], false);
+    assert_eq!(value["error"]["kind"], "cli");
+    let message = value["error"]["message"].as_str().unwrap_or_default();
+    assert!(
+        message.contains("--yes") && message.contains("--check"),
+        "the refusal should name both ways forward: {message}"
+    );
 }

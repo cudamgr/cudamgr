@@ -5,6 +5,7 @@ pub mod error;
 pub mod fsutil;
 pub mod install;
 pub mod system;
+pub mod update;
 pub mod version;
 
 pub use error::{CudaMgrError, CudaMgrResult};

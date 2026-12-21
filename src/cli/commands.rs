@@ -36,6 +36,8 @@ pub enum Command {
     Uninstall(UninstallArgs),
     /// Check that an installed CUDA version actually works
     Verify(VerifyArgs),
+    /// Replace this binary with the newest release
+    Update(UpdateArgs),
     /// Print shell code that activates the selected CUDA version
     Env(EnvArgs),
     /// Show which CUDA version is active and where it lives
@@ -358,6 +360,17 @@ impl VerifyArgs {
 }
 
 #[derive(clap::Args)]
+pub struct UpdateArgs {
+    /// Only report whether a newer release exists
+    #[arg(long)]
+    pub check: bool,
+
+    /// Replace the binary without asking
+    #[arg(short, long)]
+    pub yes: bool,
+}
+
+#[derive(clap::Args)]
 pub struct EnvArgs {
     /// Version to activate (default: .cuda-version, then `cudamgr use`)
     #[arg(value_name = "VERSION")]
@@ -459,6 +472,7 @@ impl CommandRouter {
             Command::Download(args) => DownloadHandler::new(args).execute().await,
             Command::Uninstall(args) => UninstallHandler::new(args).execute().await,
             Command::Verify(args) => VerifyHandler::new(args).execute().await,
+            Command::Update(args) => UpdateHandler::new(args).execute().await,
             Command::Env(args) => EnvHandler::new(args).execute().await,
             Command::Current => CurrentHandler.execute().await,
             Command::Pin(args) => PinHandler::new(args).execute().await,
@@ -487,6 +501,7 @@ impl Command {
             Command::Download(_) => "download",
             Command::Uninstall(_) => "uninstall",
             Command::Verify(_) => "verify",
+            Command::Update(_) => "update",
             Command::Env(_) => "env",
             Command::Current => "current",
             Command::Pin(_) => "pin",
@@ -506,6 +521,9 @@ impl Command {
             Command::Download(args) => args.validate(),
             Command::Uninstall(args) => args.validate(),
             Command::Verify(args) => args.validate(),
+            // `--check` and `--yes` are independent: asking to look and confirming a
+            // replacement can be the same invocation, and there is nothing to reject.
+            Command::Update(_) => Ok(()),
             Command::Env(args) => args.validate(),
             Command::Current => Ok(()),
             Command::Pin(args) => args.validate(),
@@ -2429,6 +2447,102 @@ impl CommandHandler for VerifyHandler {
                 report.remedy()
             )))
         }
+    }
+}
+
+pub struct UpdateHandler {
+    args: UpdateArgs,
+}
+
+impl UpdateHandler {
+    pub fn new(args: UpdateArgs) -> Self {
+        Self { args }
+    }
+}
+
+impl UpdateHandler {
+    pub async fn execute(&self) -> CudaMgrResult<()> {
+        let current = env!("CARGO_PKG_VERSION");
+
+        // Machine mode has nobody to answer a prompt, and the precedent is `uninstall`:
+        // refusing with a reason beats prompting into a closed stdin and reporting
+        // success for something that did not happen.
+        if !self.args.yes && !self.args.check && crate::cli::json::enabled() {
+            return Err(CudaMgrError::Cli(
+                "Refusing to replace this binary without --yes: --json is non-interactive, so there is nobody to answer the confirmation prompt. Re-run with --yes, or use --check to only ask whether a newer release exists.".to_string(),
+            ));
+        }
+
+        if !self.args.check && !self.args.yes {
+            let found = crate::update::check(current).await;
+            if let Some(problem) = found.problem {
+                return Err(CudaMgrError::Cli(problem));
+            }
+            if !found.update_available {
+                OutputFormatter::success(&format!("cudamgr {} is the newest release.", current));
+                return Ok(());
+            }
+            let latest = found.latest.clone().unwrap_or_default();
+            let message = format!("Replace this cudamgr ({}) with {}?", current, latest);
+            if !Interactive::confirm(&message).map_err(CudaMgrError::Io)? {
+                OutputFormatter::info("Update cancelled.");
+                return Ok(());
+            }
+        }
+
+        let outcome = crate::update::run(current, self.args.check).await?;
+
+        if crate::cli::json::enabled() {
+            #[derive(serde::Serialize)]
+            struct UpdateJson {
+                current: String,
+                latest: String,
+                update_available: bool,
+                updated: bool,
+                asset: String,
+                path: String,
+            }
+            crate::cli::json::emit(
+                "update",
+                UpdateJson {
+                    current: outcome.current.clone(),
+                    latest: outcome.latest.clone(),
+                    update_available: outcome.update_available,
+                    updated: outcome.updated,
+                    asset: outcome.asset.clone(),
+                    path: outcome.path.display().to_string(),
+                },
+            )?;
+            return Ok(());
+        }
+
+        if !outcome.update_available {
+            OutputFormatter::success(&format!(
+                "cudamgr {} is the newest release.",
+                outcome.current
+            ));
+            return Ok(());
+        }
+        if outcome.updated {
+            OutputFormatter::success(&format!(
+                "Updated cudamgr {} to {} at {}",
+                outcome.current,
+                outcome.latest,
+                outcome.path.display()
+            ));
+            println!();
+            println!(
+                "  The running process is still the old binary; the next command uses the new one."
+            );
+        } else {
+            OutputFormatter::section("Update available");
+            println!("  Current   {}", outcome.current);
+            println!("  Latest    {}", outcome.latest);
+            println!("  Asset     {}", outcome.asset);
+            println!();
+            println!("  Install it with:  cudamgr update --yes");
+        }
+        Ok(())
     }
 }
 

@@ -23,6 +23,7 @@ environment renderer, because both have already shipped a bug that broke users.
 | [process.md](process.md) | How this project is run: ownership, commit contract, and what was borrowed from the kernel |
 | [platforms.md](platforms.md) | What differs on Windows, and what is still unverified |
 | [releasing.md](releasing.md) | Tag → CI → release → installer resolution, and the two rules that bit us |
+| [self-update.md](self-update.md) | `cudamgr update`: which release, which asset, which bytes are trusted, and how the file is replaced |
 | [testing.md](testing.md) | What the suite covers, what it deliberately does not, how to reproduce a real install |
 | [triage.md](triage.md) | How to read a bug report, what to ask for, which logs answer which question |
 | [cudnn-plan.md](cudnn-plan.md) | cuDNN: which manifest it actually lives in, how `cudnn install` was built, what was checked against NVIDIA's servers |

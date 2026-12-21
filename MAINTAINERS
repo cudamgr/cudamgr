@@ -58,6 +58,12 @@ F:	src/install/marker.rs
 F:	src/install/verify.rs
 P:	docs/kb/install-pipeline.md
 
+SELF UPDATE
+M:	Mohak Gupta <mohakgupta0981@gmail.com>
+S:	Maintained
+F:	src/update/
+P:	docs/kb/self-update.md
+
 NETWORK TRANSPORT AND PROXIES
 M:	Mohak Gupta <mohakgupta0981@gmail.com>
 S:	Maintained
