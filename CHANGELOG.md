@@ -6,6 +6,32 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.12.1] - 2026-12-22
+
+**Objective:** Remove the last copy of a 2023 crate from the tree, and prove on Windows that the registry write it gates still behaves.
+
+### Changed
+
+- **`winreg` moves from 0.50.0 to 0.56.0, and `windows-sys` loses its oldest copy.**
+  `winreg` 0.50.0 was the last dependency still asking for `windows-sys` 0.48.0, published
+  in 2023, and it dragged four `windows_*` architecture crates along with it. 0.56.0 asks
+  for `>=0.59, <=0.61`, a bounded range that resolves to the 0.61.1 already being compiled.
+  The lock drops from 258 packages to 249.
+
+  The one breaking change that touched this code is `RegValue.bytes` becoming
+  `Cow<[u8]>`, so `src/config/path.rs` hands over the UTF-16 buffer it built instead of
+  owning it in a `Vec`. `set_raw_value` is otherwise identical across the two versions,
+  which matters because it decides whether a user's `%VAR%` entries in `PATH` survive a
+  write or get flattened into literal directory names.
+
+### Verified
+
+- **The registry write was checked on Windows, not argued about.** This host has no
+  Windows and no Wine, so the claim rests on CI: `windows-latest` runs the full suite and
+  then `tests/windows-path/run.ps1`, which seeds a `%VAR%` entry in the real user `PATH`,
+  writes it back through cudamgr, checks the type came back `REG_EXPAND_SZ`, and restores
+  what was there. Both steps passed on this commit before the tag existed.
+
 ## [0.12.0] - 2026-12-22
 
 **Objective:** Close the one security advisory carried as an exemption, by removing the crate instead of excusing it, without changing a single byte of what is already on disk.
