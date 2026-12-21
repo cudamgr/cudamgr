@@ -967,6 +967,14 @@ impl CommandHandler for InstallHandler {
             .create_plan(&self.args.version, self.args.profile())
             .await?;
 
+        // `--force` deletes the tree before extracting, and a cuDNN merged into that tree
+        // goes with it. That used to happen in silence: the only trace was a tracing log
+        // line, so a user could lose a 1.1 GB add-on without being told. The record is
+        // read here, before the download, so the warning arrives before the wait.
+        let replaced_addons = crate::install::cudnn::read_metadata(&plan.install_path)?
+            .map(|record| (record.cudnn_version, record.files.len()))
+            .filter(|(_, files)| *files > 0);
+
         let num_artifacts = plan.artifacts.len();
         if num_artifacts == 0 {
             return Err(CudaMgrError::Cli(
@@ -1047,12 +1055,29 @@ impl CommandHandler for InstallHandler {
             }
         }
 
+        if let Some((version, files)) = &replaced_addons {
+            OutputFormatter::warning(&format!(
+                "CUDA {} is being reinstalled, and this also deletes the cuDNN {} merged into it ({} files). Put it back with: cudamgr cudnn install {} --cuda {}",
+                plan.cuda_version,
+                version,
+                files,
+                cudnn_version_minor(version),
+                plan.cuda_version,
+            ));
+        }
+
         if !self.args.yes && std::io::stdin().is_terminal() {
-            let proceed = Interactive::confirm(&format!(
-                "Download and install CUDA {} ({})?",
-                plan.cuda_version, size_label
-            ))
-            .unwrap_or(false);
+            let question = match &replaced_addons {
+                Some((version, _)) => format!(
+                    "Download and install CUDA {} ({}), deleting the cuDNN {} in that tree?",
+                    plan.cuda_version, size_label, version
+                ),
+                None => format!(
+                    "Download and install CUDA {} ({})?",
+                    plan.cuda_version, size_label
+                ),
+            };
+            let proceed = Interactive::confirm(&question).unwrap_or(false);
             if !proceed {
                 OutputFormatter::info("Install cancelled; nothing was downloaded.");
                 return Ok(());
@@ -1098,7 +1123,29 @@ impl CommandHandler for InstallHandler {
             "  Or make it the default:  cudamgr use {}",
             plan.cuda_version
         );
+        if let Some((version, _)) = &replaced_addons {
+            println!();
+            OutputFormatter::warning(&format!(
+                "The cuDNN {} that was merged into this tree went with the old tree. Put it back with: cudamgr cudnn install {} --cuda {}",
+                version,
+                cudnn_version_minor(version),
+                plan.cuda_version
+            ));
+        }
         Ok(())
+    }
+}
+
+/// The `X.Y` prefix of a cuDNN version, which is what `cudnn install` accepts.
+///
+/// A published record holds the four part form (`9.17.1.4`), and telling a user to run
+/// `cudnn install 9.17.1.4` would fail on a version string the tool does accept in
+/// another shape. Printing the minor form keeps the suggested command one that works.
+fn cudnn_version_minor(version: &str) -> String {
+    let mut parts = version.split('.');
+    match (parts.next(), parts.next()) {
+        (Some(major), Some(minor)) => format!("{major}.{minor}"),
+        _ => version.to_string(),
     }
 }
 
@@ -3561,5 +3608,23 @@ mod repair_tests {
         std::fs::write(nvcc_in(&dir), b"not a real compiler").unwrap();
         assert!(has_nvcc(&dir));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod install_warning_tests {
+    use super::cudnn_version_minor;
+
+    /// The restore command printed after a forced reinstall has to be one that runs.
+    /// `cudnn install` accepts `X.Y`, `X.Y.Z` and `X.Y.Z.P`, and a record holds the four
+    /// part form, so the short form is the safe thing to print.
+    #[test]
+    fn the_suggested_restore_version_is_one_cudnn_install_accepts() {
+        assert_eq!(cudnn_version_minor("9.17.1.4"), "9.17");
+        assert_eq!(cudnn_version_minor("9.5.0.50"), "9.5");
+        assert_eq!(cudnn_version_minor("9.17"), "9.17");
+        // Something that is not a version at all must not be mangled into a wrong one.
+        assert_eq!(cudnn_version_minor("9"), "9");
+        assert_eq!(cudnn_version_minor(""), "");
     }
 }

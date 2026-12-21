@@ -178,6 +178,39 @@ fallback failing** (`:161-168`) leaves nothing behind rather than a tree a retry
 into. `a_failed_install_removes_the_partial_prefix` (`:777-801`) pins both cases. The registry is
 written afterwards in the handler (`commands.rs:700-713`), so a rollback has no entry to undo.
 
+### What `--force` deletes, and why it says so now
+
+`execute_plan` removes the destination tree before extracting, deliberately: extraction only
+overwrites the files an archive contains, so `--full` followed by `--minimal --force` would
+otherwise keep the full components on disk while claiming to be minimal. The prefix that
+exists after a run is the prefix that run produced.
+
+The cost is that anything merged into that tree goes with it, and merging is exactly what
+`cudnn install` does. 0.13.0 shipped `cudnn remove`, which made this visible: the removal had
+a record to read, and the reinstall did not consult it. Measured on a real install, before
+the fix:
+
+```
+$ cudamgr cudnn install 9.17 --cuda 13.5.1     # 53 files, 1.1 GB
+$ cudamgr install 13.5 --minimal --force --yes
+✅ CUDA 13.5.1 installed successfully ...      # the 1.1 GB was gone, unmentioned
+```
+
+The handler now reads `.cudamgr-cudnn.json` from the target before it plans the download,
+warns with the version, the file count and a working restore command, folds the loss into the
+interactive question, and repeats it afterwards:
+
+```
+⚠️  CUDA 13.5.1 is being reinstalled, and this also deletes the cuDNN 9.17.1.4 merged into
+    it (3 files). Put it back with: cudamgr cudnn install 9.17 --cuda 13.5.1
+✅ CUDA 13.5.1 installed successfully at .../versions/13.5.1
+⚠️  The cuDNN 9.17.1.4 that was merged into this tree went with the old tree. Put it back
+    with: cudamgr cudnn install 9.17 --cuda 13.5.1
+```
+
+The suggested command prints the `X.Y` form because that is what `cudnn install` accepts; a
+record holds the four part `9.17.1.4`, and suggesting that string would fail.
+
 ## Where the cache lives
 
 `cache_dir` is `<home>/.cudamgr/cache` (`config/types.rs:61`), created before the first download

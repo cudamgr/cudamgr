@@ -6,6 +6,31 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.13.1] - 2026-12-22
+
+**Objective:** Stop a forced reinstall from destroying the cuDNN in the tree without saying so.
+
+### Fixed
+
+- **`cudamgr install <version> --force` deleted a merged cuDNN in silence.** Rebuilding a
+  tree from scratch is deliberate: extraction only overwrites the files an archive contains,
+  so without it a `--full` tree followed by `--minimal --force` keeps the full components
+  while claiming to be minimal. The cost is that anything merged in goes with it, and until
+  now the only trace was a log line. Measured on a real install: 53 files and 1.1 GB of
+  cuDNN disappeared between two lines of normal output.
+
+  The install now reads the target's cuDNN record before planning the download, so the
+  warning arrives before the wait:
+
+  ```
+  ⚠️  CUDA 13.5.1 is being reinstalled, and this also deletes the cuDNN 9.17.1.4 merged into
+      it (53 files). Put it back with: cudamgr cudnn install 9.17 --cuda 13.5.1
+  ```
+
+  The interactive question names the loss too, and the command prints a second line after the
+  install that says what happened and how to undo it. The suggested restore command uses the
+  `X.Y` form because that is what `cudnn install` accepts, and a record holds `9.17.1.4`.
+
 ## [0.13.0] - 2026-12-22
 
 **Objective:** Make `cudnn install` reversible, and make replacing one cuDNN version stop leaving the previous one's libraries on disk.
