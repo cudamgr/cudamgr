@@ -12,6 +12,17 @@ ignore = [
     # serialisation format, which is not a launch-week change. Tracked in
     # LAUNCH.md as a follow-up.
     "RUSTSEC-2026-0543",
+    # curve25519-dalek 4.1.3, reached through ed25519-dalek and added for release
+    # signing. The advisory is about the AVX-512 backend, which is only compiled when
+    # the crate is built with `--cfg curve25519_dalek_backend="unstable_avx512"`. This
+    # workspace sets no such cfg, and CI builds on stable, which the advisory names as
+    # the workaround. There is no fixed 4.x to move to: ed25519-dalek 2.2 pins ^4.
+    #
+    # The worst case is also worth naming: the advisory says a valid signature under an
+    # attacker-chosen public key may appear invalid. That fails closed. This binary would
+    # refuse a release, not accept a forged one, which is the direction a signature check
+    # is allowed to be wrong in.
+    "RUSTSEC-2026-0620",
 ]
 
 [licenses]
