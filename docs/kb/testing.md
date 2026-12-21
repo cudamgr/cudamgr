@@ -75,7 +75,11 @@ purpose: the toolkit trees are multi-gigabyte and have always lived in `~/.cudam
 following the spec for the small files only would keep the split that caused the bug.
 The old registry is copied to the new location once, on the first command that loads it
 (`registry.rs::migrate_from_legacy`), and the old file is left alone so a rollback still
-finds it.
+finds it. Only entries whose tree is under the root being migrated into are carried,
+because the old file is found through the *data* directory, which a sandbox `HOME` does
+not move: with `$XDG_DATA_HOME` exported by a desktop session, a scratch home inherited
+the real registry and `install` then refused because a real tree was "already installed"
+there. Entries for trees elsewhere describe a different root, so they are dropped.
 
 `tests/state_layout_test.rs` is the guard: it seeds a registry at the old location and
 checks the upgrade keeps it, and it runs `uninstall` and checks the write lands in the

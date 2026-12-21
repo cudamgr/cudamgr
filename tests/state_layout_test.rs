@@ -174,3 +174,45 @@ fn a_write_goes_to_the_state_root_and_never_to_the_old_data_directory() {
         "the entry should have been removed from the state-root registry: {after}"
     );
 }
+#[test]
+fn a_migration_does_not_carry_entries_for_trees_this_root_does_not_own() {
+    // The old registry is found through the data directory, which a sandbox `HOME`
+    // does not move. With `$XDG_DATA_HOME` exported, a scratch home used to inherit the
+    // real registry, and then `install` refused because a "real" tree was registered
+    // here. Only entries under the target root may be carried.
+    let sandbox = Sandbox::new("filter");
+    let mine = sandbox
+        .home
+        .join(".cudamgr")
+        .join("versions")
+        .join("12.6.3");
+    let elsewhere = PathBuf::from("/somewhere/else/versions/11.8.0");
+    std::fs::create_dir_all(&mine).expect("mine");
+    let legacy = sandbox.legacy_registry();
+    std::fs::create_dir_all(legacy.parent().expect("parent")).expect("legacy dir");
+    let body = format!(
+        r#"{{"versions":[{{"version":"12.6.3","install_path":"{}","is_active":false,"install_date":"2026-01-01T00:00:00Z","size_bytes":1}},{{"version":"11.8.0","install_path":"{}","is_active":false,"install_date":"2026-01-01T00:00:00Z","size_bytes":1}}],"active_version":"11.8.0"}}"#,
+        json_escape(&mine),
+        json_escape(&elsewhere)
+    );
+    std::fs::write(&legacy, body).expect("legacy registry");
+
+    let listed = sandbox.command(&["list", "--json"]).output().expect("list");
+    let stdout = stdout_of(&listed);
+    assert!(
+        stdout.contains("12.6.3"),
+        "the tree under this root must be carried: {stdout}"
+    );
+    assert!(
+        !stdout.contains("11.8.0"),
+        "a tree under another root must not be registered here: {stdout}"
+    );
+
+    let migrated = std::fs::read_to_string(sandbox.registry()).expect("new registry");
+    let value: serde_json::Value = serde_json::from_str(&migrated).expect("json");
+    assert_eq!(
+        value["active_version"],
+        serde_json::Value::Null,
+        "an active version that was not carried must not be claimed: {migrated}"
+    );
+}

@@ -1,7 +1,7 @@
 use crate::error::{CudaMgrError, CudaMgrResult, VersionError};
 use crate::version::VersionInfo;
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// File format for persistence (we do not persist registry_path)
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -63,19 +63,64 @@ impl VersionRegistry {
         if std::fs::create_dir_all(parent).is_err() {
             return;
         }
-        match std::fs::copy(&legacy, &current) {
-            Ok(_) => tracing::info!(
-                "Moved the version registry from {} to {}",
-                legacy.display(),
-                current.display()
-            ),
-            Err(e) => tracing::warn!(
-                "Could not move the version registry from {} to {}: {}",
-                legacy.display(),
-                current.display(),
-                e
-            ),
+        // Carry only the entries that describe trees under the root being migrated
+        // into. The legacy file is found through the *data* directory, which a sandbox
+        // `HOME` does not move: with `XDG_DATA_HOME` exported by the desktop session, a
+        // scratch home inherited the real registry, and `install` then refused because
+        // a "real" tree was already registered. Copying the whole file made a sandbox
+        // look like the machine.
+        let carried = std::fs::read_to_string(&legacy)
+            .ok()
+            .and_then(|text| Self::registry_within(&text, &current));
+        match carried {
+            Some(text) => match std::fs::write(&current, text) {
+                Ok(()) => tracing::info!(
+                    "Moved the version registry from {} to {}",
+                    legacy.display(),
+                    current.display()
+                ),
+                Err(e) => tracing::warn!(
+                    "Could not move the version registry from {} to {}: {}",
+                    legacy.display(),
+                    current.display(),
+                    e
+                ),
+            },
+            // Unreadable or not JSON: copy it intact and let the normal loader
+            // quarantine it, so a corrupt file still ends up where `list` looks.
+            None => {
+                if let Err(e) = std::fs::copy(&legacy, &current) {
+                    tracing::warn!(
+                        "Could not move the version registry from {} to {}: {}",
+                        legacy.display(),
+                        current.display(),
+                        e
+                    );
+                }
+            }
         }
+    }
+
+    /// The legacy registry as JSON, keeping only entries whose tree is under `current`.
+    ///
+    /// Returns `None` when the text is not a registry, which is the caller's signal to
+    /// copy the bytes as they are instead of rewriting them.
+    fn registry_within(text: &str, current: &Path) -> Option<String> {
+        let root = current.parent()?;
+        let mut file: VersionRegistryFile = serde_json::from_str(text).ok()?;
+        file.versions.retain(|entry| {
+            let path = Path::new(&entry.install_path);
+            path.starts_with(root)
+                && !path
+                    .components()
+                    .any(|c| matches!(c, std::path::Component::ParentDir))
+        });
+        if let Some(active) = &file.active_version {
+            if !file.versions.iter().any(|v| &v.version == active) {
+                file.active_version = None;
+            }
+        }
+        serde_json::to_string_pretty(&file).ok()
     }
 
     /// Create a new version registry

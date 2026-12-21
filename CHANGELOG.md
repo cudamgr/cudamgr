@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- The 0.6.19 registry migration carried every entry, including ones whose tree lives
+  under a different root. The old file is found through `dirs::data_local_dir()`, which a
+  sandbox `HOME` does not move, so on a machine with `$XDG_DATA_HOME` exported a scratch
+  home inherited the real registry and `install 12.6.3` answered "already installed at
+  /home/you/.cudamgr/versions/12.6.3" for a version that was not in that home. The
+  migration now keeps only entries under the root it is migrating into, and clears
+  `active_version` if that version was not carried. A file that is not valid JSON is
+  still copied byte for byte so the loader can quarantine it.
+
 ## [0.6.19] - 2026-12-21
 
 ### Changed
