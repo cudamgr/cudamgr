@@ -36,6 +36,11 @@ allow = [
     "ISC",
     "MPL-2.0",
     "Zlib",
+    # webpki-roots ships Mozilla's root certificate list as data, not code, and is
+    # the built-in trust store that lets a container image with no ca-certificates
+    # verify NVIDIA. CDLA-Permissive-2.0 is the data licence Mozilla publishes that
+    # list under: permissive, no copyleft, no attribution burden on the binary.
+    "CDLA-Permissive-2.0",
 ]
 confidence-threshold = 0.8
 

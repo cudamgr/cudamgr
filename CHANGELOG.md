@@ -30,6 +30,9 @@ All notable changes to this project are documented here. The format follows
   CA. The line stays silent when a bundle exists, because a wrong "install ca-certificates"
   costs more than saying nothing. Unit tests cover a missing file, an empty placeholder and a
   dangling symlink, which is how Alpine ships `/etc/ssl/cert.pem` before its bundle package.
+- `webpki-roots` is now an allowed licence (CDLA-Permissive-2.0, Mozilla's root
+  list published as data), recorded in `deny.toml` with the reason: it is the trust store
+  that makes a container work, and the audit failed before the allowance was written down.
 - `docs/kb/network.md` has a Certificates section with the measurement, both root stores, and
   the mount that is needed on Arch and CachyOS hosts, where `/etc/ssl/certs/ca-certificates.crt`
   is a symlink into `/etc/ca-certificates` and mounting only the first directory leaves TLS
