@@ -85,6 +85,34 @@ The exemption stays, and the note in `deny.toml` names the direction of the wors
 valid signature under an attacker chosen key may appear *invalid*. That fails closed. The
 binary would refuse a release, not accept a forged one.
 
+## Watching from outside: an open requirement we inherit
+
+`dirs-sys` 0.5.0 asks for `windows-sys >= 0.59.0`, with no upper bound. Semver says a
+`>=` range is honest about compatibility and the ecosystem reads it as a promise that a
+future 0.x will keep the API, which is not guaranteed across 0.x majors in that family.
+
+This does not affect a release of this project: every build command passes `--locked` and
+`Cargo.lock` is committed, so the exact `windows-sys` we ship is the one in the repository.
+It does affect a downstream `cargo install cudamgr`, which resolves fresh and might pick a
+`windows-sys` whose `SHGetKnownFolderPath` signature changed, at which point `dirs-sys`
+stops compiling and the failure appears in that user's terminal, not ours.
+
+Nothing in this repository can fix an upstream range. What it can do is not be surprised:
+
+- `cargo update -p windows-sys` in a scratch clone, then `cargo build --target
+  x86_64-pc-windows-gnu`, is the check that would have caught it before a user did.
+- If it ever breaks, the fix is a `[patch.crates-io]` pin in `Cargo.toml` with a comment
+  pointing here, not a silent downgrade of `dirs`.
+
+## Follow-ups this page is tracking
+
+- **`winreg` 0.50.0 keeps `windows-sys` 0.48.0 in the tree**, which is the only reason
+  four copies of that crate are compiled on Windows. A bump would remove one of them. It
+  is not done yet because the code path it feeds, Visual Studio and registry detection, is
+  Windows only and cannot be verified on the Linux host this was written on. The recipe
+  exists: bump, release, then dispatch `windows-binary`, which runs the published `.exe`
+  under Wine and would catch a regression there.
+
 ## When a new advisory lands
 
 In this order, because the first two decide whether the third is even a decision:

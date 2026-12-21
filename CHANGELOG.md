@@ -24,6 +24,13 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **`dirs` moves from 5.0.1 to 7.0.0, reviewed on the source rather than the version
+  number.** The dependency diff is 19 lines and behaviourally nothing: the known folder
+  call passes a null handle where it used to pass `HANDLE::default()`, which is the same
+  null, and the public API is identical when the `pub fn` lists are diffed. It does not
+  reduce duplicates, whatever the lock diff suggests. See
+  [docs/kb/dependencies.md](docs/kb/dependencies.md) for the open ended `windows-sys`
+  requirement this brings along.
 - **`docs/kb/dependencies.md` records the dependency policy and the triage order.** What
   `deny.toml` allows and why, how each of the two advisories that reached the tree was
   closed, and the five steps a new advisory goes through, including the rule that decides
