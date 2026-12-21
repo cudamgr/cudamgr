@@ -6,9 +6,18 @@ becomes a compromise, so security reports are welcome and taken seriously.
 
 ## Supported versions
 
+The supported version is the one `/releases/latest` resolves to, which is the version
+`install.sh` installs. Anything older is fixed forward rather than patched: there is no
+maintenance branch, so a security fix ships as the next patch release.
+
 | Version | Supported |
 |---|---|
-| 0.1.x | ✅ |
+| 0.6.x | ✅ |
+| 0.5.x and older | ❌ |
+
+`docs/kb/security.md` is the maintainer's record of the threat model, the two real
+issues fixed so far, and the guard that runs on every `cargo test`. Read it before
+answering a report; it is also where the answer to a false positive lives.
 
 ## Reporting a vulnerability
 

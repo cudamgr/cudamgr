@@ -15,6 +15,7 @@ environment renderer, because both have already shipped a bug that broke users.
 | [ci.md](ci.md) | The GitHub Action, its three-line contract, and the traps that cost a CI round trip |
 | [json-schema.md](json-schema.md) | `--json` envelope, per-command payloads, and the one rule that keeps stdout parsable |
 | [invariants.md](invariants.md) | The properties that must hold across every change, and the bugs that taught us |
+| [security.md](security.md) | The threat model, the no-shell rule and its guard, the two real fixes, and how a report is answered |
 | [install-pipeline.md](install-pipeline.md) | Redist manifest → plan → download → verify → extract → merge → registry |
 | [network.md](network.md) | Proxies, certificates and offline behaviour, with the proxy matrix measured against a released binary |
 | [shell-activation.md](shell-activation.md) | `env`, `init`, `use`, `pin`, the hook, and per-shell rendering |
@@ -24,6 +25,8 @@ environment renderer, because both have already shipped a bug that broke users.
 | [releasing.md](releasing.md) | Tag → CI → release → installer resolution, and the two rules that bit us |
 | [testing.md](testing.md) | What the suite covers, what it deliberately does not, how to reproduce a real install |
 | [triage.md](triage.md) | How to read a bug report, what to ask for, which logs answer which question |
+| [cudnn-plan.md](cudnn-plan.md) | cuDNN: which manifest it actually lives in, how `cudnn install` was built, what was checked against NVIDIA's servers |
+| [tensorrt-plan.md](tensorrt-plan.md) | Why TensorRT is not implemented: what was probed, what returned 404, and which of the three distribution channels are usable without a login |
 
 Not a KB page but the one to read before a launch:
 [`docs/audits/first-run.md`](../audits/first-run.md), the install → `doctor` →
