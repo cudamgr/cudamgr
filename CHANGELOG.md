@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **`docs/kb/testing.md` gains the two traps that cost time while probing released
+  binaries:** a `HOME` that does not exist is a correct refusal, not a missing field, and
+  the debug profile is not the release profile. Both produced confident wrong conclusions
+  on 22 December 2026.
+
 ## [0.14.0] - 2026-12-22
 
 **Objective:** Tell the user before the download when their driver cannot run the toolkit they asked for.

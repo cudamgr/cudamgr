@@ -141,6 +141,30 @@ passed while resolving outside the tree. Reproduced against the published `0.6.1
 - The boundary is the syscall that uses a value, not the parser that produced it. Hence
   the same rule in two places.
 
+## Two traps when probing the released binary
+
+Both cost real time on 22 December 2026, and both look like a product bug until you
+see them.
+
+**`HOME` has to exist.** `cudamgr_root()` refuses a home directory that is not a
+directory, because with `HOME` unset it must not guess `.` for a multi-gigabyte
+install. A sandbox written as `HOME=/var/tmp/probe/h` without a `mkdir -p` therefore
+produces a perfectly correct error document, and two probes that evening "found" a
+missing `data` key which was really that refusal. Create the directory first, or set
+`CUDAMGR_HOME`, and a probe that reads `data` will mean what it says.
+
+**The debug profile and the release profile are not the same program.** `cargo test`
+builds debug, and the shipped artifact is `--release` with fat LTO. `0.13.6` passed
+every test and shipped a broken-pipe fix that aborted with `SIGABRT`, because
+`[profile.release]` had `panic = "abort"` and `catch_unwind` had nothing to catch
+(`invariants.md`, "A closed pipe is not a crash"). Anything that depends on unwinding,
+on a stack trace, or on `RUST_BACKTRACE` must be checked against a `cargo build
+--release` binary or, better, against the file the release workflow uploads.
+
+The general rule those two share: a probe asserts what it thinks it is asserting only
+when the fixture is exactly what a user has. A missing `mkdir`, or the wrong profile,
+turns a real answer into a confident wrong one.
+
 ## Three things the suite deliberately cannot cover
 
 1. **A GPU, a driver, or a working `nvcc`.** Hosted CI runners have none, so `doctor` is tested
