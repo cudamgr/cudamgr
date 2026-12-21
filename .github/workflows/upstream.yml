@@ -361,7 +361,7 @@ jobs:
                 Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
               break
             }
-            Write-Host "toolset $label: $($compile.detail)"
+            Write-Host "toolset ${label}: $($compile.detail)"
             if ($compile.detail -match "unsupported|too new|not supported") {
               $refused += $label
               continue
