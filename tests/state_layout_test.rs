@@ -9,12 +9,27 @@
 //!
 //! These tests run the binary, because the question is "what does the tool do with the
 //! environment", not "what does a function return".
+//!
+//! The file is Unix only, deliberately. The old registry path is whatever
+//! `dirs::data_local_dir()` returned, and on Windows that is a Win32 known folder that
+//! no environment variable can redirect, so a test that seeds it would write to the
+//! real profile of whoever runs the suite. The unit test in `version/registry.rs` pins
+//! the new location on every platform instead.
+
+#![cfg(unix)]
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 fn cudamgr() -> Command {
     Command::new(env!("CARGO_BIN_EXE_cudamgr"))
+}
+
+/// A path as a JSON string body. Backslashes are escaped because a Windows path in a
+/// JSON file without escaping is not JSON, and the registry then fails to parse rather
+/// than failing the assertion that was meant to catch something else.
+fn json_escape(path: &Path) -> String {
+    path.display().to_string().replace('\\', "\\\\")
 }
 
 fn stdout_of(output: &Output) -> String {
@@ -60,19 +75,9 @@ impl Sandbox {
     }
 
     fn legacy_registry(&self) -> PathBuf {
-        // The old definition was `data_local_dir()/cudamgr/registry.json`, which is
-        // `$XDG_DATA_HOME/cudamgr` on Linux and `%LOCALAPPDATA%` on Windows.
-        #[cfg(windows)]
-        {
-            self.xdg
-                .join("localappdata")
-                .join("cudamgr")
-                .join("registry.json")
-        }
-        #[cfg(not(windows))]
-        {
-            self.xdg.join("cudamgr").join("registry.json")
-        }
+        // The old definition was `data_local_dir()/cudamgr/registry.json`, which on a
+        // Unix host is `$XDG_DATA_HOME/cudamgr`.
+        self.xdg.join("cudamgr").join("registry.json")
     }
 
     fn write_legacy_registry(&self, version: &str, install_path: &Path) {
@@ -80,7 +85,7 @@ impl Sandbox {
         std::fs::create_dir_all(path.parent().expect("parent")).expect("legacy dir");
         let body = format!(
             r#"{{"versions":[{{"version":"{version}","install_path":"{}","is_active":false,"install_date":"2026-01-01T00:00:00Z","size_bytes":1}}],"active_version":null}}"#,
-            install_path.display()
+            json_escape(install_path)
         );
         std::fs::write(&path, body).expect("legacy registry");
     }
