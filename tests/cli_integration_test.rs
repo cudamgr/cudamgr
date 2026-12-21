@@ -456,9 +456,13 @@ fn a_run_writes_a_log_file_and_logs_names_it() {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("temp dir");
 
+    // `HOME` is what `dirs::home_dir` reads on Unix, `USERPROFILE` on Windows. Both
+    // are set, because a test that only aims at one of them writes to the real
+    // profile on the other platform, which is how this failed on windows-latest.
     let version = cudamgr()
         .args(["--version"])
         .env("HOME", &dir)
+        .env("USERPROFILE", &dir)
         .output()
         .expect("run --version");
     assert!(version.status.success());
@@ -473,6 +477,7 @@ fn a_run_writes_a_log_file_and_logs_names_it() {
     let path = cudamgr()
         .args(["logs", "--path"])
         .env("HOME", &dir)
+        .env("USERPROFILE", &dir)
         .output()
         .expect("run logs --path");
     assert!(path.status.success());
@@ -487,6 +492,7 @@ fn a_run_writes_a_log_file_and_logs_names_it() {
     let tail = cudamgr()
         .args(["logs", "--lines", "2"])
         .env("HOME", &dir)
+        .env("USERPROFILE", &dir)
         .output()
         .expect("run logs");
     assert!(tail.status.success());
@@ -506,6 +512,7 @@ fn an_unwritable_home_still_runs_the_command() {
         .args(["--version"])
         // A path whose parent is a file, so every directory creation under it fails.
         .env("HOME", "/etc/hostname/not-a-directory")
+        .env("USERPROFILE", "/etc/hostname/not-a-directory")
         .output()
         .expect("run --version");
 
