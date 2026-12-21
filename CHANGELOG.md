@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.7.2] - 2026-12-21
+
 **Objective:** Your PATH keeps its `%VAR%` references after the installer runs, and a test on a real registry proves it.
 
 ### Fixed
