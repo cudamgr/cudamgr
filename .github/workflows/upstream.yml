@@ -90,7 +90,7 @@ jobs:
             "$RUNNER_TEMP/list.json" > /dev/null
           jq -e --arg h "$HOME" '[.data.installed[].path | startswith($h)] | any' \
             "$RUNNER_TEMP/list.json" > /dev/null
-          echo "listed from the sandbox home: $(jq -r '[.data.installed[].version] | join(\", \")' "$RUNNER_TEMP/list.json")"
+          echo "listed from the sandbox home: $(jq -r '[.data.installed[].version] | join(", ")' "$RUNNER_TEMP/list.json")"
 
       - name: Every file check passes
         run: |
@@ -133,14 +133,23 @@ jobs:
 
       - name: doctor still produces one document
         run: |
-          set -euo pipefail
+          set -uo pipefail
           export HOME="$RUNNER_TEMP/home"
-          # A runner has no GPU. The point is not that CUDA works here, it is that the
-          # command answers with one parseable document and does not crash without a GPU.
+          # A runner has no GPU, so `doctor` decides the host is incompatible and exits 1.
+          # That is the documented behaviour (docs/kb/ci.md): it still prints one complete
+          # document. So capture the code, assert the document, and only then decide.
+          # Under `set -e` the first version killed the step at the exit code and never
+          # reached the assertion, which is exactly the trap the KB warns about.
+          set +e
           "$PWD/target/release/cudamgr" doctor --json > "$RUNNER_TEMP/doctor.json"
+          code=$?
+          set -e
           jq -e '.command == "doctor"' "$RUNNER_TEMP/doctor.json" > /dev/null
           jq -r '"compatibility: \(.data.compatibility_status) | gpus: \(.data.system_info.gpus | length)"' \
             "$RUNNER_TEMP/doctor.json"
+          if [ "$code" -ne 0 ]; then
+            echo "doctor exited $code, which is expected on a host with no GPU"
+          fi
 
       - name: Keep the evidence when a step fails
         if: failure()
