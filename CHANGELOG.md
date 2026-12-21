@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+**Objective:** Keep the knowledge that makes the next probe cheaper than this one.
+
 ### Changed
 
 - **`docs/kb/testing.md` gains the two traps that cost time while probing released
