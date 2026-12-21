@@ -161,6 +161,48 @@ change that broke it was meant to be irrelevant to it. Read the job list, not ju
 the overall red mark: three green builds next to one red is a shell problem far
 more often than a code problem.
 
+## The one job that talks to NVIDIA
+
+`ci.yml` runs against fixtures: a fake `nvcc`, a hand written registry, a local HTTP
+server for the installers. Everything there can pass while a redist URL has moved or a
+manifest has changed shape, and both of those break users before they break us.
+
+`.github/workflows/upstream.yml` is the answer. It runs weekly and on dispatch, and it
+does what a user does: `install 12.6.3 --minimal`, then `verify`, then
+`verify --compile`, which builds a kernel with the `nvcc` it just downloaded and the
+runner's own `gcc`. No GPU is involved, so it works on a hosted runner.
+
+Measured on 2026-12-21 on this machine, for the order of magnitude to expect:
+
+| Step | Result |
+|---|---|
+| `install 12.6.3 --minimal --yes` | 27 s wall clock, 549 MB on disk, 6 components |
+| `verify 12.6.3` | tree, marker, nvcc, header, runtime all ok |
+| `verify 12.6.3 --compile` | fails here, and correctly: GCC 16.2.1 is outside the band CUDA 12.6 accepts |
+
+That last row is why the job runs on `ubuntu-22.04` and not `ubuntu-latest`. The image's
+GCC is inside the band, so a green compile means the toolkit works, not that the host
+happened to be new enough. When the image is retired the job fails loudly, and the
+failure is about the compiler, which is a real thing users hit.
+
+Two details that took a run to get right:
+
+- **One variable isolates it.** `HOME` alone moves the trees, the registry and the cache
+  since 0.6.19. Before that the job also needed `XDG_DATA_HOME`, and forgetting it meant
+  the step installed into the runner's real home and asserted against a registry
+  elsewhere.
+- **Never assert on prose.** Each step writes `--json` to a file and runs `jq -e`, and
+  the failing step uploads those files as an artifact, so a red run is diagnosable
+  without reproducing it.
+
+The job is not on `push` on purpose: it downloads from someone else's servers, and
+upstream does not change between two commits. Running it by hand:
+
+```sh
+gh workflow run upstream.yml
+gh run watch
+```
+
 ## Run the other platform's clippy before you push
 
 Both Windows targets are installed locally (`rustup target list --installed`), so

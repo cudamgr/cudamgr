@@ -1,0 +1,152 @@
+name: Upstream still works
+
+# Everything else in this repository runs against fixtures. This one runs against
+# NVIDIA's live servers: it downloads a real toolkit, extracts it, runs the `nvcc` inside
+# it, and compiles a kernel. That is the only check that notices when a redist URL moves,
+# a manifest changes shape, or the runner image ships a host compiler the toolkit
+# refuses, and all three of those break users before they break us.
+#
+# It is weekly rather than per push because it costs a bandwidth download on someone
+# else's infrastructure and because upstream does not change between two commits.
+
+on:
+  schedule:
+    # Mondays, 04:17 UTC. Off the hour: scheduled jobs queued at :00 are the slowest.
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+  CUDA_VERSION: 12.6.3
+
+permissions:
+  contents: read
+
+jobs:
+  live-install:
+    name: install from NVIDIA, then compile
+    # 22.04 on purpose: its GCC is inside the band CUDA 12.6 accepts. On a newer image
+    # the compile step fails for the host-compiler reason, which is a real signal, but
+    # it is not the signal this job exists to measure, so pinning the image keeps the
+    # failure meaningful.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust Cache
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build
+        run: cargo build --release --locked
+
+      - name: Record the host compiler
+        run: |
+          set -euo pipefail
+          gcc --version | head -1
+          echo "### host compiler" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          gcc --version | head -1 >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Install a real toolkit with a sandbox HOME
+        run: |
+          set -euo pipefail
+          # One variable is enough now: 0.6.19 put the registry, the cache and the trees
+          # under $HOME/.cudamgr. Before that this step also had to set XDG_DATA_HOME,
+          # and a job that forgot it silently tested the runner's real home.
+          export HOME="$RUNNER_TEMP/home"
+          mkdir -p "$HOME"
+          BIN="$PWD/target/release/cudamgr"
+
+          start=$(date +%s)
+          "$BIN" install "$CUDA_VERSION" --minimal --yes
+          seconds=$(( $(date +%s) - start ))
+
+          tree="$HOME/.cudamgr/versions/$CUDA_VERSION"
+          size=$(du -sh "$tree" | cut -f1)
+          components=$(find "$tree" -maxdepth 1 -mindepth 1 -type d | wc -l)
+          echo "installed $CUDA_VERSION in ${seconds}s, ${size} on disk, ${components} top-level directories"
+          {
+            echo "### install"
+            echo ""
+            echo "| what | value |"
+            echo "|---|---|"
+            echo "| version | \`$CUDA_VERSION\` |"
+            echo "| wall clock | ${seconds}s |"
+            echo "| on disk | ${size} |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: The registry and the tree are in the same home
+        run: |
+          set -euo pipefail
+          export HOME="$RUNNER_TEMP/home"
+          "$PWD/target/release/cudamgr" list --json > "$RUNNER_TEMP/list.json"
+          jq -e --arg v "$CUDA_VERSION" '.ok and ([.data.installed[].version] | index($v) != null)' \
+            "$RUNNER_TEMP/list.json" > /dev/null
+          jq -e --arg h "$HOME" '[.data.installed[].path | startswith($h)] | any' \
+            "$RUNNER_TEMP/list.json" > /dev/null
+          echo "listed from the sandbox home: $(jq -r '[.data.installed[].version] | join(\", \")' "$RUNNER_TEMP/list.json")"
+
+      - name: Every file check passes
+        run: |
+          set -euo pipefail
+          export HOME="$RUNNER_TEMP/home"
+          "$PWD/target/release/cudamgr" verify "$CUDA_VERSION" --json > "$RUNNER_TEMP/verify.json"
+          jq -e '.ok' "$RUNNER_TEMP/verify.json" > /dev/null
+          {
+            echo ""
+            echo "### verify"
+            echo ""
+            echo "| check | result | evidence |"
+            echo "|---|---|---|"
+            jq -r '.data.checks[] | "| \(.name) | \(if .ok then "ok" else "FAIL" end) | \(.detail) |"' \
+              "$RUNNER_TEMP/verify.json"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: A kernel compiles with the nvcc that was just installed
+        run: |
+          set -euo pipefail
+          export HOME="$RUNNER_TEMP/home"
+          # The step that no fixture can replace: this is NVIDIA's nvcc, this runner's
+          # gcc, and a real kernel. It also needs no GPU, which is why it can run here.
+          start=$(date +%s)
+          "$PWD/target/release/cudamgr" verify "$CUDA_VERSION" --compile --json > "$RUNNER_TEMP/compile.json" || {
+            jq -r '.error.message // "verify failed"' "$RUNNER_TEMP/compile.json" || true
+            echo ""
+            jq -r '.data.checks[]? | select(.ok | not) | "\(.name): \(.detail)"' "$RUNNER_TEMP/compile.json" || true
+            exit 1
+          }
+          seconds=$(( $(date +%s) - start ))
+          jq -e '.ok and .data.compiled' "$RUNNER_TEMP/compile.json" > /dev/null
+          echo "compiled in ${seconds}s"
+          {
+            echo ""
+            echo "### compile"
+            echo ""
+            jq -r '.data.checks[] | select(.name == "compile") | "\(.detail)"' "$RUNNER_TEMP/compile.json"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: doctor still produces one document
+        run: |
+          set -euo pipefail
+          export HOME="$RUNNER_TEMP/home"
+          # A runner has no GPU. The point is not that CUDA works here, it is that the
+          # command answers with one parseable document and does not crash without a GPU.
+          "$PWD/target/release/cudamgr" doctor --json > "$RUNNER_TEMP/doctor.json"
+          jq -e '.command == "doctor"' "$RUNNER_TEMP/doctor.json" > /dev/null
+          jq -r '"compatibility: \(.data.compatibility_status) | gpus: \(.data.system_info.gpus | length)"' \
+            "$RUNNER_TEMP/doctor.json"
+
+      - name: Keep the evidence when a step fails
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: upstream-evidence
+          path: |
+            ${{ runner.temp }}/*.json
+          retention-days: 7
