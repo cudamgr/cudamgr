@@ -353,7 +353,7 @@ jobs:
               $refused += "$label ($clVersion)"
               continue
             }
-            throw "compile failed with toolset $label: $($compile.detail)"
+            throw "compile failed with toolset ${label}: $($compile.detail)"
           }
 
           if ($worked) {

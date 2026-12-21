@@ -179,5 +179,55 @@ else
     fail=$((fail + 1))
 fi
 
+# Workflow PowerShell is parsed here for the same reason the hooks are: it is code that runs
+# on a schedule, and a parse error found by the parser costs nothing while one found by a
+# runner two minutes into a download costs a morning.
+blocks="$work/workflow-blocks"
+mkdir -p "$blocks"
+./scripts/extract-pwsh-blocks.sh | awk -v dir="$blocks" '
+    /^# --- / { if (n > 0) close(file); n++; file = sprintf("%s/block-%02d.ps1", dir, n); print > file; next }
+    n > 0 { print >> file }
+'
+block_count="$(ls "$blocks" 2>/dev/null | wc -l)"
+if [[ "$block_count" -ge 4 ]]; then
+    printf 'PASS  %s\n' "found $block_count workflow PowerShell blocks"
+    pass=$((pass + 1))
+else
+    printf 'FAIL  %s\n' "found $block_count workflow PowerShell blocks, expected at least 4"
+    fail=$((fail + 1))
+fi
+
+parse_workflow() {
+    BLOCK="$1" pwsh -NoLogo -NoProfile -Command '
+        $errors = $null
+        $null = [System.Management.Automation.Language.Parser]::ParseFile($env:BLOCK, [ref]$null, [ref]$errors)
+        if ($errors.Count -gt 0) { $errors | ForEach-Object { $_.Message }; exit 1 }
+    ' 2>&1
+}
+
+for block in "$blocks"/*.ps1; do
+    [[ -e "$block" ]] || continue
+    label="$(head -1 "$block" | sed 's/^# --- //; s/ ---$//')"
+    if parse_workflow "$block" > "$work/parse-block.log" 2>&1; then
+        printf 'PASS  %s\n' "parses: $label"
+        pass=$((pass + 1))
+    else
+        printf 'FAIL  %s\n' "parses: $label"
+        sed 's/^/      /' "$work/parse-block.log"
+        fail=$((fail + 1))
+    fi
+done
+
+# The parser above is only worth having if it rejects what broke. `"$label: x"` is read as a
+# scope-qualified variable and is a parse error, which is exactly the bug this caught.
+printf 'throw "toolset $label: $($detail)"\n' > "$work/broken.ps1"
+if parse_workflow "$work/broken.ps1" > /dev/null 2>&1; then
+    printf 'FAIL  %s\n' "the parser rejects a scope-qualified variable in a string"
+    fail=$((fail + 1))
+else
+    printf 'PASS  %s\n' "the parser rejects a scope-qualified variable in a string"
+    pass=$((pass + 1))
+fi
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [[ $fail -eq 0 ]]

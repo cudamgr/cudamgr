@@ -140,6 +140,28 @@ fn nvcc_version(nvcc: &Path) -> Result<String, String> {
 /// newer than the toolkit supports, and nvcc reports it as an `#error` three includes
 /// deep. Naming the version is most of the fix.
 fn host_compiler() -> Option<String> {
+    // `cl` first on Windows, because it is the compiler nvcc will actually call there and
+    // the one whose version the message has to name. It has no `--version`; with no input
+    // files it prints its banner on stderr and exits non-zero, which is why the output is
+    // read before the status is checked.
+    if cfg!(windows) {
+        if let Ok(output) = Command::new("cl").output() {
+            let banner = String::from_utf8_lossy(&output.stderr);
+            let banner = if banner.trim().is_empty() {
+                String::from_utf8_lossy(&output.stdout)
+            } else {
+                banner
+            };
+            if let Some(line) = banner
+                .lines()
+                .find(|line| line.contains("Compiler Version"))
+                .map(|line| line.trim().to_string())
+            {
+                return Some(line);
+            }
+        }
+    }
+
     for compiler in ["g++", "c++"] {
         let Ok(output) = Command::new(compiler).arg("--version").output() else {
             continue;
@@ -167,6 +189,39 @@ fn explain_compile_failure(stderr: &str, host: Option<&str>) -> String {
         .find(|l| !l.trim().is_empty())
         .unwrap_or("no output")
         .trim();
+    if stderr.contains("unsupported Microsoft Visual Studio version")
+        || stderr.contains("Unsupported host compiler version")
+    {
+        // nvcc states the window it accepts and then a workaround, in one paragraph:
+        // "Only the versions between 2017 and 2022 (build versions 19.20 and 19.44) are
+        // supported!". A toolset inside that window is usually already installed beside
+        // the new one, so the fix is to select it, not to install anything.
+        let window = stderr
+            .split("build versions ")
+            .nth(1)
+            .and_then(|rest| rest.split(')').next())
+            .map(|rest| rest.trim().to_string())
+            .filter(|rest| rest.contains(" and "));
+
+        return match window {
+            Some(window) => format!(
+                "{} is newer than this toolkit accepts. nvcc supports MSVC build {}; \
+                 install that toolset beside the current one and open a Developer Prompt \
+                 for it, or run `vcvars64.bat -vcvars_ver=<version>` before retrying. \
+                 -allow-unsupported-compiler overrides nvcc's check at your own risk.",
+                host.unwrap_or("the host compiler"),
+                window
+            ),
+            None => format!(
+                "{} is newer than this toolkit accepts. nvcc supports an older MSVC than \
+                 the one installed; select it with `vcvars64.bat -vcvars_ver=<version>` \
+                 before retrying. -allow-unsupported-compiler overrides nvcc's check at \
+                 your own risk.",
+                host.unwrap_or("the host compiler")
+            ),
+        };
+    }
+
     if stderr.contains("unsupported GNU version") || stderr.contains("unsupported clang version") {
         // nvcc's line is a paragraph: the error, then the workaround, then a warning
         // about the workaround. Keep the sentence that states the limit.
@@ -371,6 +426,70 @@ pub fn verify_tree(version: &str, path: &Path, compile: bool) -> VerifyReport {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_msvc_that_is_too_new_names_the_window_and_how_to_select_it() {
+        let stderr = "kernel.cu\n\
+error: unsupported Microsoft Visual Studio version! Only the versions between 2017 \
+and 2022 (build versions 19.20 and 19.44) are supported! The nvcc flag \
+'-allow-unsupported-compiler' can be used to override this version check.\n";
+
+        let message = explain_compile_failure(
+            stderr,
+            Some("Microsoft (R) C/C++ Optimizing Compiler Version 19.50.1 for x64"),
+        );
+
+        assert!(message.contains("19.20 and 19.44"), "{}", message);
+        assert!(message.contains("vcvars64.bat -vcvars_ver="), "{}", message);
+        assert!(message.contains("19.50.1"), "{}", message);
+        assert!(
+            message.contains("allow-unsupported-compiler"),
+            "{}",
+            message
+        );
+        // The advice has to be selectable, not "install an older one": the toolset is
+        // usually already on the machine.
+        assert!(!message.contains("install an older"), "{}", message);
+    }
+
+    #[test]
+    fn an_unsupported_host_without_a_window_still_says_what_to_do() {
+        let message = explain_compile_failure(
+            "nvcc fatal   : Unsupported host compiler version. Please check the host compiler version support.",
+            Some("Microsoft (R) C/C++ Optimizing Compiler Version 19.50.1 for x64"),
+        );
+
+        assert!(
+            message.contains("newer than this toolkit accepts"),
+            "{}",
+            message
+        );
+        assert!(message.contains("vcvars64.bat -vcvars_ver="), "{}", message);
+        // Nothing invented about the range when nvcc did not state one.
+        assert!(!message.contains("19.20"), "{}", message);
+    }
+
+    #[test]
+    fn a_gcc_that_is_too_new_is_still_explained() {
+        let stderr = "error: #error -- unsupported GNU version! gcc versions later than 13 \
+are not supported! The nvcc flag '-allow-unsupported-compiler' can be used to override.\n";
+
+        let message = explain_compile_failure(stderr, Some("gcc (GCC) 14.2.1"));
+
+        assert!(message.contains("too new"), "{}", message);
+        assert!(message.contains("gcc (GCC) 14.2.1"), "{}", message);
+    }
+
+    #[test]
+    fn a_failure_with_no_known_cause_keeps_nvcc_s_own_words() {
+        let message = explain_compile_failure("error: cannot find -lcudart\n", None);
+
+        assert_eq!(
+            message, "nvcc failed: error: cannot find -lcudart",
+            "{}",
+            message
+        );
+    }
 
     #[cfg(unix)]
     fn scratch(tag: &str) -> PathBuf {
