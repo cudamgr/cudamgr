@@ -180,11 +180,14 @@ What it does not cover:
 - **A binary that is already replaced.** The trust root ships inside the programme, so
   whoever can replace the binary you run does not need to forge anything. The signature
   protects the _next_ download, which is the one that has not happened yet.
-- **Windows without openssl.** `install.ps1` checks the signature when it finds `openssl`
-  on `PATH` (Git for Windows ships one) and otherwise prints a warning naming what it could
-  not check. .NET has no ed25519, so the honest options were a warning or a bundled
-  verifier, and the warning is what shipped. `cudamgr update` on Windows does verify,
-  because that path is the Rust binary.
+- **Nothing on Windows, as of 0.7.1.** `install.ps1` used to check the signature only when
+  it found `openssl` on `PATH`, which meant a clean Windows machine, the one that needs a
+  one line install most, got a warning instead of a check. It now carries an ed25519
+  verifier written in PowerShell over `System.Numerics.BigInteger` and .NET's SHA-512.
+  `tests/pwsh/ed25519-test.ps1` checks it against RFC 8032 vectors, a changed message, a
+  changed signature, a foreign key, a scalar past the group order, an off curve key, and the
+  published PEM, and `tests/pwsh/run.sh` fails when the copy inside `install.ps1` drifts from
+  the copy those tests exercise.
 - **A mirror that signs with its own key.** That is a supported deployment, not a hole:
   `CUDAMGR_TRUSTED_KEY` (binary) and `CUDAMGR_RELEASE_PUBKEY` (installers) say who you
   trust. Setting them is a decision about the publisher, so they are documented rather than

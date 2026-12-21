@@ -154,5 +154,29 @@ check copies_after_twice 1
 check hook_defined True
 check hook_activated True
 
+# The ed25519 verifier that install.ps1 carries. It is checked against RFC 8032 rather than
+# against itself, and the copy inside install.ps1 has to be byte for byte the copy that was
+# tested: two implementations of signature checking is one too many.
+if pwsh -NoLogo -NoProfile -File "$repo_root/tests/pwsh/ed25519-test.ps1" > "$work/ed25519.log" 2>&1; then
+    printf 'PASS  %s\n' "ed25519 verifier agrees with RFC 8032"
+    pass=$((pass + 1))
+else
+    printf 'FAIL  %s\n' "ed25519 verifier agrees with RFC 8032"
+    sed 's/^/      /' "$work/ed25519.log"
+    fail=$((fail + 1))
+fi
+
+# The checkouts differ on line endings, and a comparison that fails on CRLF would be a
+# test about git rather than about the verifier.
+embedded="$(sed -n '/^# >>> ed25519$/,/^# <<< ed25519$/p' "$repo_root/install.ps1" | tr -d '\r')"
+reference="$(sed -n '/^# >>> ed25519$/,/^# <<< ed25519$/p' "$repo_root/tests/pwsh/ed25519.ps1" | tr -d '\r')"
+if [[ -n "$embedded" && "$embedded" == "$reference" ]]; then
+    printf 'PASS  %s\n' "install.ps1 carries the tested verifier"
+    pass=$((pass + 1))
+else
+    printf 'FAIL  %s\n' "install.ps1 carries the tested verifier"
+    fail=$((fail + 1))
+fi
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [[ $fail -eq 0 ]]

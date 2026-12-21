@@ -6,6 +6,20 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+**Objective:** The Windows installer verifies the release signature by itself, with nothing else installed.
+
+### Fixed
+
+- `install.ps1` checked the signature only when it found `openssl` on `PATH`, and printed a
+  warning when it did not. On a clean Windows machine, which is the machine a one line
+  install exists for, that meant installing an unverified binary and being told so
+  afterwards. The installer now carries an ed25519 verifier written in PowerShell, checked
+  against the RFC 8032 vectors and the failures that matter, with a test that fails when the
+  copy inside `install.ps1` drifts from the copy under test.
+- `install.ps1` gained `CUDAMGR_BASE_URL`, which `install.sh` has had since 0.3.0, so a
+  Windows fleet can point at its own mirror. The mirror has to carry `SHA256SUMS.sig` beside
+  the assets, because a mirror cannot opt out of verification.
+
 ## [0.7.0] - 2026-12-21
 
 **Objective:** A release you can verify without trusting the machine it came from.

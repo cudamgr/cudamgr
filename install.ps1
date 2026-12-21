@@ -12,6 +12,9 @@
 # Environment variables:
 #   CUDAMGR_VERSION       version to install (default: latest release)
 #   CUDAMGR_INSTALL_DIR   destination directory (default: %LOCALAPPDATA%\cudamgr\bin)
+#   CUDAMGR_BASE_URL      download root, for a mirror or an air-gapped install. It has to
+#                         serve <asset>, SHA256SUMS and SHA256SUMS.sig side by side, because
+#                         a mirror cannot opt out of verification.
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -31,9 +34,8 @@ catch {
 $Repo = 'cudamgr/cudamgr'
 $BinName = 'cudamgr'
 
-# The release signing key. Windows has no ed25519 in .NET, so this script checks the
-# signature with openssl when it can find one (Git for Windows ships it) and says what it
-# could not check when it cannot. The same 32 bytes are in install.sh and in the binary.
+# The release signing key. The same 32 bytes are in install.sh, in the binary and in
+# release-keys/cudamgr-release.pem, and a test fails when they disagree.
 $ReleasePublicKey = @'
 -----BEGIN PUBLIC KEY-----
 MCowBQYDK2VwAyEAFIV0ajeE7BkNuLvTX4FIFH9CaHG6ykoAeXkSvURgjYE=
@@ -47,6 +49,242 @@ $InstallDir = if ($env:CUDAMGR_INSTALL_DIR) {
 
 function Write-Info([string]$Message) { Write-Host $Message }
 function Stop-WithError([string]$Message) { throw "error: $Message" }
+
+# Ed25519 verification, inline because this file is fetched as text and executed: there is
+# no second file to load. .NET has no ed25519 and Windows ships no openssl, so the choice
+# was a bundled verifier or a warning, and a warning on the machines least likely to have a
+# dev toolchain is not verification. tests/pwsh/ed25519-test.ps1 checks these functions
+# against RFC 8032 and tests/pwsh/run.sh fails when this copy drifts from that one.
+# >>> ed25519
+
+$script:EdP = [System.Numerics.BigInteger]::Pow(2, 255) - 19
+$script:EdL = [System.Numerics.BigInteger]::Pow(2, 252) + [System.Numerics.BigInteger]::Parse('27742317777372353535851937790883648493')
+
+function Read-EdLittleEndian([byte[]]$Bytes) {
+    # BigInteger already reads its argument as little endian two's complement, which is the
+    # same order ed25519 uses. The only fix needed is a trailing zero byte so a key with the
+    # top bit set is not read as a negative number.
+    $copy = [byte[]]::new($Bytes.Length + 1)
+    [Array]::Copy($Bytes, $copy, $Bytes.Length)
+    return [System.Numerics.BigInteger]::new($copy)
+}
+
+function Write-EdLittleEndian([System.Numerics.BigInteger]$Value, [int]$Length) {
+    $out = [byte[]]::new($Length)
+    $current = $Value
+    for ($i = 0; $i -lt $Length; $i++) {
+        $out[$i] = [byte]($current -band 0xFF)
+        $current = $current -shr 8
+    }
+    return $out
+}
+
+function Get-EdModPow([System.Numerics.BigInteger]$Base, [System.Numerics.BigInteger]$Exponent, [System.Numerics.BigInteger]$Modulus) {
+    $result = [System.Numerics.BigInteger]::One
+    $b = $Base % $Modulus
+    if ($b -lt 0) { $b += $Modulus }
+    $e = $Exponent
+    while ($e -gt 0) {
+        if (($e -band 1) -eq 1) {
+            $result = ($result * $b) % $Modulus
+        }
+        $e = $e -shr 1
+        if ($e -gt 0) {
+            $b = ($b * $b) % $Modulus
+        }
+    }
+    return $result
+}
+
+function Get-EdMod([System.Numerics.BigInteger]$Value) {
+    # PowerShell's % keeps the sign of the dividend, so a subtraction that goes below zero
+    # stays negative and every later comparison is silently wrong. Everything that feeds a
+    # point coordinate goes through here.
+    $r = $Value % $script:EdP
+    if ($r -lt 0) { $r += $script:EdP }
+    return $r
+}
+
+function Get-EdInverse([System.Numerics.BigInteger]$Value) {
+    return Get-EdModPow $Value ($script:EdP - 2) $script:EdP
+}
+
+$script:EdD = Get-EdMod ([System.Numerics.BigInteger]::MinusOne * 121665 * (Get-EdInverse 121666))
+
+# sqrt(-1) mod p, the value the decompression step multiplies by when the first square root
+# is wrong.
+$script:EdSqrtM1 = Get-EdModPow 2 (($script:EdP - 1) / 4) $script:EdP
+
+function New-EdPoint([System.Numerics.BigInteger]$X, [System.Numerics.BigInteger]$Y) {
+    # Extended coordinates: (X, Y, Z, T) with x = X/Z, y = Y/Z, T = XY/Z.
+    return [pscustomobject]@{
+        X = Get-EdMod $X
+        Y = Get-EdMod $Y
+        Z = [System.Numerics.BigInteger]::One
+        T = Get-EdMod ($X * $Y)
+    }
+}
+
+function Add-EdPoint($Left, $Right) {
+    $a = Get-EdMod (($Left.Y - $Left.X) * ($Right.Y - $Right.X))
+    $b = Get-EdMod (($Left.Y + $Left.X) * ($Right.Y + $Right.X))
+    $c = Get-EdMod ($Left.T * 2 * $script:EdD * $Right.T)
+    $d = Get-EdMod ($Left.Z * 2 * $Right.Z)
+    $e = $b - $a
+    $f = $d - $c
+    $g = $d + $c
+    $h = $b + $a
+    return [pscustomobject]@{
+        X = Get-EdMod ($e * $f)
+        Y = Get-EdMod ($g * $h)
+        Z = Get-EdMod ($f * $g)
+        T = Get-EdMod ($e * $h)
+    }
+}
+
+function Double-EdPoint($Point) {
+    $a = Get-EdMod ($Point.X * $Point.X)
+    $b = Get-EdMod ($Point.Y * $Point.Y)
+    $c = Get-EdMod (2 * $Point.Z * $Point.Z)
+    $d = Get-EdMod (-$a)
+    $e = Get-EdMod ((($Point.X + $Point.Y) * ($Point.X + $Point.Y)) - $a - $b)
+    $g = Get-EdMod ($d + $b)
+    $f = Get-EdMod ($g - $c)
+    $h = Get-EdMod ($d - $b)
+    return [pscustomobject]@{
+        X = Get-EdMod ($e * $f)
+        Y = Get-EdMod ($g * $h)
+        Z = Get-EdMod ($f * $g)
+        T = Get-EdMod ($e * $h)
+    }
+}
+
+function Multiply-EdPoint($Point, [System.Numerics.BigInteger]$Scalar) {
+    $result = [pscustomobject]@{
+        X = [System.Numerics.BigInteger]::Zero
+        Y = [System.Numerics.BigInteger]::One
+        Z = [System.Numerics.BigInteger]::One
+        T = [System.Numerics.BigInteger]::Zero
+    }
+    $addend = $Point
+    $e = $Scalar
+    while ($e -gt 0) {
+        if (($e -band 1) -eq 1) {
+            $result = Add-EdPoint $result $addend
+        }
+        $e = $e -shr 1
+        if ($e -gt 0) {
+            $addend = Double-EdPoint $addend
+        }
+    }
+    return $result
+}
+
+function Read-EdPoint([byte[]]$Bytes) {
+    $y = Read-EdLittleEndian $Bytes
+    $sign = ($y -band ([System.Numerics.BigInteger]::Pow(2, 255))) -ne 0
+    $y = $y -band ([System.Numerics.BigInteger]::Pow(2, 255) - 1)
+    if ($y -ge $script:EdP) { return $null }
+
+    $y2 = Get-EdMod ($y * $y)
+    $u = Get-EdMod ($y2 - 1)
+    $v = Get-EdMod ($script:EdD * $y2 + 1)
+    $x = Get-EdMod ($u * (Get-EdInverse $v))
+
+    $x = Get-EdModPow $x (($script:EdP + 3) / 8) $script:EdP
+    if ((Get-EdMod ($v * $x * $x - $u)) -ne 0) {
+        $x = Get-EdMod ($x * $script:EdSqrtM1)
+    }
+    if ((Get-EdMod ($v * $x * $x - $u)) -ne 0) { return $null }
+
+    if (($x -band 1) -ne [int]$sign) {
+        $x = $script:EdP - $x
+    }
+    return New-EdPoint $x $y
+}
+
+function Write-EdPoint($Point) {
+    $zInverse = Get-EdInverse $Point.Z
+    $x = Get-EdMod ($Point.X * $zInverse)
+    $y = Get-EdMod ($Point.Y * $zInverse)
+    $bytes = Write-EdLittleEndian $y 32
+    if (($x -band 1) -eq 1) {
+        $bytes[31] = $bytes[31] -bor 0x80
+    }
+    return $bytes
+}
+
+function Get-EdBasePoint {
+    $encoded = [byte[]]@(
+        0x58, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66,
+        0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66
+    )
+    return Read-EdPoint $encoded
+}
+
+function Get-EdPublicKeyBytes([string]$Pem) {
+    # An ed25519 SubjectPublicKeyInfo ends with the 32 byte key, and nothing else about the
+    # DER matters here. The last 32 bytes of the decoded body are the key.
+    $body = ($Pem -split "`n" | Where-Object { $_ -notmatch '-----' }) -join ''
+    $der = [System.Convert]::FromBase64String($body.Trim())
+    $key = [byte[]]::new(32)
+    [Array]::Copy($der, $der.Length - 32, $key, 0, 32)
+    return $key
+}
+
+function Test-Ed25519Signature {
+    param(
+        [Parameter(Mandatory)][byte[]]$PublicKey,
+        # AllowEmptyCollection because RFC 8032's first test vector signs no bytes at all,
+        # and that vector is the one that catches arithmetic mistakes.
+        [Parameter(Mandatory)][AllowEmptyCollection()][byte[]]$Message,
+        [Parameter(Mandatory)][byte[]]$Signature
+    )
+
+    if ($PublicKey.Length -ne 32) { throw "an ed25519 public key is 32 bytes, this is $($PublicKey.Length)" }
+    if ($Signature.Length -ne 64) { throw "an ed25519 signature is 64 bytes, this is $($Signature.Length)" }
+
+    $rBytes = [byte[]]::new(32)
+    $sBytes = [byte[]]::new(32)
+    [Array]::Copy($Signature, 0, $rBytes, 0, 32)
+    [Array]::Copy($Signature, 32, $sBytes, 0, 32)
+
+    $s = Read-EdLittleEndian $sBytes
+    # A scalar past the group order is malleable, and refusing it is what the reference
+    # implementation does.
+    if ($s -ge $script:EdL) { return $false }
+
+    $publicPoint = Read-EdPoint $PublicKey
+    $rPoint = Read-EdPoint $rBytes
+    if ($null -eq $publicPoint -or $null -eq $rPoint) { return $false }
+
+    $hash = [System.Security.Cryptography.SHA512]::Create()
+    try {
+        $input = [byte[]]::new($rBytes.Length + $PublicKey.Length + $Message.Length)
+        [Array]::Copy($rBytes, 0, $input, 0, 32)
+        [Array]::Copy($PublicKey, 0, $input, 32, 32)
+        [Array]::Copy($Message, 0, $input, 64, $Message.Length)
+        $digest = $hash.ComputeHash($input)
+    }
+    finally {
+        $hash.Dispose()
+    }
+
+    $k = (Read-EdLittleEndian $digest) % $script:EdL
+
+    $left = Multiply-EdPoint (Get-EdBasePoint) $s
+    $right = Add-EdPoint $rPoint (Multiply-EdPoint $publicPoint $k)
+
+    $leftBytes = Write-EdPoint $left
+    $rightBytes = Write-EdPoint $right
+
+    for ($i = 0; $i -lt 32; $i++) {
+        if ($leftBytes[$i] -ne $rightBytes[$i]) { return $false }
+    }
+    return $true
+}
+
+# <<< ed25519
 
 $architecture = $env:PROCESSOR_ARCHITECTURE
 if ($architecture -ne 'AMD64' -and $architecture -ne 'x86_64') {
@@ -64,7 +302,11 @@ if (-not $version) {
     $version = $release.tag_name
 }
 
-$base = "https://github.com/$Repo/releases/download/$version"
+$base = if ($env:CUDAMGR_BASE_URL) {
+    $env:CUDAMGR_BASE_URL
+} else {
+    "https://github.com/$Repo/releases/download/$version"
+}
 $tempDir = Join-Path ([System.IO.Path]::GetTempPath()) ("cudamgr-" + [System.Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $tempDir -Force | Out-Null
 
@@ -90,29 +332,22 @@ try {
     }
 
     if ($signedRelease) {
-        $openssl = Get-Command openssl -ErrorAction SilentlyContinue
-        if ($openssl) {
-            Write-Info '  checking the release signature'
-            $sigPath = Join-Path $tempDir 'SHA256SUMS.sig'
-            try {
-                Invoke-WebRequest -Uri "$base/SHA256SUMS.sig" -OutFile $sigPath -UseBasicParsing
-            } catch {
-                Stop-WithError 'this release is signed and SHA256SUMS.sig could not be downloaded; refusing to install an unverified binary'
-            }
-            $pemPath = Join-Path $tempDir 'cudamgr-release.pem'
-            Set-Content -Path $pemPath -Value $ReleasePublicKey -Encoding Ascii
-            & $openssl.Source pkeyutl -verify -pubin -inkey $pemPath -rawin `
-                -in $sumsPath -sigfile $sigPath *> $null
-            if ($LASTEXITCODE -ne 0) {
-                Stop-WithError 'the signature on SHA256SUMS does not verify against the cudamgr release key; refusing to install'
-            }
-            Write-Info '  signature ok'
+        Write-Info '  checking the release signature'
+        $sigPath = Join-Path $tempDir 'SHA256SUMS.sig'
+        try {
+            Invoke-WebRequest -Uri "$base/SHA256SUMS.sig" -OutFile $sigPath -UseBasicParsing
+        } catch {
+            Stop-WithError 'this release is signed and SHA256SUMS.sig could not be downloaded; refusing to install an unverified binary'
         }
-        else {
-            Write-Warning ('openssl was not found, so the release signature could not be checked. ' +
-                'The checksum below proves the download arrived whole, not who published it. ' +
-                'Install Git for Windows and put its openssl on PATH to check the signature.')
+
+        $signatureOk = Test-Ed25519Signature `
+            -PublicKey (Get-EdPublicKeyBytes $ReleasePublicKey) `
+            -Message ([System.IO.File]::ReadAllBytes($sumsPath)) `
+            -Signature ([System.IO.File]::ReadAllBytes($sigPath))
+        if (-not $signatureOk) {
+            Stop-WithError 'the signature on SHA256SUMS does not verify against the cudamgr release key; refusing to install'
         }
+        Write-Info '  signature ok'
     }
 
     $expected = Get-Content $sumsPath |

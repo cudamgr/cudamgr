@@ -78,8 +78,8 @@ have_pwsh=0
 command -v pwsh >/dev/null 2>&1 && have_pwsh=1
 
 run_case() {
-    local name="$1" fxdir="$2"
-    shift 2
+    local name="$1" fxdir="$2" expect="$3"
+    shift 3
     local -a envs=("$@")
     local out="$work/out-$name" log="$work/log-$name.txt"
     rm -rf "$out" && mkdir -p "$out" && chmod 777 "$out"
@@ -106,22 +106,41 @@ run_case() {
 
     local installed refused=no
     installed="$(ls -A "$out" 2>/dev/null | wc -l)"
-    grep -qiE 'checksum mismatch|could not download SHA256SUMS|no entry for' "$log" && refused=yes
+    grep -qiE 'checksum mismatch|could not download SHA256SUMS|no entry for|signature' "$log" && refused=yes
 
     local verdict=FAIL
-    if [ "$rc" -ne 0 ] && [ "$refused" = yes ] && [ "$installed" -eq 0 ]; then
+    if [ "$expect" = install ]; then
+        # A signed release that verifies has to actually install; the refusal cases below
+        # prove the other direction, and a suite that only ever expects failure cannot tell
+        # a working check from one that rejects everything.
+        if [ "$rc" -eq 0 ] && [ "$installed" -gt 0 ] && grep -q 'signature ok' "$log"; then
+            verdict=PASS
+        fi
+    elif [ "$rc" -ne 0 ] && [ "$refused" = yes ] && [ "$installed" -eq 0 ]; then
         verdict=PASS
     fi
     printf '%-22s %s\n' "$name" "$verdict"
-    grep -iE 'checksum mismatch|could not download SHA256SUMS|no entry for' "$log" \
+    grep -iE 'checksum mismatch|could not download SHA256SUMS|no entry for|signature' "$log" \
         | head -1 | sed 's/^/    /'
     [ "$verdict" = PASS ]
 }
 
 failures=0
-run_case "corrupt asset" "$corrupt"          || failures=$((failures + 1))
-run_case "no SHA256SUMS" "$work/fx" NO_SUMS=1 || failures=$((failures + 1))
-run_case "no entry for asset" "$no_entry"    || failures=$((failures + 1))
+# 0.7.0 and later are signed, so the pinned version below is the first one that makes the
+# installer check the signature at all. The fixtures carry the release's own .sig.
+signed_sums="$work/tampered-sums"
+cp -r "$work/fx" "$signed_sums"
+printf 'x' >> "$signed_sums/SHA256SUMS"
+
+run_case "signed release installs" "$work/fx" install CUDAMGR_VERSION=v0.7.0 \
+    || failures=$((failures + 1))
+run_case "wrong signature" "$signed_sums" refuse CUDAMGR_VERSION=v0.7.0 \
+    || failures=$((failures + 1))
+run_case "missing signature" "$work/fx" refuse CUDAMGR_VERSION=v0.7.0 NO_SIG=1 \
+    || failures=$((failures + 1))
+run_case "corrupt asset" "$corrupt" refuse     || failures=$((failures + 1))
+run_case "no SHA256SUMS" "$work/fx" refuse NO_SUMS=1 || failures=$((failures + 1))
+run_case "no entry for asset" "$no_entry" refuse || failures=$((failures + 1))
 
 # Control: the untouched fixtures must install. Without it, the three refusals
 # above could be explained by a harness that never worked in the first place.

@@ -15,6 +15,7 @@
 #   INSTALLER             path to install.ps1 (default /work/install.ps1)
 #   CUDAMGR_INSTALL_DIR   where the installer should place the binary
 #   NO_SUMS               when set, downloading SHA256SUMS fails
+#   NO_SIG                when set, downloading SHA256SUMS.sig fails
 #   BAD_ASSET             when set, the served asset does not match its hash
 $ErrorActionPreference = 'Stop'
 
@@ -36,6 +37,7 @@ function Invoke-WebRequest {
     param($Uri, $OutFile, [switch]$UseBasicParsing)
     $name = Split-Path $Uri -Leaf
     if ($name -eq 'SHA256SUMS' -and $env:NO_SUMS) { throw "404 for $Uri" }
+    if ($name -eq 'SHA256SUMS.sig' -and $env:NO_SIG) { throw "404 for $Uri" }
     $src = Join-Path $fixtures $name
     if (-not (Test-Path $src)) { throw "404 for $Uri" }
     Copy-Item $src $OutFile
@@ -64,8 +66,9 @@ function Set-ItemProperty {
 # Both are read by the installer before it does anything.
 $env:PROCESSOR_ARCHITECTURE = 'AMD64'
 $env:CUDAMGR_INSTALL_DIR = $installDir
-$env:CUDAMGR_VERSION = ''
-# Keep the "latest release" path, which is what a user gets; the mock answers it.
+# A pinned version is left alone when the caller sets one, which is how the signed-release
+# cases run: they need a version at or above 0.7.0 for the installer to check a signature.
+# When it is unset, the mock API answers and the "latest release" path runs.
 
 & $installer
 

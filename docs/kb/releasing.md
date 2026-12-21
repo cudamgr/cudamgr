@@ -139,6 +139,7 @@ Three copies of one public key exist, and a test fails when they disagree:
 |---|---|---|
 | The binary | `PINNED_KEY_HEX` in `src/update/signature.rs` | `the_pinned_key_is_the_published_one`, which base64 decodes the PEM |
 | The shell installer | `RELEASE_PUBKEY` in `install.sh` | `tests/install-sh/run.sh`, "install.sh pins the key" |
+| The PowerShell installer | `$ReleasePublicKey` in `install.ps1` | the verifier is embedded between `# >>> ed25519` and `# <<< ed25519`; `tests/pwsh/run.sh` fails when that block differs from `tests/pwsh/ed25519.ps1`, which is the copy the RFC 8032 vectors run against |
 | The repository | `release-keys/cudamgr-release.pem` | both of the above |
 
 The private half is a GitHub Actions secret named `CUDAMGR_RELEASE_KEY`, and it exists in
