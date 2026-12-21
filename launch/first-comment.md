@@ -11,11 +11,15 @@ anything else. Product Hunt's own guidance treats a missing maker comment as a
 gap, and it is the only place on the page where a visitor hears from a person
 instead of a tagline.
 
-Written against **0.6.21**, which is what the listing ships. The version in this
-comment and the version `install.sh` resolves must be the same number, see the
-gate in the notes, and re-check it on the morning of the launch. It is also the one place the **setup action** gets
-explained, because the listing description is at its character limit and the
-action is the thing a working engineer will act on fastest.
+The paste body deliberately names **no CudaMgr version**, only the CUDA version the
+commands use, so a release between now and the launch cannot make it promise a build
+the installer will not serve. Only these notes carry a version, and they are for the
+maker: check them with `./scripts/check-launch.sh` on the morning of the launch. The
+last check, on 21 December, found `v0.6.22` in all four places.
+
+The comment is also the one place the **setup action** gets explained, because the
+listing description is at its character limit and the action is the thing a working
+engineer will act on fastest.
 
 ---
 

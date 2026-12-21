@@ -16,7 +16,7 @@ this date. Nothing here is copied from a previous audit.
 | That is the version the GitHub API calls latest | `curl -s .../releases/latest \| jq -r .tag_name` | `v0.6.21` |
 | That is the newest `CHANGELOG.md` entry | first `## [` heading | `## [0.6.21] - 2026-12-21` |
 | That is the crate version | `Cargo.toml` | `0.6.21` |
-| The maker comment names it | `launch/first-comment.md` | was `0.6.0`, corrected in this pass |
+| The maker comment names it | `launch/first-comment.md` | it names none on purpose now, only the CUDA version its commands use, so a release cannot make it stale |
 
 ## Claims in the copy
 
