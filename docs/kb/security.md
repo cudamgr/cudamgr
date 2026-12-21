@@ -151,7 +151,21 @@ An email in December 2026 flagged `src/config/session.rs` at line 950 as
 `format!()` handed to `sh -c`, and offered a 24 hour audit for $2,000. What was there:
 that line is inside `mod tests`, the string interpolates a path this process just
 created under `std::env::temp_dir()`, and it is not compiled into the shipped binary.
-`grep -rn "Command::new(" --include=*.rs src/` finds one shell, named above.
+
+Measured on 2026-12-22, rather than asserted, `grep -rn 'Command::new("' --include=*.rs
+src/` filtered to shells finds four:
+
+```
+src/cli/tests.rs:486:      Command::new("bash")    inside a test module
+src/config/session.rs:862: Command::new("pwsh")    inside a test module
+src/config/session.rs:1067 Command::new("bash")    inside a test module
+src/system/distro.rs:265:  Command::new("cmd")     production, allowlisted
+```
+
+The first three are there because the only way to test that a generated shell script
+parses is to hand it to a real shell. The fourth is `cmd /C ver`, where `ver` is a cmd
+built-in with no standalone binary and the arguments are a fixed literal. It is the one
+entry in `ALLOWED_LINES` in `tests/no_shell_test.rs`, with that reason attached.
 
 The reply did not argue. It named the line, the module it sits in, and
 `tests/no_shell_test.rs`, which is the standing answer to that class of report and was
