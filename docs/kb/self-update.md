@@ -83,6 +83,32 @@ Cleartext `http://` is refused for every host but loopback (`127.0.0.1`, `localh
 `[::1]`), which is where a test server or a sidecar container lives. Those have no
 certificate to present, and pointing at one is already a statement about who you trust.
 
+### Air-gapped updates
+
+A fleet with no route to GitHub can still update itself, as long as the mirror holds the
+release directory: name the release, point at the directory, and no request leaves the
+network.
+
+```sh
+# The base is the directory holding that release's assets: SHA256SUMS, SHA256SUMS.sig and
+# the binaries named in it.
+CUDAMGR_BASE_URL=https://mirror.internal/cudamgr/0.10.0 \
+  cudamgr update --yes --version v0.10.0
+
+# A check that never leaves the machine at all.
+cudamgr update --check --version v0.10.0
+```
+
+`--version` takes the tag as published (`v0.10.0`) or without the `v`. It also skips the
+`/releases/latest` lookup, which is the only part of this command that has to reach GitHub.
+The tag becomes a URL path, so it is validated against the alphabet releases use: a value
+with a slash, a `..` or a query is refused before any request is made.
+
+The signature is what makes this safe to offer. `SHA256SUMS.sig` is verified against the
+public key compiled into the running binary, so a mirror can withhold an update but cannot
+forge one. On the mirror path the checksum's job narrows to "arrived whole", and the
+signature keeps its own.
+
 `tests/update/run.sh` holds all of this still. It starts a local server over a fake release
 tree and drives the real binary, so each refusal is a claim with a command behind it:
 
@@ -93,6 +119,8 @@ tree and drives the real binary, so each refusal is a claim with a command behin
 | No `SHA256SUMS` at all | the same |
 | A correct digest | the binary is replaced, mode 755, and the new file runs |
 | `CUDAMGR_VERSION` older than the build | exit 0, "is the newest release", nothing written |
+| `--version v9.9.9` with no `CUDAMGR_VERSION` set | the same replacement path, driven by the flag |
+| `--version v9.9.9/../../etc/passwd` | exit non-zero, "not a release tag", no request |
 
 ## The signature comes first
 

@@ -195,6 +195,31 @@ else
     fi
 fi
 
+# The same happy path, with the tag given on the command line instead of through
+# CUDAMGR_VERSION. That is the spelling an air-gapped site uses, and it has to reach the
+# same code path as the environment variable the fixtures use.
+target="$(fresh_target flag)"
+out="$(env -u CUDAMGR_VERSION CUDAMGR_BASE_URL="http://127.0.0.1:$port/ok" \
+    "$target" update --yes --version v9.9.9 2>&1)"
+status=$?
+if [[ $status -ne 0 ]]; then
+    no "the tag can be given on the command line" "exit $status: $out"
+elif [[ "$("$target" 2>&1)" != "replaced-by-the-local-release" ]]; then
+    no "the tag can be given on the command line" "the file after update does not run the new content"
+else
+    ok "the tag can be given on the command line"
+fi
+
+# A tag that is not a tag must be refused before any request is made.
+target="$(fresh_target badtag)"
+out="$(env -u CUDAMGR_VERSION "$target" update --check --version 'v9.9.9/../../etc/passwd' 2>&1)"
+status=$?
+if [[ $status -ne 0 && "$out" == *"not a release tag"* ]]; then
+    ok "a tag that is a path is refused"
+else
+    no "a tag that is a path is refused" "exit $status: $out"
+fi
+
 # A pinned tag older than the running build must not be installed over it.
 target="$(fresh_target older)"
 out="$(CUDAMGR_VERSION=v0.0.1 CUDAMGR_BASE_URL="http://127.0.0.1:$port/ok" "$target" update --yes 2>&1)"

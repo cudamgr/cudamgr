@@ -579,3 +579,40 @@ fn a_mirror_host_appears_in_the_request_that_fails() {
 
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// Naming a release skips the GitHub lookup, which is what an air-gapped site needs.
+///
+/// The check is offline by construction: with `--version` there is no request to make,
+/// and `9.9.9` is newer than any build this test suite ships, so the answer is stable.
+#[test]
+fn update_check_off_a_named_release_needs_no_network() {
+    let output = cudamgr()
+        .args(["update", "--check", "--version", "9.9.9", "--json"])
+        .env_remove("CUDAMGR_VERSION")
+        // Any proxy would be used for a request this path must not make.
+        .env("HTTPS_PROXY", "http://127.0.0.1:9")
+        .env_remove("NO_PROXY")
+        .output()
+        .expect("run update --check --version");
+
+    assert!(output.status.success(), "got: {output:?}");
+    let stdout = stdout_of(&output);
+    let value: serde_json::Value =
+        serde_json::from_str(stdout.trim()).unwrap_or_else(|e| panic!("not one document: {e}"));
+    assert_eq!(value["command"], "update");
+    assert_eq!(value["data"]["update_available"], true, "got: {stdout}");
+    assert_eq!(value["data"]["latest"], "9.9.9", "got: {stdout}");
+}
+
+/// A tag that could choose a different URL path must be refused before any request.
+#[test]
+fn update_refuses_a_tag_that_is_a_path() {
+    let output = cudamgr()
+        .args(["update", "--check", "--version", "../../etc/passwd"])
+        .output()
+        .expect("run update --check");
+
+    assert!(!output.status.success(), "a path is not a release tag");
+    let text = format!("{}{}", stdout_of(&output), stderr_of(&output));
+    assert!(text.contains("not a release tag"), "got: {text}");
+}

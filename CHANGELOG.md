@@ -6,6 +6,27 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-21
+
+**Objective:** A machine with no route to GitHub updates itself from a mirror, and the signature still decides what runs.
+
+### Added
+
+- **`cudamgr update --version <TAG>` names the release to fetch, and skips the only
+  part of the command that has to reach GitHub.** `CUDAMGR_BASE_URL` already moved the
+  bytes; what was missing was a way to say which release, so an air-gapped fleet could
+  install toolkits from a mirror but never update the tool itself. The flag takes
+  `v0.10.0` or `0.10.0`, and `update --check --version` answers offline.
+- **The tag is validated before it becomes a URL path.** It arrives from a person or
+  from an installer's environment and is joined onto a base URL, so the accepted
+  alphabet is exactly what releases use: an optional `v`, then digits, letters, dots and
+  hyphens, starting with a digit. A slash, a `..` or a query is refused by name before
+  any request. `CUDAMGR_VERSION`, which `install.sh` and the update fixtures already
+  used, goes through the same check.
+- `docs/kb/self-update.md` gains an Air-gapped updates recipe and two rows in the case
+  table; `docs/kb/network.md` records that the update origin is a third mirror surface.
+  The README environment table lists `CUDAMGR_VERSION`.
+
 ## [0.9.0] - 2026-12-21
 
 **Objective:** A machine with no route to NVIDIA installs the same toolkits from a mirror the operator controls.

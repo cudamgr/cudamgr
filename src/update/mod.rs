@@ -79,6 +79,43 @@ fn pinned_tag() -> Option<String> {
         .map(|tag| tag.trim().to_string())
         .filter(|tag| !tag.is_empty())
 }
+
+/// Validate a release tag before it becomes a URL path.
+///
+/// The tag arrives from a person (`update --version`) or from an installer's
+/// environment (`CUDAMGR_VERSION`), and it is joined onto a base URL. A value with a
+/// slash or a `..` would choose a different path than the one meant, so the accepted
+/// alphabet is exactly what a release tag uses: an optional `v`, then digits, letters,
+/// dots and hyphens, and it must start with a digit.
+pub fn validate_tag(tag: &str) -> CudaMgrResult<String> {
+    let trimmed = tag.trim();
+    let body = trimmed.strip_prefix('v').unwrap_or(trimmed);
+    let starts_with_digit = body.chars().next().is_some_and(|c| c.is_ascii_digit());
+    let alphabet = body
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-');
+    if body.is_empty() || !starts_with_digit || !alphabet || body.contains("..") {
+        return Err(CudaMgrError::Cli(format!(
+            "'{}' is not a release tag. Use the tag as published, e.g. v0.9.0.",
+            trimmed
+        )));
+    }
+    Ok(format!("v{}", body))
+}
+
+/// The tag to update to: an explicit request first, then the installer's variable.
+///
+/// Both go through [`validate_tag`], because both end up in a URL path. An explicit
+/// request that is malformed is an error the caller reports; a malformed environment
+/// value is treated as absent, since the variable exists for scripts and installers
+/// and a bad value there should not be able to fail a command that would otherwise
+/// ask the network.
+fn requested_tag(explicit: Option<&str>) -> CudaMgrResult<Option<String>> {
+    match explicit {
+        Some(tag) => validate_tag(tag).map(Some),
+        None => Ok(pinned_tag().and_then(|tag| validate_tag(&tag).ok())),
+    }
+}
 const REDIRECT_URL: &str = "https://github.com/cudamgr/cudamgr/releases/latest";
 const API_URL: &str = "https://api.github.com/repos/cudamgr/cudamgr/releases/latest";
 
@@ -267,6 +304,16 @@ pub async fn latest_tag(client: &reqwest::Client) -> CudaMgrResult<String> {
 
 /// Answer "is there a newer one" without downloading a binary.
 pub async fn check(current: &str) -> Check {
+    check_with(current, None).await
+}
+
+/// `check`, with an optional explicit tag that skips the release lookup.
+///
+/// That is what an air-gapped site needs: with `CUDAMGR_BASE_URL` pointing at a local
+/// copy of the release assets, naming the tag means no request to GitHub at all, and the
+/// signature is still verified against the key compiled into this binary, so a mirror
+/// can withhold an update but cannot forge one.
+pub async fn check_with(current: &str, requested: Option<&str>) -> Check {
     let host_asset = asset_for_this_host();
     let mut check = Check {
         current: current.to_string(),
@@ -293,9 +340,10 @@ pub async fn check(current: &str) -> Check {
             return check;
         }
     };
-    let resolved = match pinned_tag() {
-        Some(tag) => Ok(tag),
-        None => latest_tag(&client).await,
+    let resolved = match requested_tag(requested) {
+        Ok(Some(tag)) => Ok(tag),
+        Ok(None) => latest_tag(&client).await,
+        Err(error) => Err(error),
     };
     match resolved {
         Ok(tag) => {
@@ -313,7 +361,16 @@ pub async fn check(current: &str) -> Check {
 /// `check_only` returns after the version comparison, which is what a script or a CI job
 /// wants: no 5 MB download, no replacement, one JSON document either way.
 pub async fn run(current: &str, check_only: bool) -> CudaMgrResult<Outcome> {
-    let found = check(current).await;
+    run_with(current, check_only, None).await
+}
+
+/// `run`, with an explicit tag that skips the release lookup. See [`check_with`].
+pub async fn run_with(
+    current: &str,
+    check_only: bool,
+    requested: Option<&str>,
+) -> CudaMgrResult<Outcome> {
+    let found = check_with(current, requested).await;
     let (Some(latest), Some(tag), Some(asset)) =
         (found.latest.clone(), found.tag.clone(), found.asset.clone())
     else {
@@ -507,6 +564,31 @@ fn replace(target: &Path, bytes: &[u8]) -> CudaMgrResult<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The tag becomes a URL path, so the accepted alphabet is the whole feature.
+    #[test]
+    fn a_release_tag_is_accepted_only_in_the_shape_releases_use() {
+        assert_eq!(validate_tag("0.9.0").unwrap(), "v0.9.0");
+        assert_eq!(validate_tag("v0.9.0").unwrap(), "v0.9.0");
+        assert_eq!(validate_tag(" v0.10.0-rc.1 ").unwrap(), "v0.10.0-rc.1");
+
+        for bad in [
+            "",
+            "v",
+            "release",
+            "v0.9.0/../../etc/passwd",
+            "../v0.9.0",
+            "v0..9",
+            "v0 9 0",
+            "0.9.0;rm -rf /",
+            "v0.9.0?x=1",
+        ] {
+            assert!(
+                validate_tag(bad).is_err(),
+                "'{bad}' must not become a URL path"
+            );
+        }
+    }
 
     #[test]
     fn versions_compare_numerically_not_lexically() {

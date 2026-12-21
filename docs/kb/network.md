@@ -64,6 +64,13 @@ Last error: Download failed: Fetch manifest: error sending request for url
 The second line is the point of the feature: the request went to the mirror, not to
 NVIDIA, and the failure says which host answered nothing.
 
+`cudamgr update` has a third origin, GitHub, and its own variable: `CUDAMGR_BASE_URL`
+points it at a release directory, and `--version` names the release so the
+`/releases/latest` lookup is skipped. A machine with no route out can therefore update
+itself from a mirror, and the ed25519 signature over `SHA256SUMS` is still checked
+against the key compiled into the binary, so a mirror can withhold an update but cannot
+forge one. The recipe is in [self-update.md](self-update.md).
+
 ## Proxies
 
 There is no proxy code in cudamgr. `reqwest` reads the usual environment

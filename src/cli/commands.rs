@@ -452,6 +452,20 @@ pub struct UpdateArgs {
     /// Replace the binary without asking
     #[arg(short, long)]
     pub yes: bool,
+
+    /// Release to update to, skipping the GitHub lookup (e.g. v0.9.0). Needed with a
+    /// mirror, and the only way to name a build on an air-gapped machine
+    #[arg(long, value_name = "TAG")]
+    pub version: Option<String>,
+}
+
+impl UpdateArgs {
+    pub fn validate(&self) -> CudaMgrResult<()> {
+        if let Some(tag) = &self.version {
+            crate::update::validate_tag(tag)?;
+        }
+        Ok(())
+    }
 }
 
 #[derive(clap::Args)]
@@ -610,7 +624,8 @@ impl Command {
             Command::Verify(args) => args.validate(),
             // `--check` and `--yes` are independent: asking to look and confirming a
             // replacement can be the same invocation, and there is nothing to reject.
-            Command::Update(_) => Ok(()),
+            // `--version` is validated, because it becomes a URL path.
+            Command::Update(args) => args.validate(),
             Command::Env(args) => args.validate(),
             Command::Current => Ok(()),
             Command::Pin(args) => args.validate(),
@@ -2814,7 +2829,7 @@ impl UpdateHandler {
         }
 
         if !self.args.check && !self.args.yes {
-            let found = crate::update::check(current).await;
+            let found = crate::update::check_with(current, self.args.version.as_deref()).await;
             if let Some(problem) = found.problem {
                 return Err(CudaMgrError::Cli(problem));
             }
@@ -2830,7 +2845,8 @@ impl UpdateHandler {
             }
         }
 
-        let outcome = crate::update::run(current, self.args.check).await?;
+        let outcome =
+            crate::update::run_with(current, self.args.check, self.args.version.as_deref()).await?;
 
         if crate::cli::json::enabled() {
             #[derive(serde::Serialize)]

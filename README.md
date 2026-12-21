@@ -154,7 +154,8 @@ write, it says so and points at `install.sh`.
 | `HTTPS_PROXY`, `NO_PROXY` | Honoured the way `curl` honours them |
 | `CUDAMGR_MIRROR` | Copy of `developer.download.nvidia.com` for CUDA and cuDNN, for machines with no route to NVIDIA |
 | `CUDAMGR_PYPI_MIRROR` | Copy of `pypi.nvidia.com` for TensorRT |
-| `CUDAMGR_BASE_URL` | `install.sh` downloads from a mirror instead of GitHub |
+| `CUDAMGR_BASE_URL` | `install.sh` and `cudamgr update` download from a mirror instead of GitHub |
+| `CUDAMGR_VERSION` | Name the release `install.sh` or `cudamgr update` fetches, skipping the lookup |
 
 ### Install profiles
 
