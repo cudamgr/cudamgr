@@ -257,6 +257,11 @@ fn offline_commands_emit_exactly_one_json_document() {
         vec!["list", "--json"],
         vec!["current", "--json"],
         vec!["doctor", "--json"],
+        // The three that accepted the flag and printed prose until 0.13.3: they are
+        // offline like the rest, so a CI job can gate on them without a network.
+        vec!["cudnn", "list", "--json"],
+        vec!["tensorrt", "list", "--json"],
+        vec!["logs", "--json"],
     ] {
         let label = args.join(" ");
         let output = run(&args);
@@ -279,6 +284,13 @@ fn offline_commands_emit_exactly_one_json_document() {
             value["command"],
             serde_json::Value::String(args[0].to_string()),
             "`cudamgr {label}` reported the wrong command name"
+        );
+
+        // The payload has to be there too: an envelope with `data: null` would parse
+        // and tell a caller nothing.
+        assert!(
+            !value["data"].is_null(),
+            "`cudamgr {label}` printed an envelope with no data:\n{stdout}"
         );
     }
 }

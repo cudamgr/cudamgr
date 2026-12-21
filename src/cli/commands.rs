@@ -1427,8 +1427,69 @@ impl CudnnHandler {
         Ok(())
     }
 
+    /// The machine-readable view of `cudnn list`.
+    ///
+    /// Same source as the table: the record beside each toolkit, never a guess from
+    /// file names. A toolkit with no cuDNN appears with a null version rather than
+    /// being omitted, so a caller can ask "is cuDNN in 12.6.3" and get a no instead of
+    /// an absent row that looks like a bug in their filter.
+    async fn emit_json(registry: &VersionRegistry) -> CudaMgrResult<()> {
+        use serde::Serialize;
+
+        #[derive(Serialize)]
+        struct Entry {
+            cuda_version: String,
+            path: String,
+            active: bool,
+            cudnn_version: Option<String>,
+            variant: Option<String>,
+            release_date: Option<String>,
+            files: usize,
+        }
+
+        let mut versions: Vec<&VersionInfo> = registry.versions.iter().collect();
+        versions.sort_by_key(|info| version_key(&info.version));
+
+        let mut entries = Vec::with_capacity(versions.len());
+        for info in versions {
+            let metadata = cudnn::read_metadata(&info.install_path)?;
+            entries.push(Entry {
+                cuda_version: info.version.clone(),
+                path: info.install_path.display().to_string(),
+                active: info.is_active,
+                cudnn_version: metadata.as_ref().map(|m| m.cudnn_version.clone()),
+                variant: metadata.as_ref().map(|m| m.variant.clone()),
+                release_date: metadata.as_ref().map(|m| m.release_date.clone()),
+                files: metadata.as_ref().map(|m| m.files.len()).unwrap_or(0),
+            });
+        }
+
+        #[derive(Serialize)]
+        struct Data {
+            installed: Vec<Entry>,
+            /// How many toolkits actually have cuDNN, which is the number a gate wants.
+            with_cudnn: usize,
+        }
+
+        let with_cudnn = entries
+            .iter()
+            .filter(|entry| entry.cudnn_version.is_some())
+            .count();
+        crate::cli::json::emit(
+            "cudnn",
+            Data {
+                installed: entries,
+                with_cudnn,
+            },
+        )
+    }
+
     async fn list() -> CudaMgrResult<()> {
         let registry = VersionRegistry::load_or_create().await?;
+
+        if crate::cli::json::enabled() {
+            return Self::emit_json(&registry).await;
+        }
 
         OutputFormatter::section("Installed cuDNN");
 
@@ -1781,8 +1842,68 @@ impl TensorrtHandler {
         Ok(())
     }
 
+    /// The machine-readable view of `tensorrt list`.
+    ///
+    /// `files` is `null` when no record exists, and a number when one does, because a
+    /// record written before 0.11.0 has a count but no names. Reporting that as `0`
+    /// would say "installed with nothing in it", which is a different and wrong claim.
+    async fn emit_json(registry: &VersionRegistry) -> CudaMgrResult<()> {
+        use serde::Serialize;
+
+        #[derive(Serialize)]
+        struct Entry {
+            cuda_version: String,
+            path: String,
+            active: bool,
+            tensorrt_version: Option<String>,
+            platform_tag: Option<String>,
+            files: Option<usize>,
+            /// Whether `tensorrt remove` can work from this record.
+            removable: bool,
+        }
+
+        let mut versions: Vec<&VersionInfo> = registry.versions.iter().collect();
+        versions.sort_by_key(|info| version_key(&info.version));
+
+        let mut entries = Vec::with_capacity(versions.len());
+        for info in versions {
+            let metadata = tensorrt::read_metadata(&info.install_path)?;
+            entries.push(Entry {
+                cuda_version: info.version.clone(),
+                path: info.install_path.display().to_string(),
+                active: info.is_active,
+                tensorrt_version: metadata.as_ref().map(|m| m.tensorrt_version.clone()),
+                platform_tag: metadata.as_ref().map(|m| m.platform_tag.clone()),
+                files: metadata.as_ref().map(|m| m.files),
+                removable: metadata.as_ref().is_some_and(|m| !m.file_names.is_empty()),
+            });
+        }
+
+        #[derive(Serialize)]
+        struct Data {
+            installed: Vec<Entry>,
+            with_tensorrt: usize,
+        }
+
+        let with_tensorrt = entries
+            .iter()
+            .filter(|entry| entry.tensorrt_version.is_some())
+            .count();
+        crate::cli::json::emit(
+            "tensorrt",
+            Data {
+                installed: entries,
+                with_tensorrt,
+            },
+        )
+    }
+
     async fn list() -> CudaMgrResult<()> {
         let registry = VersionRegistry::load_or_create().await?;
+
+        if crate::cli::json::enabled() {
+            return Self::emit_json(&registry).await;
+        }
 
         OutputFormatter::section("Installed TensorRT");
 
@@ -3390,10 +3511,63 @@ impl LogsHandler {
     }
 }
 
+impl LogsHandler {
+    /// The machine-readable view of `logs`.
+    ///
+    /// `exists: false` is a legitimate answer, not a failure: a fresh install has not
+    /// logged anything yet, and a caller that treated a missing file as an error would
+    /// fail on the state most likely to be healthy. `lines` is always present so a jq
+    /// filter never has to distinguish "absent" from "empty".
+    fn emit_json(args: &LogsArgs) -> CudaMgrResult<()> {
+        use serde::Serialize;
+
+        #[derive(Serialize)]
+        struct Data {
+            path: String,
+            exists: bool,
+            bytes: u64,
+            lines: Vec<String>,
+        }
+
+        let path = crate::logging::log_path();
+        let body = match std::fs::read_to_string(&path) {
+            Ok(body) => Some(body),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+            Err(error) => {
+                return Err(CudaMgrError::Cli(format!(
+                    "Cannot read {}: {}",
+                    path.display(),
+                    error
+                )))
+            }
+        };
+
+        let lines = body
+            .as_deref()
+            // `tail_lines` already returns owned strings, so this is a move, not a copy.
+            .map(|body| crate::logging::tail_lines(body, args.lines))
+            .unwrap_or_default();
+
+        crate::cli::json::emit(
+            "logs",
+            Data {
+                path: path.display().to_string(),
+                exists: body.is_some(),
+                bytes: body.as_ref().map(|b| b.len() as u64).unwrap_or(0),
+                lines,
+            },
+        )
+    }
+}
+
 #[async_trait]
 impl CommandHandler for LogsHandler {
     async fn execute(&self) -> CudaMgrResult<()> {
         let path = crate::logging::log_path();
+
+        if crate::cli::json::enabled() {
+            return Self::emit_json(&self.args);
+        }
 
         if self.args.path {
             println!("{}", path.display());

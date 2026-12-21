@@ -240,10 +240,41 @@ sentence the text view prints. "set by `cudamgr use`", "pinned by
 /path/.cuda-version", or "specified on the command line", so the two views cannot
 disagree about *why* a version won.
 
+### `cudnn list`
+
+`{ installed: [{ cuda_version, path, active, cudnn_version, variant, release_date, files }],
+with_cudnn }`.
+
+The source is the record beside each toolkit, never a guess from file names, which is the
+same rule the table follows. A toolkit **without** cuDNN appears with `cudnn_version: null`
+rather than being left out, so a gate can ask "does 12.6.3 have cuDNN" and get `false`
+instead of an absent row that looks like a broken filter. `with_cudnn` is the count, which is
+the one number a build script usually wants.
+
+### `tensorrt list`
+
+`{ installed: [{ cuda_version, path, active, tensorrt_version, platform_tag, files,
+removable }], with_tensorrt }`.
+
+`files` is `null` when there is no record and a number when there is. A record written before
+0.11.0 has a count but no names, so `removable` is the field that answers "will
+`tensorrt remove` work here": reporting that state as `files: 0` would claim an install with
+nothing in it, which is a different and wrong statement.
+
+### `logs`
+
+`{ path, exists, bytes, lines: [..] }`.
+
+`exists: false` with `ok: true` is correct for a fresh install that has not logged anything
+yet, so a caller should read `exists` rather than infer from the exit code. `lines` is always
+present, so a filter never has to tell absent from empty. `--path` does not add a field:
+`path` is always there, and the flag only decides which text view prints.
+
 ## Commands not yet covered
 
-`install`, `cudnn`, `use`, `uninstall`, `download`, `env`, `pin`, `init`, `logs`
-accept the flag (it is global) but still print prose. They already route their
+`install`, `use`, `uninstall`, `download`, `env`, `pin`, `init`
+accept the flag (it is global) but still print prose. `cudnn list`, `tensorrt list` and
+`logs` were on this list until 0.13.3. They already route their
 human lines through `outln!` in `src/cli/output.rs`, so the conversion is
 mechanical: gather the facts, derive a `Serialize` struct, call
 `json::emit("<command>", payload)`. Keep the payload **in the same order as the

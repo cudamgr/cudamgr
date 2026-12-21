@@ -15,10 +15,19 @@ per shell or per project, in one second, without root, with SHA256 verification 
   <img src="assets/demo/switch.gif" alt="Two repositories pinned to different CUDA versions; nvcc reports 11.8 and then 12.6 as you cd between them" width="880">
 </p>
 
+The transcripts below are trimmed: the per-artifact download lines and the checks that passed
+are elided, the wording is the binary's own.
+
 ```console
 $ cudamgr doctor
-  GPU: RTX 4090 (Compute 8.9)
-  Driver: ✅ NVIDIA 590.48, supports CUDA up to 13.1
+=== CUDA System Compatibility Summary ===
+
+Status: ✅ Compatible
+
+System Information:
+  OS: Ubuntu 24.04
+  GPU: NVIDIA GeForce RTX 4090 (Compute 8.9)
+  Driver: ✅ NVIDIA 590.48 — supports CUDA up to 13.1
   Compiler: ✅ GCC 13.2
   Storage: 412 GB available
 

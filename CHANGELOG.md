@@ -6,6 +6,32 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.13.3] - 2026-12-22
+
+**Objective:** Make `--json` mean the same thing on the three commands that accepted the flag and printed a table instead.
+
+### Fixed
+
+- **`cudnn list --json`, `tensorrt list --json` and `logs --json` printed prose.** The flag
+  is global, so it was accepted everywhere, and the schema page listed these three as not yet
+  covered. A CI job asking `cudamgr cudnn list --json | jq` got a parse error, which is the
+  failure mode the one-document rule exists to prevent.
+
+  Each now emits a document from the same source as its table:
+
+  ```
+  cudnn list     { installed: [..], with_cudnn }
+  tensorrt list  { installed: [..], with_tensorrt }
+  logs           { path, exists, bytes, lines }
+  ```
+
+  Two decisions are load bearing. A toolkit without the add-on appears with a null version
+  rather than being omitted, so a gate gets `false` instead of an absent row. And
+  `tensorrt list` carries `removable`, because a record written before 0.11.0 has a file
+  count but no names, and `files: 0` would claim an install with nothing in it.
+
+  `docs/kb/json-schema.md` documents all three and drops them from the not-yet-covered list.
+
 ## [0.13.2] - 2026-12-22
 
 **Objective:** Give TensorRT the same replacement cleanup cuDNN got, so swapping a version stops leaving the old libraries on disk.
