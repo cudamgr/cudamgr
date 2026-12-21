@@ -106,12 +106,23 @@ Nothing in this repository can fix an upstream range. What it can do is not be s
 
 ## Follow-ups this page is tracking
 
-- **`winreg` 0.50.0 keeps `windows-sys` 0.48.0 in the tree**, which is the only reason
-  four copies of that crate are compiled on Windows. A bump would remove one of them. It
-  is not done yet because the code path it feeds, Visual Studio and registry detection, is
-  Windows only and cannot be verified on the Linux host this was written on. The recipe
-  exists: bump, release, then dispatch `windows-binary`, which runs the published `.exe`
-  under Wine and would catch a regression there.
+- **`winreg` 0.50.0 was the last thing keeping `windows-sys` 0.48.0 in the tree, and it is
+  gone.** 0.56.0 asks for `>=0.59, <=0.61`, which resolves to the 0.61.1 this project
+  already compiles, so one copy of that crate and the four `windows_*` architecture
+  crates it carried left the lock. Package count went from 258 to 249.
+
+  The bump is not a version number change with a shrug. The one breaking change that
+  touched this code is `RegValue.bytes` becoming `Cow<[u8]>`, so `src/config/path.rs`
+  hands over its buffer instead of a `Vec`. The function that mattered,
+  `set_raw_value`, is byte identical across the two versions apart from the pointer cast,
+  which is why the expandable `PATH` write keeps working. That claim is checked in CI on
+  `windows-latest` by `tests/windows-path/run.ps1`, which seeds a `%VAR%` entry in the real
+  user `PATH`, writes it back, and restores what was there. It cannot be checked on this
+  Linux host and does not claim to be.
+
+  What is left is `windows-sys` 0.52.0, pulled in by `ring` (through `rustls`) and by
+  `nu-ansi-term` (through `tracing-subscriber`). Neither is removable from here and neither
+  is worth a patch.
 
 ## When a new advisory lands
 

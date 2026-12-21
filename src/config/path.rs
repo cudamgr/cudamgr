@@ -54,7 +54,9 @@ fn write_user_path(env: &winreg::RegKey, value: &str, was_expandable: bool) -> s
         env.set_raw_value(
             "Path",
             &RegValue {
-                bytes,
+                // winreg 0.56 borrows the bytes instead of owning them, so the
+                // buffer this function built is handed over rather than cloned.
+                bytes: std::borrow::Cow::Owned(bytes),
                 vtype: REG_EXPAND_SZ,
             },
         )
