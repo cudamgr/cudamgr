@@ -12,13 +12,25 @@
 #   CUDAMGR_LIBC      musl (default) or gnu
 #   CUDAMGR_BASE_URL  download root, for a mirror or an air-gapped install.
 #                     It replaces https://github.com/<repo>/releases/download/<version>
-#                     and must serve `<asset>` and `SHA256SUMS` side by side. The
-#                     checksum is still verified: a mirror cannot opt out of it.
+#                     and must serve `<asset>`, `SHA256SUMS` and `SHA256SUMS.sig` side by
+#                     side. The signature is still verified: a mirror cannot opt out of it.
+#   CUDAMGR_RELEASE_PUBKEY  PEM of the key that signs SHA256SUMS. Only useful when a fleet
+#                     mirrors releases and signs them with its own key; the default is the
+#                     cudamgr key below, and replacing it means trusting a different
+#                     publisher, which is a decision, not a setting.
 
 set -eu
 
 REPO="cudamgr/cudamgr"
 BIN_NAME="cudamgr"
+
+# The release signing key. Ed25519, so this is the whole of it: 32 bytes in a PEM
+# wrapper. Pinned here, in the binary (src/update/signature.rs) and in
+# release-keys/cudamgr-release.pem, and a test fails when the three disagree, because the
+# worst outcome available is a signature that verifies against nothing we publish.
+RELEASE_PUBKEY="${CUDAMGR_RELEASE_PUBKEY:------BEGIN PUBLIC KEY-----
+MCowBQYDK2VwAyEAFIV0ajeE7BkNuLvTX4FIFH9CaHG6ykoAeXkSvURgjYE=
+-----END PUBLIC KEY-----}"
 INSTALL_DIR="${CUDAMGR_INSTALL_DIR:-$HOME/.local/bin}"
 
 info() { printf '%s\n' "$*" >&2; }
@@ -100,28 +112,61 @@ asset="${BIN_NAME}-${target}"
 tmp_dir="$(mktemp -d)"
 trap 'rm -rf "$tmp_dir"' EXIT INT TERM
 
+# 0.7.0 is the first release with a signature. Everything older has no .sig asset and
+# pinning one of those has to keep working, so the requirement starts there.
+needs_signature() {
+    awk -v a="$1" -v b="0.7.0" 'BEGIN {
+        sub(/^v/, "", a)
+        split(a, x, "[.-]"); split(b, y, ".")
+        for (i = 1; i <= 3; i++) {
+            if (x[i] + 0 > y[i] + 0) exit 0
+            if (x[i] + 0 < y[i] + 0) exit 1
+        }
+        exit 0
+    }'
+}
+
+# Verification is mandatory: a version manager must not install unverified bytes. The sums
+# come first, because the digest inside them is worth nothing until the file itself is
+# known to be ours. A digest and the binary it describes travel together, so a host that
+# can serve one can serve the other; only the signature breaks that.
+info "Verifying the download..."
+if download "${base}/SHA256SUMS" "${tmp_dir}/SHA256SUMS" 2>/dev/null; then
+    if needs_signature "$version"; then
+        info "  checking the release signature"
+        command -v openssl >/dev/null 2>&1 \
+            || fail "openssl is needed to verify the release signature. Install it, or pin a release before 0.7.0 with CUDAMGR_VERSION."
+        printf '%s\n' "$RELEASE_PUBKEY" > "${tmp_dir}/cudamgr-release.pem"
+        download "${base}/SHA256SUMS.sig" "${tmp_dir}/SHA256SUMS.sig" 2>/dev/null \
+            || fail "this release is signed and ${base}/SHA256SUMS.sig could not be downloaded; refusing to install an unverified binary"
+        openssl pkeyutl -verify -pubin -inkey "${tmp_dir}/cudamgr-release.pem" -rawin \
+            -in "${tmp_dir}/SHA256SUMS" -sigfile "${tmp_dir}/SHA256SUMS.sig" >/dev/null 2>&1 \
+            || fail "the signature on SHA256SUMS does not verify against the cudamgr release key; refusing to install"
+        info "  signature ok"
+    fi
+    expected="$(awk -v want="${asset}" '$2 == want { print $1 }' "${tmp_dir}/SHA256SUMS" | head -n 1)"
+    [ -n "$expected" ] || fail "SHA256SUMS has no entry for ${asset}"
+    if command -v sha256sum >/dev/null 2>&1; then
+        hash_file() { sha256sum "$1" | awk '{ print $1 }'; }
+    elif command -v shasum >/dev/null 2>&1; then
+        hash_file() { shasum -a 256 "$1" | awk '{ print $1 }'; }
+    else
+        fail "no sha256sum or shasum available to verify the download"
+    fi
+else
+    fail "could not download SHA256SUMS; refusing to install an unverified binary"
+fi
+
 info "Downloading ${BIN_NAME} ${version} (${target})..."
 download "${base}/${asset}" "${tmp_dir}/${asset}" \
     || fail "download failed: ${base}/${asset}"
 
-# Verification is mandatory: a version manager must not install unverified bytes.
-info "Verifying checksum..."
-if download "${base}/SHA256SUMS" "${tmp_dir}/SHA256SUMS" 2>/dev/null; then
-    expected="$(awk -v want="${asset}" '$2 == want { print $1 }' "${tmp_dir}/SHA256SUMS" | head -n 1)"
-    [ -n "$expected" ] || fail "SHA256SUMS has no entry for ${asset}"
-    if command -v sha256sum >/dev/null 2>&1; then
-        actual="$(sha256sum "${tmp_dir}/${asset}" | awk '{ print $1 }')"
-    elif command -v shasum >/dev/null 2>&1; then
-        actual="$(shasum -a 256 "${tmp_dir}/${asset}" | awk '{ print $1 }')"
-    else
-        fail "no sha256sum or shasum available to verify the download"
-    fi
-    [ "$expected" = "$actual" ] || fail "checksum mismatch for ${asset}
+# The expected digest came from sums whose signature was checked above, not from a fresh
+# copy of them, so this comparison is against something cudamgr signed.
+actual="$(hash_file "${tmp_dir}/${asset}" 2>/dev/null)"
+[ "$expected" = "$actual" ] || fail "checksum mismatch for ${asset}
   expected ${expected}
   actual   ${actual}"
-else
-    fail "could not download SHA256SUMS; refusing to install an unverified binary"
-fi
 
 mkdir -p "$INSTALL_DIR"
 mv "${tmp_dir}/${asset}" "${INSTALL_DIR}/${BIN_NAME}"

@@ -7,3 +7,6 @@
 .DS_Store
 plan.md
 .firecrawl/
+
+# Release signing keys never live in the working tree.
+*.key

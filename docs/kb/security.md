@@ -160,3 +160,36 @@ that runs on every `cargo test`, instead of a paragraph a reviewer has to trust.
 
 The lesson is not that the report was wrong. It is that until that day, nothing stopped
 the same pattern from landing one file over, in code that *does* ship.
+
+## Who signed this
+
+The checksum was never an authenticity check and the docs used to imply otherwise. It
+proves a file arrived whole; it does not prove who wrote it, because `SHA256SUMS` sits
+beside the binary and anyone who can serve one can serve both. For a tool that downloads
+and runs a compiler, that gap is the one worth closing first.
+
+Every release from 0.7.0 carries `SHA256SUMS.sig`, a detached ed25519 signature over the
+exact bytes of `SHA256SUMS`. The public key is compiled into the binary
+(`src/update/signature.rs`), embedded in `install.sh` and `install.ps1`, and published at
+`release-keys/cudamgr-release.pem`. `tests/release_objective_test.rs` cannot catch a key
+typo, so two tests do: the Rust test decodes the PEM and compares it with the constant, and
+`tests/install-sh/run.sh` compares the PEM with the text embedded in the installer.
+
+What it does not cover:
+
+- **A binary that is already replaced.** The trust root ships inside the programme, so
+  whoever can replace the binary you run does not need to forge anything. The signature
+  protects the _next_ download, which is the one that has not happened yet.
+- **Windows without openssl.** `install.ps1` checks the signature when it finds `openssl`
+  on `PATH` (Git for Windows ships one) and otherwise prints a warning naming what it could
+  not check. .NET has no ed25519, so the honest options were a warning or a bundled
+  verifier, and the warning is what shipped. `cudamgr update` on Windows does verify,
+  because that path is the Rust binary.
+- **A mirror that signs with its own key.** That is a supported deployment, not a hole:
+  `CUDAMGR_TRUSTED_KEY` (binary) and `CUDAMGR_RELEASE_PUBKEY` (installers) say who you
+  trust. Setting them is a decision about the publisher, so they are documented rather than
+  advertised.
+- **The NVIDIA toolchain itself.** Everything below this line is verified against the
+  digests NVIDIA publishes in its redist manifests, which is a different chain of trust and
+  the strongest one available: their manifest, their bytes, and no cudamgr key in the
+  middle.

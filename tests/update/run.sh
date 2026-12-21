@@ -11,6 +11,12 @@
 #
 # Every refusal case also compares the digest of the target before and after: an updater
 # that reports a refusal and quietly half-writes is worse than one that does not check.
+#
+# Since 0.7.0 the release has to be signed, so this generates a throwaway ed25519 key,
+# signs its fake SHA256SUMS with it, and hands the binary the public half through
+# `CUDAMGR_TRUSTED_KEY`. That is the same seam a fleet with its own mirror uses. The
+# cases that matter now are the ones where the signature is absent, wrong, or from
+# another key, because those are the states a hostile mirror would be in.
 set -uo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -22,6 +28,10 @@ if [[ ! -x "$bin" ]]; then
 fi
 if ! command -v python3 >/dev/null 2>&1; then
     echo "error: python3 is needed to serve the fake release" >&2
+    exit 2
+fi
+if ! command -v openssl >/dev/null 2>&1; then
+    echo "error: openssl is needed to sign the fake release" >&2
     exit 2
 fi
 
@@ -47,6 +57,21 @@ chmod 755 "$work/www/ok/$asset"
 good_digest="$(sha256sum "$work/www/ok/$asset" | awk '{print $1}')"
 printf '%s  %s\n' "$good_digest" "$asset" > "$work/www/ok/SHA256SUMS"
 
+# The signing key for this run, and the two ways a release can be signed badly.
+openssl genpkey -algorithm ed25519 -out "$work/release.key" 2>/dev/null
+openssl pkey -in "$work/release.key" -pubout -out "$work/release.pem"
+CUDAMGR_TRUSTED_KEY="$(openssl pkey -in "$work/release.key" -pubout -outform DER |
+    tail -c 32 | od -An -tx1 | tr -d ' \n')"
+export CUDAMGR_TRUSTED_KEY
+
+# A second key, for a signature that is real but not ours.
+openssl genpkey -algorithm ed25519 -out "$work/other.key" 2>/dev/null
+
+sign() {
+    openssl pkeyutl -sign -inkey "${2:-$work/release.key}" -rawin \
+        -in "$1/SHA256SUMS" -out "$1/SHA256SUMS.sig" 2>/dev/null
+}
+
 # A digest that is well formed and wrong.
 mkdir -p "$work/www/bad-digest"
 cp "$work/www/ok/$asset" "$work/www/bad-digest/$asset"
@@ -60,6 +85,31 @@ printf '%s  %s\n' "$good_digest" "cudamgr-aarch64-unknown-linux-musl" > "$work/w
 # No sums file at all.
 mkdir -p "$work/www/no-sums"
 cp "$work/www/ok/$asset" "$work/www/no-sums/$asset"
+
+# Sums and a correct digest, but nothing signs them.
+mkdir -p "$work/www/unsigned"
+cp "$work/www/ok/$asset" "$work/www/unsigned/$asset"
+cp "$work/www/ok/SHA256SUMS" "$work/www/unsigned/SHA256SUMS"
+
+# A signature from a key this build does not trust.
+mkdir -p "$work/www/other-key"
+cp "$work/www/ok/$asset" "$work/www/other-key/$asset"
+cp "$work/www/ok/SHA256SUMS" "$work/www/other-key/SHA256SUMS"
+
+# Every case that has sums gets a signature over exactly those bytes.
+for dir in ok bad-digest no-entry; do
+    sign "$work/www/$dir"
+done
+sign "$work/www/other-key" "$work/other.key"
+
+# A real signature that no longer matches the sums beside it, which is what a release
+# modified after signing looks like. Built after signing on purpose: signing the tampered
+# bytes would make the case pass for the wrong reason.
+mkdir -p "$work/www/bad-signature"
+cp "$work/www/ok/$asset" "$work/www/bad-signature/$asset"
+cp "$work/www/ok/SHA256SUMS" "$work/www/bad-signature/SHA256SUMS"
+cp "$work/www/ok/SHA256SUMS.sig" "$work/www/bad-signature/SHA256SUMS.sig"
+printf 'x' >> "$work/www/bad-signature/SHA256SUMS"
 
 port="$(python3 - <<'PY'
 import socket
@@ -123,6 +173,9 @@ expect_refusal() {
 }
 
 expect_refusal "a wrong digest is refused and nothing changes" bad-digest "checksum mismatch" "$(fresh_target bad)"
+expect_refusal "sums with no signature are refused" unsigned "SHA256SUMS.sig" "$(fresh_target unsigned)"
+expect_refusal "a signature over different bytes is refused" bad-signature "does not verify" "$(fresh_target badsig)"
+expect_refusal "a signature from an untrusted key is refused" other-key "does not verify" "$(fresh_target otherkey)"
 expect_refusal "SHA256SUMS with no line for this asset is refused" no-entry "no entry" "$(fresh_target noentry)"
 expect_refusal "a missing SHA256SUMS is refused" no-sums "SHA256SUMS" "$(fresh_target nosums)"
 

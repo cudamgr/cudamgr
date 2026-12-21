@@ -94,11 +94,28 @@ tree and drives the real binary, so each refusal is a claim with a command behin
 | A correct digest | the binary is replaced, mode 755, and the new file runs |
 | `CUDAMGR_VERSION` older than the build | exit 0, "is the newest release", nothing written |
 
+## The signature comes first
+
+Since 0.7.0 the updater fetches `SHA256SUMS`, then `SHA256SUMS.sig`, verifies the second
+over the first, and only then reads a digest out of it. The order matters: a digest read
+from an unverified file is a number the attacker chose.
+
+The key is `PINNED_KEY_HEX` in `src/update/signature.rs`, and `CUDAMGR_TRUSTED_KEY`
+replaces it with 64 hex characters. The tests drive that seam: `tests/update/run.sh`
+generates a throwaway key with openssl, signs its fake releases, and expects the binary to
+refuse sums with no signature, a signature over other bytes, and a signature from a key it
+does not trust. All three leave the target byte for byte identical and no temp file behind.
+
+The practical consequence for a mirror: it must carry the `.sig` files beside the assets.
+A mirror that predates 0.7.0 will fail with a message naming `SHA256SUMS.sig`, which is the
+message its operator needs.
+
 ## Where the code is
 
 | File | Responsibility |
 |---|---|
-| `src/update/mod.rs` | Tag resolution, version comparison, asset choice, checksum matching, atomic replacement |
+| `src/update/mod.rs` | Tag resolution, version comparison, asset choice, signature check, checksum matching, atomic replacement |
+| `src/update/signature.rs` | The pinned key, hex decoding, ed25519 verification |
 | `src/cli/commands.rs` (`UpdateHandler`) | The prompt, the JSON document, and the refusal in machine mode |
 
 The `upstream` workflow does not exercise `update`, on purpose: it runs against `main`, and

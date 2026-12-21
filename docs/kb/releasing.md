@@ -51,11 +51,19 @@ shipping a release with no binaries.
 |---|---|---|
 | `x86_64-unknown-linux-gnu` | `cudamgr-x86_64-unknown-linux-gnu` | `.tar.gz` |
 | `x86_64-unknown-linux-musl` | `cudamgr-x86_64-unknown-linux-musl` | `.tar.gz` |
+| `aarch64-unknown-linux-musl` | `cudamgr-aarch64-unknown-linux-musl` | `.tar.gz` |
 | `x86_64-pc-windows-msvc` | `cudamgr-x86_64-pc-windows-msvc.exe` | `.zip` |
 
 Names come from the matrix and the archive format is chosen by whether the name ends in
 `.exe`. `SHA256SUMS` is generated in the publish job with `sha256sum cudamgr-*`, so it covers
-the six binaries and archives and not itself.
+the eight binaries and archives and not itself.
+
+`SHA256SUMS.sig` is generated next, over the exact bytes of that file, and is the tenth
+asset. From 0.7.0 on, both installers and `cudamgr update` refuse a release that has no
+signature or one that does not verify, so a release whose signing step failed is not
+shippable. The job checks the signature against `release-keys/cudamgr-release.pem` before
+publishing, because a secret that is a different key would produce a release nobody can
+install, and the first person to notice would be a user.
 
 **What is inside an archive:** two members, `cudamgr` (`cudamgr.exe` on Windows) and
 `LICENSE`. Not the asset name. `tar xzf cudamgr-x86_64-unknown-linux-musl.tar.gz` used to
@@ -123,6 +131,27 @@ installer installed a binary that failed `install 11.8 --minimal` at component 2
 `Copy: Permission denied` (`docs/audits/release-v0.1.1.md`, B1 and §4). A draft is
 invisible to the only mechanism the README documents.
 
+## The signing key
+
+Three copies of one public key exist, and a test fails when they disagree:
+
+| Copy | Path | Checked by |
+|---|---|---|
+| The binary | `PINNED_KEY_HEX` in `src/update/signature.rs` | `the_pinned_key_is_the_published_one`, which base64 decodes the PEM |
+| The shell installer | `RELEASE_PUBKEY` in `install.sh` | `tests/install-sh/run.sh`, "install.sh pins the key" |
+| The repository | `release-keys/cudamgr-release.pem` | both of the above |
+
+The private half is a GitHub Actions secret named `CUDAMGR_RELEASE_KEY`, and it exists in
+exactly two places: that secret and the machine that generated it. It is not in the
+repository, not in a release asset and not in a backup with a friendly name. Losing it means
+rotating, which means shipping one release that trusts both keys, because a binary can only
+verify releases signed by a key it already knows. `tests/update/run.sh` exercises that seam
+with `CUDAMGR_TRUSTED_KEY`, which is also what a fleet that signs its own mirror would use.
+
+`openssl` is the signer, not a bespoke tool: `pkeyutl -sign -rawin` over the sums file, which
+is 64 bytes of ed25519. Verification is the same command with `-verify`, so a user can check
+a release by hand without installing anything first.
+
 ## Post-release verification
 
 Run these in order after the workflow finishes; each line says what a healthy release
@@ -130,19 +159,24 @@ prints. The expected strings marked *measured* are from the v0.1.1 verification 
 Arch x86_64, 2026-12-19; the rest are derived from the code cited beside them.
 
 ```sh
-# 1. The release is public and complete. Expect isDraft=false, 7 assets.
-gh release view v0.1.1 --json isDraft,assets
+# 1. The release is public and complete. Expect isDraft=false, 10 assets.
+gh release view v0.7.0 --json isDraft,assets
 
 # 2. Anonymous download works. Expect 200; 404 means it is still a draft.
 curl -s -o /dev/null -w '%{http_code}\n' -L \
   https://github.com/cudamgr/cudamgr/releases/download/v0.1.1/cudamgr-x86_64-unknown-linux-musl
 
-# 3. Checksums verify. Expect six "OK" lines and exit 0.        [measured, audit §2b]
+# 3. Checksums verify. Expect eight "OK" lines and exit 0.
 sha256sum -c SHA256SUMS
+
+# 4. The signature verifies against the key in the repository. Expect "Verified Successfully".
+gh release download v0.7.0 -p SHA256SUMS -p SHA256SUMS.sig
+openssl pkeyutl -verify -pubin -inkey release-keys/cudamgr-release.pem \
+  -rawin -in SHA256SUMS -sigfile SHA256SUMS.sig
 ```
 
 ```sh
-# 4. Install from scratch, isolated from your real profile.
+# 5. Install from scratch, isolated from your real profile.
 export HOME=/var/tmp/cm-verify/home XDG_DATA_HOME=/var/tmp/cm-verify/xdg-data
 curl -fsSL https://raw.githubusercontent.com/cudamgr/cudamgr/main/install.sh | sh
 # Expect: "Downloading cudamgr v0.1.1 (x86_64-unknown-linux-musl)..."

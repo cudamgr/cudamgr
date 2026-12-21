@@ -33,6 +33,8 @@ mkdir -p "$work/fx"
 if [ -n "${FIXTURES_SRC:-}" ]; then
     cp "$FIXTURES_SRC/$asset" "$FIXTURES_SRC/SHA256SUMS" "$work/fx/" \
         || die "FIXTURES_SRC must contain $asset and SHA256SUMS"
+    # Optional until 0.7.0 ships one; the signed path is skipped when it is absent.
+    [ -f "$FIXTURES_SRC/SHA256SUMS.sig" ] && cp "$FIXTURES_SRC/SHA256SUMS.sig" "$work/fx/"
 else
     # Send the token when CI provides one: shared runner addresses burn through
     # the unauthenticated GitHub API limit, and a flaky gate is worse than none.
@@ -46,6 +48,9 @@ else
     for f in "$asset" SHA256SUMS; do
         curl -fsSL -o "$work/fx/$f" "$base/$f" || die "could not download $f from $tag"
     done
+    # 0.7.0 is the first signed release, and this harness runs against whatever is latest,
+    # so the signature is fetched when the release has one and ignored when it does not.
+    curl -fsSL -o "$work/fx/SHA256SUMS.sig" "$base/SHA256SUMS.sig" 2>/dev/null || true
 fi
 
 # The published hashes must match the published assets. If they do not, the

@@ -232,6 +232,34 @@ jobs:
           sha256sum cudamgr-* > SHA256SUMS
           cat SHA256SUMS
 
+      # The signature is what makes the rest of this releasable. The sums and the binary
+      # travel together, so a host that can rewrite one can rewrite both; only a detached
+      # signature over the sums, checked against a key compiled into the installer and the
+      # binary, says who made the release.
+      #
+      # The verify step below is not ceremony. If the secret were a different key from the
+      # one in release-keys/cudamgr-release.pem, every install of this release would fail
+      # at the signature, and the first person to find out would be a user.
+      - name: Sign SHA256SUMS
+        env:
+          RELEASE_KEY: ${{ secrets.CUDAMGR_RELEASE_KEY }}
+        run: |
+          set -eu
+          if [ -z "${RELEASE_KEY:-}" ]; then
+            echo "::error::the CUDAMGR_RELEASE_KEY secret is empty, so this release cannot be signed. Nothing was published."
+            exit 1
+          fi
+          key_file="$RUNNER_TEMP/cudamgr-release.key"
+          printf '%s\n' "$RELEASE_KEY" > "$key_file"
+          chmod 600 "$key_file"
+          openssl pkeyutl -sign -inkey "$key_file" -rawin \
+            -in artifacts/SHA256SUMS -out artifacts/SHA256SUMS.sig
+          rm -f "$key_file"
+          test "$(wc -c < artifacts/SHA256SUMS.sig)" -eq 64
+          openssl pkeyutl -verify -pubin -inkey release-keys/cudamgr-release.pem \
+            -rawin -in artifacts/SHA256SUMS -sigfile artifacts/SHA256SUMS.sig
+          echo "signature verifies against the published key"
+
       - name: Publish
         uses: softprops/action-gh-release@v2
         with:

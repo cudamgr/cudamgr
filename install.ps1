@@ -30,6 +30,15 @@ catch {
 
 $Repo = 'cudamgr/cudamgr'
 $BinName = 'cudamgr'
+
+# The release signing key. Windows has no ed25519 in .NET, so this script checks the
+# signature with openssl when it can find one (Git for Windows ships it) and says what it
+# could not check when it cannot. The same 32 bytes are in install.sh and in the binary.
+$ReleasePublicKey = @'
+-----BEGIN PUBLIC KEY-----
+MCowBQYDK2VwAyEAFIV0ajeE7BkNuLvTX4FIFH9CaHG6ykoAeXkSvURgjYE=
+-----END PUBLIC KEY-----
+'@
 $InstallDir = if ($env:CUDAMGR_INSTALL_DIR) {
     $env:CUDAMGR_INSTALL_DIR
 } else {
@@ -64,12 +73,46 @@ try {
     $assetPath = Join-Path $tempDir $asset
     Invoke-WebRequest -Uri "$base/$asset" -OutFile $assetPath -UseBasicParsing
 
-    Write-Info 'Verifying checksum...'
+    Write-Info 'Verifying the download...'
     $sumsPath = Join-Path $tempDir 'SHA256SUMS'
     try {
         Invoke-WebRequest -Uri "$base/SHA256SUMS" -OutFile $sumsPath -UseBasicParsing
     } catch {
         Stop-WithError 'could not download SHA256SUMS; refusing to install an unverified binary'
+    }
+
+    # 0.7.0 is the first signed release. Everything older has no .sig asset.
+    $signedRelease = $false
+    if ($version -match '^v?(\d+)\.(\d+)') {
+        $major = [int]$Matches[1]
+        $minor = [int]$Matches[2]
+        $signedRelease = ($major -gt 0) -or ($minor -ge 7)
+    }
+
+    if ($signedRelease) {
+        $openssl = Get-Command openssl -ErrorAction SilentlyContinue
+        if ($openssl) {
+            Write-Info '  checking the release signature'
+            $sigPath = Join-Path $tempDir 'SHA256SUMS.sig'
+            try {
+                Invoke-WebRequest -Uri "$base/SHA256SUMS.sig" -OutFile $sigPath -UseBasicParsing
+            } catch {
+                Stop-WithError 'this release is signed and SHA256SUMS.sig could not be downloaded; refusing to install an unverified binary'
+            }
+            $pemPath = Join-Path $tempDir 'cudamgr-release.pem'
+            Set-Content -Path $pemPath -Value $ReleasePublicKey -Encoding Ascii
+            & $openssl.Source pkeyutl -verify -pubin -inkey $pemPath -rawin `
+                -in $sumsPath -sigfile $sigPath *> $null
+            if ($LASTEXITCODE -ne 0) {
+                Stop-WithError 'the signature on SHA256SUMS does not verify against the cudamgr release key; refusing to install'
+            }
+            Write-Info '  signature ok'
+        }
+        else {
+            Write-Warning ('openssl was not found, so the release signature could not be checked. ' +
+                'The checksum below proves the download arrived whole, not who published it. ' +
+                'Install Git for Windows and put its openssl on PATH to check the signature.')
+        }
     }
 
     $expected = Get-Content $sumsPath |

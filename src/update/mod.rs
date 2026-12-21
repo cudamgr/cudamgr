@@ -25,6 +25,8 @@ use sha2::{Digest, Sha256};
 
 use crate::error::{CudaMgrError, CudaMgrResult, InstallError};
 
+pub mod signature;
+
 const REPO: &str = "cudamgr/cudamgr";
 
 /// Where the assets for a tag come from.
@@ -359,6 +361,12 @@ pub async fn install_from(base: &str, asset: &str, target: &Path) -> CudaMgrResu
         .text()
         .await
         .map_err(|e| download_error(format!("could not read SHA256SUMS: {}", e)))?;
+
+    // Before the digests are read, because a digest from an unverified file is a number
+    // an attacker chose. This is the line that makes the rest of the function mean
+    // something.
+    verify_release(&client, base, sums.as_bytes()).await?;
+
     let expected = checksum_for(&sums, asset).ok_or_else(|| {
         download_error(format!(
             "{} has no entry for {}, so the download would be unverified",
@@ -386,6 +394,45 @@ pub async fn install_from(base: &str, asset: &str, target: &Path) -> CudaMgrResu
     }
 
     replace(target, &bytes)
+}
+
+/// Fetch `SHA256SUMS.sig` and check it against the trusted key.
+///
+/// Refuses when the signature is missing rather than warning: a release without one is
+/// exactly the case this exists for, and an install path that continues anyway has only
+/// added a suggestion. The message names the file, because the fix is on the server and
+/// the person reading it may be the one running the mirror.
+async fn verify_release(client: &reqwest::Client, base: &str, sums: &[u8]) -> CudaMgrResult<()> {
+    let response = client
+        .get(format!("{}/SHA256SUMS.sig", base))
+        .send()
+        .await
+        .map_err(|e| download_error(format!("could not fetch SHA256SUMS.sig: {}", e)))?;
+
+    let status = response.status();
+    if !status.is_success() {
+        return Err(download_error(format!(
+            "could not fetch SHA256SUMS.sig (HTTP {}).\n\
+             Every release from 0.7.0 is signed, and an unsigned release cannot be shown \
+             to have come from cudamgr. Nothing was replaced.\n\
+             A mirror has to carry the .sig files beside the assets.",
+            status.as_u16()
+        )));
+    }
+
+    let signature = response
+        .bytes()
+        .await
+        .map_err(|e| download_error(format!("could not read SHA256SUMS.sig: {}", e)))?;
+
+    if signature.len() as u64 > signature::SIZE_LIMIT {
+        return Err(download_error(format!(
+            "SHA256SUMS.sig is {} bytes, which is not a signature",
+            signature.len()
+        )));
+    }
+
+    signature::verify_sums(sums, &signature)
 }
 
 /// Replace `target` with `bytes`, or leave it untouched.

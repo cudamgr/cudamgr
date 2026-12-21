@@ -6,6 +6,22 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+**Objective:** A release you can verify without trusting the machine it came from.
+
+### Added
+
+- `SHA256SUMS` is signed, and both installers and `cudamgr update` refuse a release
+  whose signature does not verify. The checksum alone only ever proved a file arrived
+  whole: it travels with the binary, so a mirror or a compromised host can rewrite both.
+  A signature pinned in the repository is the first thing here that answers "who made
+  this", which is the question the whole tool rests on, since it downloads and runs
+  NVIDIA's toolchain on a machine the user cares about.
+- The key is pinned in three places with a test tying each pair together, because a
+  signature checked against a key nobody publishes is theatre. `install.ps1` checks it with
+  openssl when it can find one (Git for Windows ships it) and says plainly what it could not
+  check when it cannot, since .NET has no ed25519. `cudamgr update` verifies on Windows
+  either way, because that path is the binary.
+
 ## [0.6.23] - 2026-12-21
 
 **Objective:** A self update can come from your own mirror, and whatever it cannot verify it refuses.
