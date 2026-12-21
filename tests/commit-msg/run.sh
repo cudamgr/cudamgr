@@ -73,6 +73,25 @@ reason. Now it prints the output:
   /usr/include/c++/13/bits/stl_algobase.h:1234:56: error: no matching function for call to "max<long unsigned int>" [-Werror]'
 run_case "pasted compiler output is exempt from the width rule" ok "$pasted"
 
+# The contributor list is people and bots with accounts, so an assistant name in a
+# credit trailer is refused. The human case is asserted too, because a rule that also
+# rejects real co-authors would be worse than no rule.
+run_case "an AI co-author trailer fails" error 'fix(install): keep the cache warm
+
+Because re-downloading 87 MB is rude.
+
+Co-Authored-By: Mistral Vibe <vibe@mistral.ai>'
+run_case "a human co-author trailer passes" ok 'fix(install): keep the cache warm
+
+Because re-downloading 87 MB is rude.
+
+Co-Authored-By: Jane Developer <jane@example.com>'
+run_case "an AI name in a Signed-off-by fails" error 'fix(install): keep the cache warm
+
+Because re-downloading 87 MB is rude.
+
+Signed-off-by: GitHub Copilot <noreply@example.com>'
+
 echo
 echo "commit message checks: $pass passed, $fail failed"
 [[ "$fail" -eq 0 ]]

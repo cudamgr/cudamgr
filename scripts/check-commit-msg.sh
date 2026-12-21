@@ -24,6 +24,12 @@ SUBJECT_MAX=72
 SUBJECT_WARN=60
 BODY_MAX=75
 FIXES_RE='^Fixes: [0-9a-f]{12,40} \(".+"\)$'
+# A contributor list is made of people or bots with an account. An assistant is
+# neither, and a trailer claiming otherwise puts a name in the repository's
+# contributor list that nobody can hold responsible for the code. This list is the
+# policy: add a name here to refuse it, or remove one to allow it.
+CREDIT_TRAILER_RE='^(Co-[Aa]uthored-[Bb]y|Co-[Dd]eveloped-[Bb]y|Signed-off-by):'
+AI_NAMES_RE='mistral|vibe|claude|chatgpt|openai|gpt|copilot|codex|gemini|llm'
 TAG_RE='^[A-Za-z][A-Za-z0-9-]*: '
 
 errors=0
@@ -83,6 +89,20 @@ check_message() {
         # Trailing whitespace is invisible and shows up in every patch viewer.
         if [[ "$line" != "${line%"${line##*[![:space:]]}"}" ]]; then
             err "$label:$line_no: trailing whitespace"
+        fi
+
+        # Refused before anything else, because this is the one rule about who gets
+        # credited rather than about how the message reads.
+        if [[ "$line" =~ $CREDIT_TRAILER_RE ]]; then
+            # Matched case insensitively through `tr` rather than with an inline flag,
+            # because bash's =~ does not support them and the hook has to work on the
+            # bash 3.2 that macOS ships.
+            local lower
+            lower="$(printf '%s' "$line" | tr '[:upper:]' '[:lower:]')"
+            if [[ "$lower" =~ $AI_NAMES_RE ]]; then
+                err "$label:$line_no: an AI assistant is not a contributor, credit people (see CONTRIBUTING.md)"
+                continue
+            fi
         fi
 
         # Tags are one line and are exempt from wrapping, so scripts can parse them.

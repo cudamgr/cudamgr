@@ -299,3 +299,7 @@ backported without guesswork.
 - Run against this repository's own last 12 commits it reports **0 errors** and a pile of
   width warnings, because those messages wrap at about 85 columns. The rule is 75 from
   now on.
+- Credit trailers must name a person or a bot with an account, and the checker refuses
+  one that names an assistant. Kernel practice is why: every trailer is a claim that
+  someone reviewed or tested the work, and the chain of trust is built out of those
+  claims. Whole history audited on 21 December 2026, 166 commits, no such trailer.

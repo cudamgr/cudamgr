@@ -118,3 +118,14 @@ without wrapping so scripts can parse it.
 If the change teaches something the next person needs, update the `docs/kb/` page for
 the area (step 3 of the workflow above names it). A fix is not finished until it is
 written down where the next reader will look.
+
+### Credit people
+
+A `Co-Authored-By:` or `Signed-off-by:` trailer has to name a person, or a bot with an
+account that a reader can look up. An assistant is neither: it cannot answer a question
+about the change a year later, and a name in the contributor list that nobody is
+accountable for is worse than no name at all. The checker rejects a credit trailer that
+names one, and `git commit` tells you before the message leaves the editor.
+
+If a tool helped, say so in the body, where it is context for a reviewer. The author
+list is for whoever can be asked "why did you do it this way".
