@@ -1608,6 +1608,34 @@ mod tests {
     #[cfg(windows)]
     const TEST_LIB_BYTES: &[u8] = b"fake import library\n";
 
+    /// Every file and symlink under `root`, relative to it, slash separated.
+    ///
+    /// The fixture tree differs by platform: the symlink aliases only exist on unix, and
+    /// the library has a different name on Windows. Asserting against this set rather than
+    /// a literal list keeps one test covering both, instead of a green run on Linux and a
+    /// red one on the only runner that has the real import library.
+    fn files_in_tree(root: &Path) -> std::collections::BTreeSet<String> {
+        let mut out = std::collections::BTreeSet::new();
+        let mut stack = vec![root.to_path_buf()];
+        while let Some(dir) = stack.pop() {
+            let Ok(entries) = std::fs::read_dir(&dir) else {
+                continue;
+            };
+            for entry in entries.flatten() {
+                let path = entry.path();
+                let Ok(meta) = std::fs::symlink_metadata(&path) else {
+                    continue;
+                };
+                if meta.is_dir() {
+                    stack.push(path);
+                } else if let Ok(relative) = path.strip_prefix(root) {
+                    out.insert(relative.to_string_lossy().replace('\\', "/"));
+                }
+            }
+        }
+        out
+    }
+
     fn temp_dir(tag: &str) -> PathBuf {
         let dir =
             std::env::temp_dir().join(format!("cudamgr_cudnn_{}_{}", std::process::id(), tag));
@@ -2006,16 +2034,14 @@ mod tests {
                 ..metadata.clone()
             }
         );
+        let staged: std::collections::BTreeSet<String> = files_in_tree(&content);
         assert_eq!(
-            recorded.files,
-            vec![
-                "LICENSE".to_string(),
-                "include/cudnn.h".to_string(),
-                "include/cudnn_version.h".to_string(),
-                "lib/libcudnn.so".to_string(),
-                "lib/libcudnn.so.9".to_string(),
-                "lib/libcudnn.so.9.5.0".to_string(),
-            ],
+            recorded
+                .files
+                .iter()
+                .cloned()
+                .collect::<std::collections::BTreeSet<_>>(),
+            staged,
             "the record must name every file the merge wrote, symlinks included"
         );
         assert!(
@@ -2111,23 +2137,22 @@ mod tests {
         merge_into_cuda_dir(&content, &cuda, &metadata).expect("merge");
 
         let recorded = read_metadata(&cuda).unwrap().expect("record");
+        let expected = recorded.files.clone();
         let plan = plan_removal(&cuda, &recorded).expect("plan");
-        assert_eq!(plan.files.len(), 6, "six files: {:?}", plan.files);
+        assert_eq!(
+            plan.files.len(),
+            expected.len(),
+            "every recorded file exists here: {:?}",
+            plan.files
+        );
         assert!(plan.missing.is_empty(), "nothing has been deleted yet");
         assert_eq!(plan.cudnn_version, "9.5.0.50");
 
         let removal = remove(&cuda).expect("remove").expect("something to remove");
-        assert_eq!(removal.removed, 6);
+        assert_eq!(removal.removed, expected.len());
         assert_eq!(removal.cudnn_version, "9.5.0.50");
 
-        for gone in [
-            "include/cudnn.h",
-            "include/cudnn_version.h",
-            "lib/libcudnn.so",
-            "lib/libcudnn.so.9",
-            "lib/libcudnn.so.9.5.0",
-            "LICENSE",
-        ] {
+        for gone in &expected {
             assert!(
                 std::fs::symlink_metadata(cuda.join(gone)).is_err(),
                 "{gone} must be gone"
@@ -2272,9 +2297,16 @@ mod tests {
             "the metadata must describe the last merge, not the first"
         );
         assert_eq!(
-            recorded.files.len(),
-            6,
-            "a repeated merge writes the same six paths, not twelve: {:?}",
+            recorded
+                .files
+                .iter()
+                .cloned()
+                .collect::<std::collections::BTreeSet<_>>(),
+            files_in_tree(&cuda)
+                .into_iter()
+                .filter(|name| name != METADATA_FILE)
+                .collect::<std::collections::BTreeSet<_>>(),
+            "a repeated merge must name the same paths once, not twice: {:?}",
             recorded.files
         );
         assert!(merge_workspaces(&cuda).is_empty());
