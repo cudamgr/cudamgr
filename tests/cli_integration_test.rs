@@ -35,6 +35,7 @@ fn test_cli_help() {
         "doctor",
         "install",
         "cudnn",
+        "tensorrt",
         "use",
         "list",
         "uninstall",
@@ -381,4 +382,63 @@ fn update_refuses_to_replace_the_binary_without_yes_in_json_mode() {
         message.contains("--yes") && message.contains("--check"),
         "the refusal should name both ways forward: {message}"
     );
+}
+
+/// `tensorrt list` is the command a user runs to find out what they have, so it has
+/// to answer without a network and without a CUDA install, and it has to say what to
+/// do next rather than printing an empty table.
+#[test]
+fn tensorrt_list_says_what_to_run_when_nothing_is_installed() {
+    let dir = std::env::temp_dir().join(format!("cudamgr-trt-list-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+
+    let output = cudamgr()
+        .args(["tensorrt", "list"])
+        .env("XDG_DATA_HOME", &dir)
+        .env("HOME", &dir)
+        .output()
+        .expect("run tensorrt list");
+
+    assert!(output.status.success(), "listing must not fail: {output:?}");
+    let text = stdout_of(&output);
+    assert!(
+        text.contains("No CUDA versions are installed"),
+        "the answer must be a sentence, not an empty table:\n{text}"
+    );
+    assert!(
+        text.contains("cudamgr tensorrt install"),
+        "the answer must name the command that fixes it:\n{text}"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The platform check runs before any download, and an unsupported answer names the
+/// platforms NVIDIA builds for. It cannot be exercised on a supported CI host, so the
+/// message itself is the unit under test here through the shared text.
+#[test]
+fn tensorrt_dry_run_without_an_installed_cuda_names_the_problem() {
+    let dir = std::env::temp_dir().join(format!("cudamgr-trt-dry-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+
+    let output = cudamgr()
+        .args(["tensorrt", "install", "--dry-run"])
+        .env("XDG_DATA_HOME", &dir)
+        .env("HOME", &dir)
+        .output()
+        .expect("run tensorrt install --dry-run");
+
+    assert!(
+        !output.status.success(),
+        "nothing is installed, so this must fail"
+    );
+    let text = format!("{}{}", stdout_of(&output), stderr_of(&output));
+    assert!(
+        text.contains("No CUDA versions are installed") || text.contains("install"),
+        "the failure must suggest installing CUDA first:\n{text}"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
 }

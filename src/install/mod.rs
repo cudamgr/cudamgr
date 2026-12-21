@@ -3,6 +3,7 @@ pub mod downloader;
 pub mod lock;
 pub mod marker;
 pub mod redist;
+pub mod tensorrt;
 pub mod verify;
 
 /// Profile name for a plan that predates the field.
@@ -411,7 +412,12 @@ pub(crate) fn extract_archive(archive_path: &Path, dest: &Path) -> CudaMgrResult
         .and_then(|e| e.to_str())
         .unwrap_or("");
 
-    if archive_path.to_string_lossy().ends_with(".zip") {
+    // A wheel is a zip with a different suffix, and that is the only archive NVIDIA
+    // ships TensorRT in. The extraction guards are the same ones every other
+    // archive gets, including the traversal check and the extracted-bytes budget.
+    if archive_path.to_string_lossy().ends_with(".zip")
+        || archive_path.to_string_lossy().ends_with(".whl")
+    {
         extract_zip(archive_path, dest)
     } else if ext == "xz" || archive_path.to_string_lossy().ends_with(".tar.xz") {
         extract_tar_xz(archive_path, dest)

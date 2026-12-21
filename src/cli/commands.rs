@@ -10,7 +10,7 @@ use crate::config::session::VersionSource;
 use crate::config::CudaMgrConfig;
 use crate::install::downloader::PackageDownloader;
 use crate::install::redist;
-use crate::install::{cudnn, DefaultInstaller, Installer};
+use crate::install::{cudnn, tensorrt, DefaultInstaller, Installer};
 use crate::system::compatibility::{CompatibilityRegistry, REGISTRY};
 use crate::system::cuda::CudaInstallation;
 use crate::version::registry::{version_key, VersionRegistry};
@@ -26,6 +26,8 @@ pub enum Command {
     Install(InstallArgs),
     /// Install NVIDIA cuDNN into an installed CUDA version
     Cudnn(CudnnArgs),
+    /// Install NVIDIA TensorRT runtime libraries into an installed CUDA version
+    Tensorrt(TensorrtArgs),
     /// Switch to a specific CUDA version
     Use(UseArgs),
     /// List installed and available CUDA versions
@@ -209,6 +211,86 @@ pub fn validate_cudnn_version(version: &str) -> CudaMgrResult<()> {
         )));
     }
 
+    Ok(())
+}
+
+#[derive(clap::Args)]
+pub struct TensorrtArgs {
+    #[command(subcommand)]
+    pub command: TensorrtCommand,
+}
+
+/// Subcommands of `cudamgr tensorrt`.
+#[derive(Subcommand)]
+pub enum TensorrtCommand {
+    /// Install TensorRT runtime libraries into an installed CUDA version
+    Install(TensorrtInstallArgs),
+    /// List the TensorRT version installed alongside each CUDA version
+    List,
+}
+
+impl TensorrtArgs {
+    pub fn validate(&self) -> CudaMgrResult<()> {
+        match &self.command {
+            TensorrtCommand::Install(args) => args.validate(),
+            TensorrtCommand::List => Ok(()),
+        }
+    }
+}
+
+#[derive(clap::Args)]
+pub struct TensorrtInstallArgs {
+    /// TensorRT version to install (e.g. 10.13, 11.5 or 11.5.0.63) [default: the newest published for that CUDA major]
+    pub version: Option<String>,
+    /// CUDA version to install TensorRT into [default: the active version]
+    #[arg(long, value_name = "VERSION")]
+    pub cuda: Option<String>,
+    /// Do not ask for confirmation
+    #[arg(short = 'y', long)]
+    pub yes: bool,
+    /// Show what would be downloaded and exit without downloading anything
+    #[arg(long)]
+    pub dry_run: bool,
+}
+
+impl TensorrtInstallArgs {
+    pub fn validate(&self) -> CudaMgrResult<()> {
+        if let Some(version) = &self.version {
+            validate_tensorrt_version(version)?;
+        }
+        if let Some(cuda) = &self.cuda {
+            validate_version_string(cuda)?;
+        }
+        Ok(())
+    }
+}
+
+/// Validate a TensorRT version: two to four dot separated segments, numeric with an
+/// optional trailing word suffix, which is how NVIDIA prints pre-releases (`10.0.0b6`)
+/// and post-releases (`10.13.3.9.post1`).
+pub fn validate_tensorrt_version(version: &str) -> CudaMgrResult<()> {
+    let version = version.trim();
+    let parts: Vec<&str> = version.split('.').collect();
+    let valid_segment = |part: &str| {
+        if part.is_empty() {
+            return false;
+        }
+        // `post1` is how pip spells a post release, and it does not start with a
+        // digit. Every other segment does, optionally with a word suffix (`0b6`).
+        if let Some(number) = part.strip_prefix("post") {
+            return !number.is_empty() && number.chars().all(|c| c.is_ascii_digit());
+        }
+        part.starts_with(|c: char| c.is_ascii_digit())
+            && part
+                .chars()
+                .all(|c| c.is_ascii_digit() || c.is_ascii_lowercase())
+    };
+    if parts.len() < 2 || parts.len() > 5 || !parts.iter().all(|part| valid_segment(part)) {
+        return Err(CudaMgrError::Cli(format!(
+            "Invalid TensorRT version '{}'. Expected X.Y, X.Y.Z or X.Y.Z.Q (e.g. 10.13 or 11.5.0.63)",
+            version
+        )));
+    }
     Ok(())
 }
 
@@ -467,6 +549,7 @@ impl CommandRouter {
             Command::Doctor(args) => DoctorHandler::new(args).execute().await,
             Command::Install(args) => InstallHandler::new(args).execute().await,
             Command::Cudnn(args) => CudnnHandler::new(args).execute().await,
+            Command::Tensorrt(args) => TensorrtHandler::new(args).execute().await,
             Command::Use(args) => UseHandler::new(args).execute().await,
             Command::List(args) => ListHandler::new(args).execute().await,
             Command::Download(args) => DownloadHandler::new(args).execute().await,
@@ -496,6 +579,7 @@ impl Command {
             Command::Doctor(_) => "doctor",
             Command::Install(_) => "install",
             Command::Cudnn(_) => "cudnn",
+            Command::Tensorrt(_) => "tensorrt",
             Command::Use(_) => "use",
             Command::List(_) => "list",
             Command::Download(_) => "download",
@@ -516,6 +600,7 @@ impl Command {
             Command::Doctor(args) => args.validate(),
             Command::Install(args) => args.validate(),
             Command::Cudnn(args) => args.validate(),
+            Command::Tensorrt(args) => args.validate(),
             Command::Use(args) => args.validate(),
             Command::List(args) => args.validate(),
             Command::Download(args) => args.validate(),
@@ -1178,6 +1263,244 @@ impl CudnnHandler {
             }
         }
         Ok(())
+    }
+}
+
+/// `cudamgr tensorrt install|list`.
+///
+/// TensorRT publishes no redistributable manifest, so this installs from the pip
+/// index at `pypi.nvidia.com`, which is the only source that needs neither root nor
+/// an NVIDIA account. The wheel carries the runtime libraries and nothing else, so
+/// the command says that out loud instead of letting a missing header be discovered
+/// by a compiler.
+pub struct TensorrtHandler {
+    args: TensorrtArgs,
+}
+
+impl TensorrtHandler {
+    pub fn new(args: TensorrtArgs) -> Self {
+        Self { args }
+    }
+
+    async fn install(&self, args: &TensorrtInstallArgs) -> CudaMgrResult<()> {
+        tracing::info!(
+            "Installing TensorRT version: {}",
+            args.version.as_deref().unwrap_or("newest")
+        );
+
+        let config = CudaMgrConfig::load()?;
+        config.ensure_directories()?;
+
+        if tensorrt::HostPlatform::detect() == tensorrt::HostPlatform::Unsupported {
+            return Err(CudaMgrError::Cli(format!(
+                "NVIDIA publishes TensorRT wheels for Linux x86_64, Linux aarch64 and Windows x86_64 only. This is {} {}.",
+                std::env::consts::OS,
+                std::env::consts::ARCH
+            )));
+        }
+
+        let registry = VersionRegistry::load_or_create().await?;
+        let target = cudnn::select_cuda_target(
+            &registry.versions,
+            registry.active_version.as_deref(),
+            args.cuda.as_deref(),
+        )?;
+
+        let client = crate::install::downloader::build_client()?;
+        let plan = tensorrt::create_plan(
+            &client,
+            args.version.as_deref(),
+            &target.version,
+            &target.install_path,
+        )
+        .await?;
+
+        let previous = tensorrt::read_metadata(&target.install_path)?;
+
+        if args.dry_run && crate::cli::json::enabled() {
+            #[derive(serde::Serialize)]
+            struct TensorrtDryRunData {
+                dry_run: bool,
+                tensorrt_version: String,
+                platform_tag: String,
+                cuda_version: String,
+                location: String,
+                wheel: String,
+                download_bytes: Option<u64>,
+                replaces: Option<String>,
+            }
+            crate::cli::json::emit(
+                "tensorrt",
+                TensorrtDryRunData {
+                    dry_run: true,
+                    tensorrt_version: plan.version.clone(),
+                    platform_tag: plan.wheel.platform_tag.clone(),
+                    cuda_version: plan.cuda_version.clone(),
+                    location: plan.library_dir().display().to_string(),
+                    wheel: plan.wheel.filename.clone(),
+                    download_bytes: plan.download_bytes,
+                    replaces: previous
+                        .as_ref()
+                        .map(|metadata| metadata.tensorrt_version.clone()),
+                },
+            )?;
+            return Ok(());
+        }
+
+        OutputFormatter::section("TensorRT install plan");
+        println!("  TensorRT   {}", plan.version);
+        println!("  Platform   {}", plan.wheel.platform_tag);
+        println!("  CUDA       {}", plan.cuda_version);
+        println!("  Location   {}", plan.library_dir().display());
+        println!(
+            "  Download   {} ({})",
+            plan.wheel.size_label(plan.download_bytes),
+            plan.wheel.filename
+        );
+        if let Some(previous) = &previous {
+            println!("  Replacing  TensorRT {}", previous.tensorrt_version);
+        }
+        println!();
+
+        if args.dry_run {
+            OutputFormatter::info("Dry run: nothing was downloaded.");
+            return Ok(());
+        }
+
+        // The wheel is downloaded, extracted and copied, so three times the archive
+        // is the honest floor before starting a multi-gigabyte transfer.
+        match crate::system::StorageInfo::detect(&plan.cuda_dir) {
+            Ok(storage) => {
+                if let Some(bytes) = plan.download_bytes {
+                    let needed = bytes.saturating_mul(3);
+                    let needed_gb = needed.div_ceil(1024 * 1024 * 1024);
+                    if storage.available_space_gb < needed_gb {
+                        return Err(CudaMgrError::Cli(format!(
+                            "Not enough free space at {}: need about {}, have {}. Free space and retry.",
+                            plan.cuda_dir.display(),
+                            crate::install::downloader::format_bytes(needed),
+                            storage.format_space_info()
+                        )));
+                    }
+                }
+            }
+            Err(e) => tracing::warn!("Could not check free space: {}", e),
+        }
+
+        if !args.yes && std::io::stdin().is_terminal() {
+            let proceed = Interactive::confirm(&format!(
+                "Download and install TensorRT {} ({}) into CUDA {}?",
+                plan.version, plan.wheel.platform_tag, plan.cuda_version
+            ))
+            .unwrap_or(false);
+            if !proceed {
+                OutputFormatter::info("Install cancelled; nothing was downloaded.");
+                return Ok(());
+            }
+        }
+
+        // The libraries land in the toolkit's own lib/, which `cudamgr install
+        // <same version> --force` rewrites, so both take the same destination lock.
+        let _lock = crate::install::lock::InstallLock::acquire(&plan.cuda_dir).await?;
+
+        let downloader = PackageDownloader::new();
+        let metadata = tensorrt::install(&plan, &downloader, &config.cache_dir).await?;
+
+        OutputFormatter::success(&format!(
+            "TensorRT {} ({}) installed into CUDA {}",
+            metadata.tensorrt_version, metadata.platform_tag, metadata.cuda_version
+        ));
+        println!(
+            "  {} ({} library files)",
+            plan.library_dir().display(),
+            metadata.files
+        );
+        println!();
+        println!("  The runtime libraries are in the toolkit's own lib/, so the activation you already use finds them:");
+        println!(
+            "    eval \"$({} env {})\"",
+            env!("CARGO_PKG_NAME"),
+            plan.cuda_version
+        );
+        println!();
+        println!("  This is the runtime only. NVIDIA ships NvInfer.h, trtexec and the C++ headers in the");
+        println!("  tarball that requires an NVIDIA account, and in the NGC container, so neither is here.");
+        Ok(())
+    }
+
+    async fn list() -> CudaMgrResult<()> {
+        let registry = VersionRegistry::load_or_create().await?;
+
+        OutputFormatter::section("Installed TensorRT");
+
+        if registry.versions.is_empty() {
+            println!("  No CUDA versions are installed.");
+            println!();
+            println!("  Install CUDA first, then TensorRT into it:");
+            println!("    cudamgr install 12.6");
+            println!("    cudamgr tensorrt install --cuda 12.6");
+            return Ok(());
+        }
+
+        let mut versions: Vec<&VersionInfo> = registry.versions.iter().collect();
+        versions.sort_by_key(|info| version_key(&info.version));
+
+        println!(
+            "  {:<12} {:<24} {:<10} {:<8} Location",
+            "TensorRT", "Platform", "CUDA", "Files"
+        );
+        println!("  {}", "─".repeat(78));
+
+        let mut installed = 0usize;
+        for info in versions {
+            let active = if info.is_active { " (active)" } else { "" };
+            match tensorrt::read_metadata(&info.install_path)? {
+                Some(metadata) => {
+                    installed += 1;
+                    println!(
+                        "  {:<12} {:<24} {:<10} {:<8} {}{}",
+                        metadata.tensorrt_version,
+                        metadata.platform_tag,
+                        info.version,
+                        metadata.files,
+                        info.install_path.display(),
+                        active
+                    );
+                }
+                None => println!(
+                    "  {:<12} {:<24} {:<10} {:<8} {} (no TensorRT)",
+                    "-",
+                    "-",
+                    "-",
+                    "-",
+                    info.install_path.display()
+                ),
+            }
+        }
+
+        println!();
+        if installed == 0 {
+            println!("  No TensorRT is installed. Add it to a toolkit with:");
+            match registry.active_version.as_deref() {
+                Some(active) => println!("    cudamgr tensorrt install --cuda {}", active),
+                None => println!("    cudamgr tensorrt install --cuda <version>"),
+            }
+        }
+        Ok(())
+    }
+}
+
+#[async_trait]
+impl CommandHandler for TensorrtHandler {
+    async fn execute(&self) -> CudaMgrResult<()> {
+        match &self.args.command {
+            TensorrtCommand::Install(args) => self.install(args).await,
+            TensorrtCommand::List => Self::list().await,
+        }
+    }
+
+    fn validate(&self) -> CudaMgrResult<()> {
+        self.args.validate()
     }
 }
 

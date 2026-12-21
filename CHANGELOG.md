@@ -6,6 +6,47 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-21
+
+**Objective:** TensorRT runtime libraries install next to a toolkit's own, from the one source that needs no root and no NVIDIA account.
+
+### Added
+
+- **`cudamgr tensorrt install [version] [--cuda <version>]` installs TensorRT from
+  NVIDIA's pip index.** TensorRT publishes no redistributable manifest: every
+  `compute/tensorrt/redistrib_<x.y.z>.json` 404s and the product directory does not
+  exist, so the cuDNN plan cannot be copied. The pip index is a PEP 503 page with a
+  published `sha256` per file, which is enough for the same streamed verification
+  every CUDA artifact gets. `--dry-run` prints the version, platform tag and
+  download size before anything is fetched (11.5.0.63, `manylinux_2_28_x86_64`,
+  4.1 GB measured against the live index on 21 December 2026).
+- **Version and platform are resolved, not assumed.** No version selects the newest
+  published for that CUDA major; `11.5` selects the newest patch in that line. The
+  platform tag is resolved per version, because coverage is not uniform: 11.5.0.63
+  publishes only `manylinux_2_28_x86_64` and `win_amd64` for `cu12`, while `cu13`
+  adds `aarch64`. When several manylinux tags exist the lowest glibc floor wins,
+  since a wheel built against older glibc loads on a newer host and the reverse
+  does not.
+- **A version published for another CUDA major says so.** Asking for 11.0 on CUDA
+  11 answers "TensorRT 11.0 is not published for CUDA 11. It is published for CUDA
+  12, 13", which costs two index requests and is paid only on failure.
+- `cudamgr tensorrt list` reports what each toolkit has from the record written
+  beside it, the same rule `cudnn list` follows. The record is written last, and a
+  failed merge removes what it copied, so a half-finished install is never reported.
+- `docs/kb/tensorrt.md` replaces the "not implemented" page: what was probed, why
+  the pip index is the source, which wheel a machine gets and why, and the gap that
+  remains. `README.md` gains the command and the runtime-only caveat.
+
+### Fixed
+
+- **A `.whl` was rejected as an unsupported archive format.** Extraction dispatched
+  on the suffix and knew only `.zip` and `.tar.xz`. A wheel is a zip, and the
+  existing guards (no entry chooses where it lands, 32 GiB extracted-byte budget)
+  apply unchanged.
+- **The download size printed as `0 B` for a 4.1 GB wheel.** `HEAD` was read through
+  `Response::content_length()`, which reports the body a response carries and a
+  `HEAD` response carries none. The header is now read directly.
+
 ## [0.7.7] - 2026-12-21
 
 **Objective:** A toolkit download inside a minimal container works, and a certificate problem names itself instead of looking like a network outage.

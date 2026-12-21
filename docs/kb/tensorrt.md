@@ -1,0 +1,149 @@
+# TensorRT
+
+`cudamgr tensorrt install` puts TensorRT's runtime libraries next to a CUDA
+version's own libraries. It is the first thing this project installs from a source
+that is not a redistributable manifest, and the reasons are worth recording,
+because the next product NVIDIA ships will probably look the same.
+
+## What it installs, and what it does not
+
+| Component | Installed | Where it comes from |
+| --- | --- | --- |
+| Runtime libraries (`libnvinfer.so.*`, `libnvinfer_plugin.so.*`, builder and parser) | yes | `tensorrt-cu<major>-libs` wheel |
+| Python bindings | no | a separate `-bindings` wheel, not required by the runtime |
+| `NvInfer.h` and the other C++ headers | no | login-gated tarball or NGC container |
+| `trtexec`, samples, `libnvonnxparser` development files | no | login-gated tarball or NGC container |
+
+That is the honest boundary. NVIDIA's own installation guide puts the same line
+between the pip method and the tarball, and a user who expects a header would
+otherwise find out from a compiler error. The command says it in its output:
+
+```
+  This is the runtime only. NVIDIA ships NvInfer.h, trtexec and the C++ headers in the
+  tarball that requires an NVIDIA account, and in the NGC container, so neither is here.
+```
+
+## Why the pip index and not a manifest
+
+TensorRT has no `redistrib_<version>.json`. Every candidate 404s, and
+`compute/tensorrt/` itself does not exist. The probe is in the table below, kept
+because "NVIDIA does not publish this" is a claim that should not have to be
+re-checked by the next person:
+
+| URL | Code | Bytes |
+| --- | --- | --- |
+| `…/compute/cudnn/redist/redistrib_9.5.0.json` (anchor) | 200 | 3311 |
+| `…/compute/cuda/redist/redistrib_12.6.3.json` (anchor) | 200 | 49142 |
+| `…/compute/tensorrt/redist/redistrib_10.7.0.json` | 404 | 10 |
+| `…/compute/tensorrt/redist/redistrib_11.5.0.json` | 404 | 10 |
+| `…/compute/tensorrt/redistrib_10.0.1.json` | 404 | 10 |
+| `…/compute/tensorrt/` | 404 | 14762 |
+
+The two 404 sizes mean different things: a 10 byte body is Akamai saying the path
+does not exist, while the ~14.7 KB body is a redirect to a marketing "Page Not
+Found". Manifest-bearing products observed so far are `{cuda, cudnn,
+nvidia-driver}`.
+
+`https://pypi.nvidia.com/tensorrt-cu12-libs/` is a PEP 503 page instead: one
+`<a href>` per file, each carrying `#sha256=<hex>`. The shape this project needs is
+there, so nothing is guessed:
+
+- a published digest before any byte is downloaded, so the existing streaming
+  verifier in `downloader.rs` is reused unchanged;
+- a version list that can be read without an API token, which is what makes
+  `tensorrt list` and the "newest published" default possible;
+- a URL that resolves anonymously, which is the whole reason this path was chosen.
+
+## Selecting a wheel
+
+Three independent things are resolved, in this order.
+
+1. **CUDA major.** The package name carries it: `tensorrt-cu11-libs`,
+   `tensorrt-cu12-libs`, `tensorrt-cu13-libs`. It comes from the toolkit the user
+   named, so `--cuda 12.6` reads the `cu12` index.
+2. **TensorRT version.** An exact version wins; a shorter one (`11.5`) selects the
+   newest published patch in that line, the way `install 12.6` selects a CUDA
+   patch. With no version at all the newest published for that CUDA major is
+   used, which is what most people want and costs nothing to compute.
+3. **Platform tag.** `manylinux_2_28_x86_64`, `manylinux_2_17_x86_64`,
+   `manylinux_2_35_aarch64`, `win_amd64`. Coverage is **not** uniform across
+   versions: 11.5.0.63 for `cu12` publishes only `manylinux_2_28_x86_64` and
+   `win_amd64`, while `cu13` at the same version adds `aarch64`. So the tag is
+   resolved per version and never assumed from the newest release.
+
+When a version offers several `manylinux` tags for the host architecture, the
+**lowest** glibc floor wins. A wheel built against older glibc loads on a newer
+host and the reverse fails at `dlopen`; the TensorRT code is the same in both, so
+the portable one is the correct default. This is why `manylinux_2_17` is chosen
+when both `2_17` and `2_28` exist, and there is a test named for that decision.
+
+A version that exists for another CUDA major produces an error that says so, which
+costs two extra index requests and is paid only on failure:
+
+```
+error: Download failed: TensorRT 11.0 is not published for CUDA 11. It is published for CUDA 12, 13.
+```
+
+## Where the files go
+
+`tensorrt_libs/*.so*` from the wheel is copied into `<cuda-dir>/lib/` (`bin/` for
+`win_amd64`), the directory `cudamgr env` already puts on `LD_LIBRARY_PATH`. There
+is no second activation mechanism, by the same rule cuDNN follows.
+
+`<cuda-dir>/.cudamgr-tensorrt.json` records the version, the platform tag, the
+digest, the wheel name and the number of files, and it is written **last**. A copy
+that fails removes what it copied and leaves no record, so `tensorrt list` never
+reports an install that did not finish. The wheel is a zip, so extraction goes
+through the same guarded `extract_zip` every other archive uses: no entry chooses
+where it lands, and the 32 GiB extracted-bytes budget applies.
+
+## Evidence
+
+Measured on 2026-12-21 against the live index, with CUDA 12.6.3 installed:
+
+```
+$ cudamgr tensorrt install --cuda 12.6 --dry-run
+📋 TensorRT install plan
+  TensorRT   11.5.0.63
+  Platform   manylinux_2_28_x86_64
+  CUDA       12.6.3
+  Location   /home/mohak/.cudamgr/versions/12.6.3/lib
+  Download   4.1 GB (tensorrt_cu12_libs-11.5.0.63-py3-none-manylinux_2_28_x86_64.whl)
+```
+
+The size is a `HEAD` request, because the index publishes a digest and not a
+length. `Response::content_length()` reports the body a response carries and a
+`HEAD` response carries none, so the header is read directly; the first version of
+this code printed `0 B` for a 4.1 GB wheel.
+
+A real install is 4.1 GB downloaded, 6.7 GB on disk, roughly six times a cuDNN
+install. That is why it is an explicit command, why it prints the size before it
+starts, and why the confirmation names the platform tag.
+
+## Checking this page again
+
+```bash
+# The index is still a PEP 503 page with digests, and 11.5.0.63 is still there.
+curl -fsSL https://pypi.nvidia.com/tensorrt-cu12-libs/ | grep -c 'tensorrt_cu12_libs-.*\.whl#sha256='
+
+# A manifest may have appeared since 2026-12-20; if this returns 200, the cuDNN
+# plan becomes the better implementation and this page is out of date.
+curl -s -o /dev/null -w '%{http_code}\n' https://developer.download.nvidia.com/compute/tensorrt/redist/redistrib_11.5.0.json
+```
+
+## What is still unknown
+
+- **Whether NVIDIA intends to publish a TensorRT redist manifest.** Only 404s have
+  been observed. One appearing at
+  `…/compute/tensorrt/redist/redistrib_<x.y.z>.json` would make the cuDNN
+  implementation the better one.
+- **Whether the login-gated tarball can be reached with a machine credential**
+  (NGC API key) instead of a browser session. If it can, headers and `trtexec`
+  become installable for users who have an account, but that is a credential this
+  tool has no business storing, so it would have to be explicit and opt-in.
+- **Whether the `-bindings` wheel is required for a C++-only user.** It is a
+  separate artifact and is not downloaded here. The metapackage pins it, so adding
+  Python bindings later is a decision rather than an obvious win.
+- **Whether `libnvinfer` loads without a matching cuDNN.** TensorRT uses cuDNN for
+  some layers, and install order between `cudnn install` and `tensorrt install` has
+  not been exercised. If a load fails without cuDNN, both pages need to say so.

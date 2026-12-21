@@ -136,6 +136,8 @@ write, it says so and points at `install.sh`.
 | `cudamgr update` | Replace this binary with the newest release (`--check` to only ask) |
 | `cudamgr cudnn install <version>` | Install cuDNN into a toolkit, verified, no root |
 | `cudamgr cudnn list` | Which cuDNN each toolkit has |
+| `cudamgr tensorrt install [<version>]` | Install TensorRT runtime libraries into a toolkit, verified, no root |
+| `cudamgr tensorrt list` | Which TensorRT each toolkit has |
 | `cudamgr --json <command>` | One JSON document on stdout, for CI and editors |
 | `cudamgr completions <shell>` | Print a completion script for bash, zsh, fish, PowerShell or elvish |
 | `cudamgr download <version>...` | Fetch redistributables without installing |
@@ -179,6 +181,28 @@ $ cudamgr cudnn list
 The variant follows the toolkit's major version, so a 12.x toolkit gets the
 `cuda12` build. Headers land in `include/`, libraries in `lib/`, and a failed
 merge is rolled back rather than leaving a half-copied tree.
+
+### TensorRT
+
+TensorRT publishes no redistributable manifest, so CudaMgr installs it from the pip
+index at `pypi.nvidia.com`, which is the only source that needs neither root nor an
+NVIDIA account. The index publishes a SHA256 per file, so the download is verified
+like every other artifact:
+
+```console
+$ cudamgr tensorrt install --cuda 12.6 --dry-run
+  TensorRT   11.5.0.63
+  Platform   manylinux_2_28_x86_64
+  CUDA       12.6.3
+  Download   4.1 GB
+```
+
+The wheel carries the runtime libraries only. `NvInfer.h`, `trtexec` and the C++
+headers ship in the tarball that requires an NVIDIA account, and in the NGC
+container, so they are not installed, and the command says that rather than
+leaving it to a compiler error. The version, the platform tag and the download size
+are resolved before anything is fetched, and the record is written last, so a
+half-copied tree never reports an install.
 
 ### Machine-readable output
 

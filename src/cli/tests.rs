@@ -350,6 +350,7 @@ mod json_contract {
         (&["cudamgr", "doctor"], "doctor"),
         (&["cudamgr", "install", "12.6"], "install"),
         (&["cudamgr", "cudnn", "list"], "cudnn"),
+        (&["cudamgr", "tensorrt", "list"], "tensorrt"),
         (&["cudamgr", "use", "12.6"], "use"),
         (&["cudamgr", "list"], "list"),
         (&["cudamgr", "download"], "download"),
@@ -501,4 +502,37 @@ mod completions {
         }
         panic!("bash -n rejected the generated script: {stderr}");
     }
+}
+
+#[test]
+fn tensorrt_versions_accept_what_nvidia_publishes() {
+    // The forms the index actually contains, including a beta and a post release.
+    for version in ["11.5", "11.5.0", "11.5.0.63", "10.0.0b6", "10.13.3.9.post1"] {
+        assert!(
+            validate_tensorrt_version(version).is_ok(),
+            "{version} is published and must be accepted"
+        );
+    }
+
+    for version in ["", "11", "cuda12", "11.5.0.63.1.2", "11..5", "11.5-rc1"] {
+        assert!(
+            validate_tensorrt_version(version).is_err(),
+            "{version} is not a TensorRT version and must be rejected"
+        );
+    }
+}
+
+#[test]
+fn a_tensorrt_dry_run_without_an_install_is_a_usage_error() {
+    let args = TensorrtInstallArgs {
+        version: Some("11.5".to_string()),
+        cuda: Some("cuda12".to_string()),
+        yes: false,
+        dry_run: true,
+    };
+    let error = args
+        .validate()
+        .expect_err("--cuda must be a version")
+        .to_string();
+    assert!(error.contains("Invalid version format"), "got: {error}");
 }

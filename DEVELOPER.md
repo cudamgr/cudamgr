@@ -158,8 +158,10 @@ RUST_LOG=debug cargo test -- --nocapture
 
 ### Not covered yet
 
-TensorRT installation (`docs/kb/tensorrt-plan.md` explains why it cannot be done
-by copying the cuDNN plan). Resumable downloads have unit coverage on a
+TensorRT installation now ships for the runtime libraries, from the pip index
+(`docs/kb/tensorrt.md`). The C++ headers and `trtexec` stay out of reach without
+an NVIDIA account. The picker, the index parser and the merge have unit tests; the
+4.1 GB download was verified by hand, not in CI. Resumable downloads have unit coverage on a
 network-free transfer core and were verified by killing a real 710 MB download at
 205 MB and resuming it; the interruption itself is not in CI. cuDNN installation
 has unit coverage and was verified end to end by hand against the real archives;
