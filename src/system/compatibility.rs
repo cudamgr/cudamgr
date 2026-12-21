@@ -292,6 +292,40 @@ impl CompatibilityRegistry {
         None
     }
 
+    /// What this machine's driver can do with a CUDA release, and what that release
+    /// needs.
+    ///
+    /// `install` reports this before the download. The mapping was already here and
+    /// `doctor` already used it, but a user who ran `cudamgr install 13.5` on a 580
+    /// driver got no warning at all: `nvcc` compiled happily and the first CUDA program
+    /// died at runtime with "CUDA driver version is insufficient for CUDA runtime
+    /// version", one step away from the command that caused it.
+    ///
+    /// `adequate` is `None` when either side is unknown. An unknown driver is not a
+    /// verdict, and a tool that guesses there would be wrong on every container without
+    /// `nvidia-smi`, which is most of them.
+    pub fn driver_support(&self, cuda: &str, driver_version: Option<&str>) -> DriverSupport {
+        let max_cuda = driver_version.and_then(|driver| self.get_max_cuda_version(driver));
+        let required = self
+            .available_cuda_versions_with_min_driver()
+            .into_iter()
+            .find(|(version, _)| cuda_line(version) == cuda_line(cuda))
+            .map(|(_, driver)| driver);
+        let adequate = match (&max_cuda, cuda_line(cuda)) {
+            (Some(maximum), (want_major, want_minor)) => {
+                let (have_major, have_minor) = cuda_line(maximum);
+                Some((have_major, have_minor) >= (want_major, want_minor))
+            }
+            _ => None,
+        };
+        DriverSupport {
+            installed: driver_version.map(str::to_string),
+            max_cuda,
+            required,
+            adequate,
+        }
+    }
+
     /// List unique CUDA versions available from the registry (newest first).
     /// Used by `cudamgr list --available`.
     pub fn available_cuda_versions(&self) -> Vec<String> {
@@ -380,6 +414,61 @@ pub enum RegistryError {
 /// Uses cache → built-in fallback cascade (no network at startup).
 pub static REGISTRY: Lazy<CompatibilityRegistry> = Lazy::new(CompatibilityRegistry::new);
 
+/// The CUDA line a version belongs to: `13.5.1` and `13.5` are both `(13, 5)`.
+///
+/// Patch releases within a line need the same driver, and NVIDIA's table is per line, so
+/// comparing full versions would report a warning for `13.5.1` on a driver the table
+/// lists as supporting `13.5`.
+fn cuda_line(version: &str) -> (u32, u32) {
+    let mut parts = version.split('.');
+    let major = parts.next().and_then(|p| p.parse().ok()).unwrap_or(0);
+    let minor = parts.next().and_then(|p| p.parse().ok()).unwrap_or(0);
+    (major, minor)
+}
+
+/// What a driver can run, what the requested toolkit needs, and whether that is a problem.
+///
+/// Serialised into the `install` document so a CI job can refuse to build an image whose
+/// driver cannot run the toolkit it just installed.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct DriverSupport {
+    /// Driver as reported by `nvidia-smi`, or `None` when there is no driver to ask.
+    pub installed: Option<String>,
+    /// Newest CUDA line that driver can run, per the embedded table.
+    pub max_cuda: Option<String>,
+    /// Oldest driver the requested CUDA line is documented to need.
+    pub required: Option<String>,
+    /// `Some(false)` is the only verdict that earns a warning.
+    pub adequate: Option<bool>,
+}
+
+impl DriverSupport {
+    /// True only when the table and the driver agree that this cannot work.
+    pub fn is_known_problem(&self) -> bool {
+        self.adequate == Some(false)
+    }
+}
+
+/// The sentence `install` prints when the driver cannot run the toolkit, if it cannot.
+pub fn driver_support_warning(support: &DriverSupport, cuda: &str) -> Option<String> {
+    if !support.is_known_problem() {
+        return None;
+    }
+    let installed = support.installed.as_deref().unwrap_or("an unknown driver");
+    let maximum = support.max_cuda.as_deref().unwrap_or("an older CUDA");
+    let required = match support.required.as_deref() {
+        Some(required) => format!(" needs driver {required}.xx or newer"),
+        None => String::new(),
+    };
+    Some(format!(
+        "CUDA {cuda} will install, but driver {installed} can only run CUDA up to \
+         {maximum}. CUDA {cuda}{required}. Builds will work; running them will fail with \
+         \"CUDA driver version is insufficient for CUDA runtime version\" until the driver \
+         is upgraded. This is a warning, not a refusal: a toolkit is often installed to \
+         build for another machine. To match this one instead: cudamgr list --available"
+    ))
+}
+
 #[cfg(test)]
 mod builtin_tests {
     use super::*;
@@ -435,6 +524,64 @@ mod builtin_tests {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_driver_that_supports_the_line_is_not_a_problem() {
+        let support = REGISTRY.driver_support("13.5.1", Some("620.85.02"));
+        assert_eq!(support.max_cuda.as_deref(), Some("13.5"));
+        assert_eq!(support.required.as_deref(), Some("620"));
+        assert_eq!(support.adequate, Some(true));
+        assert!(driver_support_warning(&support, "13.5.1").is_none());
+    }
+
+    #[test]
+    fn a_driver_below_the_line_is_a_problem_and_says_what_is_needed() {
+        let support = REGISTRY.driver_support("13.5.1", Some("580.65.06"));
+        assert_eq!(support.adequate, Some(false));
+        let warning = driver_support_warning(&support, "13.5.1").expect("a warning");
+        assert!(warning.contains("580.65.06"), "{warning}");
+        assert!(warning.contains("13.0"), "names the ceiling: {warning}");
+        assert!(
+            warning.contains("620"),
+            "names what to upgrade to: {warning}"
+        );
+        assert!(
+            warning.contains("cudamgr list --available"),
+            "names the next step: {warning}"
+        );
+        assert!(
+            !warning.contains("--yes"),
+            "the warning does not block, so it must not tell the user to override it: {warning}"
+        );
+    }
+
+    #[test]
+    fn a_patch_release_is_judged_by_its_line() {
+        // The table is per line: a driver listed for 13.5 can run 13.5.1.
+        let support = REGISTRY.driver_support("13.5.1", Some("620.85.02"));
+        assert_eq!(support.adequate, Some(true));
+    }
+
+    #[test]
+    fn an_unknown_driver_is_not_a_verdict() {
+        let support = REGISTRY.driver_support("13.5.1", None);
+        assert_eq!(support.adequate, None);
+        assert!(driver_support_warning(&support, "13.5.1").is_none());
+        assert_eq!(support.installed, None);
+    }
+
+    #[test]
+    fn the_oldest_recorded_driver_still_gets_an_answer() {
+        // The oldest entry in the table has to behave, not just the newest.
+        let oldest = REGISTRY
+            .driver_cuda_map
+            .last()
+            .cloned()
+            .expect("a table with entries");
+        let support = REGISTRY.driver_support("13.5.1", Some(&format!("{}.1", oldest.0)));
+        assert_eq!(support.max_cuda.as_deref(), Some(oldest.1.as_str()));
+        assert_eq!(support.adequate, Some(false));
+    }
+
     use super::*;
 
     #[test]

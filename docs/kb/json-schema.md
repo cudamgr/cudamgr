@@ -276,7 +276,13 @@ Dry run and a real install emit the same shape, differing only in `dry_run` and
 `installed`:
 
 `{ dry_run, installed, version, location, profile, components, download_bytes,
-download_human, removed_addon }`.
+download_human, removed_addon, driver }`.
+
+`driver` is `{ installed, max_cuda, required, adequate }`, from `nvidia-smi` and the
+embedded `driver_cuda_map`. `adequate` is `false` only when both sides are known and the
+driver is too old, `null` when either is unknown, and the install proceeds either way: the
+field exists so a CI job can gate, not so this tool can refuse. See
+[toolchain-compatibility.md](toolchain-compatibility.md).
 
 `removed_addon` is the field that makes a forced reinstall honest in JSON: reinstalling a
 tree that has cuDNN merged into it deletes that cuDNN, and the document says `"cuDNN

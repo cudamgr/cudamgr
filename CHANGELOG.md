@@ -6,6 +6,46 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-22
+
+**Objective:** Tell the user before the download when their driver cannot run the toolkit they asked for.
+
+### Added
+
+- **`install` checks the driver against the requested CUDA version, before downloading.**
+  The mapping was already embedded (`data/compatibility.json`), and `doctor` and
+  `list --available` already read it, but `install` did not: on a 580 driver,
+  `cudamgr install 13.5` downloaded 154 MB, `nvcc` compiled happily, and the first program
+  died with `CUDA driver version is insufficient for CUDA runtime version`, with nothing
+  connecting that message to the command that caused it. The warning names the installed
+  driver, the newest CUDA it can run, the driver the requested version needs, and the command
+  that lists versions this machine can actually run.
+
+  It never blocks. A toolkit is routinely installed to build for another machine, or for an
+  image, and the driver of the host doing the installing has nothing to do with that. The
+  wording says so explicitly, because a warning that implies a refusal it cannot enforce is
+  the kind of message that teaches users to ignore warnings.
+
+- **`driver` in the install document**, on both the dry run and the real install:
+  `{ installed, max_cuda, required, adequate }`. `adequate` is `null` when either side is
+  unknown, which is the normal answer inside a container where there is no `nvidia-smi`; an
+  unknown driver is not a verdict. A CI job can gate on `adequate == false` without parsing
+  the warning text.
+
+### Changed
+
+- **`docs/kb/toolchain-compatibility.md` documents gate 1** (driver) the same way it already
+  documented the two gates that cost an afternoon each, with the warning as it prints and the
+  document as it serialises.
+
+### Notes
+
+- Judged per CUDA **line**: a driver the table lists for `13.5` is adequate for `13.5.1`.
+  Comparing full versions reported a warning on every patch release.
+- Verified with a fake `nvidia-smi` earlier in `PATH` reporting `580.65.06`, which is how the
+  driver is detected in the first place: the dry run warned, the real install of 13.5 warned
+  exactly once and finished, and stdout stayed a single JSON document.
+
 ## [0.13.8] - 2026-12-22
 
 **Objective:** Make the closed-pipe fix real in the artifact, not only in the test profile.

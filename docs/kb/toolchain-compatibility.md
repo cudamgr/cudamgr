@@ -21,6 +21,40 @@ by choosing a different toolkit. Gates 2 and 3 are why a `cudamgr install` can
 succeed and `nvcc` still refuse to work, and they need different answers:
 a compiler is something you **install**, a libc is something you **work around**.
 
+## Gate 1 is checked before the download, as of 0.14.0
+
+`install` compares the requested version against `driver_cuda_map` in
+`data/compatibility.json` and prints a warning when this machine's driver cannot
+run what it is about to install:
+
+```console
+$ cudamgr install 13.5 --dry-run
+⚠️  CUDA 13.5.1 will install, but driver 580.65.06 can only run CUDA up to 13.0.
+    CUDA 13.5.1 needs driver 620.xx or newer. Builds will work; running them will
+    fail with "CUDA driver version is insufficient for CUDA runtime version" until
+    the driver is upgraded. This is a warning, not a refusal: a toolkit is often
+    installed to build for another machine. To match this one instead:
+    cudamgr list --available
+```
+
+It never blocks, because installing a toolkit for another machine (or for an
+image you are about to build) is normal and the driver of the host doing the
+installing has nothing to do with it. `--json` carries the same answer as data,
+so a CI job decides for itself:
+
+```json
+"driver": {"installed": "580.65.06", "max_cuda": "13.0", "required": "620", "adequate": false}
+```
+
+`adequate` is `null` when either side is unknown, and unknown is not a verdict:
+most containers have no `nvidia-smi`, and a tool that guessed there would warn
+on every one of them. The mapping is per CUDA **line**, so a driver listed for
+`13.5` is adequate for `13.5.1`; comparing full versions would have complained
+about every patch release.
+
+Before this, `install` said nothing. `nvcc` compiled, the first program died at
+run time, and nothing connected that message to the command that caused it.
+
 ## Gate 2: the GCC version check
 
 ```

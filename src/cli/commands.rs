@@ -12,7 +12,9 @@ use crate::config::CudaMgrConfig;
 use crate::install::downloader::PackageDownloader;
 use crate::install::redist;
 use crate::install::{cudnn, tensorrt, DefaultInstaller, Installer};
-use crate::system::compatibility::{CompatibilityRegistry, REGISTRY};
+use crate::system::compatibility::{
+    driver_support_warning, CompatibilityRegistry, DriverSupport, REGISTRY,
+};
 use crate::system::cuda::CudaInstallation;
 use crate::version::registry::{version_key, VersionRegistry};
 use crate::version::VersionInfo;
@@ -1023,10 +1025,29 @@ impl CommandHandler for InstallHandler {
             /// What this install deletes with the old tree, if anything. A dry run names
             /// it too: a preview that hides a deletion is the bug this field exists for.
             removed_addon: Option<String>,
+            /// Whether this machine's driver can run the toolkit being installed.
+            driver: DriverSupport,
         }
         let removed_addon = replaced_addons
             .as_ref()
             .map(|(version, _)| format!("cuDNN {version}"));
+
+        // Which CUDA this driver can run. The table was already embedded and `doctor`
+        // already read it, but nothing told a user who was about to install a toolkit
+        // their driver cannot run: `nvcc` compiled, and the first program died at runtime
+        // with "CUDA driver version is insufficient". Detection is best effort and an
+        // unknown driver is not a verdict, so this can only ever warn.
+        let driver_support = REGISTRY.driver_support(
+            &plan.cuda_version,
+            crate::system::driver::DriverInfo::detect()
+                .ok()
+                .flatten()
+                .map(|info| info.version)
+                .as_deref(),
+        );
+        if let Some(warning) = driver_support_warning(&driver_support, &plan.cuda_version) {
+            OutputFormatter::warning(&warning);
+        }
 
         // `--json` is documented as valid after any subcommand, and a dry run is
         // exactly what a CI job wants to parse: the plan without the download.
@@ -1045,6 +1066,7 @@ impl CommandHandler for InstallHandler {
                     download_bytes: plan.download_size,
                     download_human: size_label.clone(),
                     removed_addon,
+                    driver: driver_support.clone(),
                 },
             )?;
             return Ok(());
@@ -1149,6 +1171,7 @@ impl CommandHandler for InstallHandler {
                     download_bytes: plan.download_size,
                     download_human: size_label.clone(),
                     removed_addon,
+                    driver: driver_support.clone(),
                 },
             )?;
             return Ok(());
