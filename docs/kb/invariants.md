@@ -81,6 +81,37 @@ worse than no toolkit: the next attempt merges into it, and `list` has to guess.
 **Why:** a failed `install 11.8` used to leave ~400 MB and a tree that a retry
 would silently merge into.
 
+## What a merge writes, it records, and it prunes
+
+CuDNN and TensorRT merge into a toolkit directory the toolkit already owns, so nothing may
+be deleted by pattern. Every merge therefore writes a record beside the tree listing exactly
+the paths it created, and every deletion, whether a removal or a replacement, works from
+that list and refuses a name that is not a plain path inside the tree.
+
+Three bugs in one day came from breaking this in three different ways, and each is now a
+test:
+
+| Broken | Symptom |
+|---|---|
+| `cudnn remove` did not exist | A 1.1 GB add-on could be installed and never uninstalled |
+| Neither merge pruned the version it replaced | 439 MB of stale `libcudnn*` that no record named any more |
+| TensorRT had the same gap | Old `libnvinfer*` sonames on disk permanently, unreachable by `remove` |
+
+The rules that follow, and the reasons:
+
+- **Prune after the commit, never before.** Until the merge commits, the journal can still
+  restore the previous version; deleting its files first leaves a tree with neither version.
+- **A record that names nothing means refuse, not guess.** A record written before the field
+  existed says so in the error, with the version boundary and the directories to clean by
+  hand.
+- **A failure to prune is a warning, not a failed install.** The tree holds a complete
+  add-on; the only cost is disk, and failing a working install over disk is the wrong trade.
+- **Names are validated per component.** A record is a file on disk and therefore input, so
+  `..`, a root and a separator are refused rather than resolved.
+
+Any future add-on that merges into a toolkit inherits this list. If it does not, the first
+two rows above are what happens.
+
 ## Replacing a file means unlinking it first
 
 `clear_existing` removes an existing non-directory before writing. NVIDIA ships
