@@ -6,6 +6,45 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.12.2] - 2026-12-22
+
+**Objective:** Make a CUDA 13 install compile, and make the weekly job able to see a manifest split instead of discovering it in a user's first `nvcc`.
+
+### Fixed
+
+- **`cudamgr install 13.5 --minimal` installed a toolkit that could not compile anything.**
+  Found by installing into an empty `HOME` and running the kernel rather than reading the
+  plan. CUDA 13.0 split three things out of the components that carried them in 12.x, and a
+  manifest key that is absent is skipped in silence, so `list`, `verify` and `doctor` all
+  reported a healthy install:
+
+  | Needed | 12.x | 13.x | Without it |
+  |---|---|---|---|
+  | `include/crt/*.h` | `cuda_cudart` | `cuda_crt` | `crt/host_config.h: No such file or directory` |
+  | `nvvm/bin/cicc` | `cuda_nvcc` | `libnvvm` | `nvvm/bin/cicc: No such file or directory` |
+  | Thrust, CUB, libcu++ | `cuda_cccl` | `cccl` | headers missing, no immediate error |
+
+  Both namings are listed, so one component list covers every release. Measured after the
+  fix: the same install compiles and runs a kernel that prints
+  `cudamgr compiled and ran on the GPU: 2`.
+- **`cuda_driver` is gone from `MINIMAL_COMPONENTS`.** It is not a key in the 11.8.0, 12.6.3
+  or 13.5.1 manifest, so it selected nothing while making `docs/kb/invariants.md` describe a
+  component that does not exist. The stub `libcuda.so` a build links against ships inside
+  `cuda_cudart`, which the page now proves with the archive listing.
+
+### Changed
+
+- **The weekly upstream job installs and compiles on two CUDA releases, not one.** It pinned
+  12.6.3, which is exactly why a 13.x component split could ship: no scheduled job ever
+  installed a 13.x toolkit. The matrix is 12.6.3 on Ubuntu 22.04 and 13.5.1 on Ubuntu 24.04,
+  each image chosen for the GCC band its CUDA accepts, and each row runs the real `nvcc` on
+  a real kernel.
+
+### Added
+
+- **`minimal_profile_covers_the_cuda_13_manifest_split`** pins all six component names, so a
+  later tidy up cannot trim the list back to the 12.x names and reintroduce this.
+
 ## [0.12.1] - 2026-12-22
 
 **Objective:** Remove the last copy of a 2023 crate from the tree, and prove on Windows that the registry write it gates still behaves.
