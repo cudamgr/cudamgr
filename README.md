@@ -86,9 +86,14 @@ cargo install --path .        # from a checkout
 ```
 
 Both scripts download a prebuilt binary from GitHub Releases, verify its published SHA256, and drop
-it in `~/.local/bin` (or `%LOCALAPPDATA%\cudamgr\bin`). No Rust toolchain needed. A mirror or an
-air-gapped install can point the Linux script elsewhere with `CUDAMGR_BASE_URL=<url>`; the checksum
-is still enforced against whatever serves the file.
+it in `~/.local/bin` (or `%LOCALAPPDATA%\cudamgr\bin`). No Rust toolchain needed.
+
+Every release from 0.7.0 is signed, and the signature is checked before a digest is read: a
+checksum that travels with the binary it describes only proves the download arrived whole, not
+who made it. The key is pinned in `release-keys/cudamgr-release.pem`, and you can check a release
+yourself with `openssl pkeyutl -verify` before running anything. A mirror or an air-gapped install
+can point the Linux script elsewhere with `CUDAMGR_BASE_URL=<url>`; it has to carry `SHA256SUMS.sig`
+beside the assets, because a mirror cannot opt out of verification.
 
 Then install the shell hook once, so `.cuda-version` is applied automatically when you `cd`:
 
@@ -103,7 +108,7 @@ cudamgr update --check   # asks GitHub what the newest release is, downloads not
 cudamgr update           # shows both versions, asks, then replaces this binary
 ```
 
-The download is checked against the release's `SHA256SUMS` before anything is replaced, and
+The download is verified against the release's signed `SHA256SUMS` before anything is replaced, and
 the new file is written beside the old one and renamed over it, so an interrupted update
 cannot leave you without a working `cudamgr`. If the binary is in a directory you cannot
 write, it says so and points at `install.sh`.
