@@ -328,3 +328,42 @@ Three rules, each one a decision:
 Nothing is trusted from the marker that could be checked another way. It records; it
 does not authorise. `uninstall` still decides what to delete from the registry path and
 its own component checks.
+
+## The download cache is read
+
+An install fetches each artifact into `<root>/cache`, extracts it, and deletes it: never
+leave multi-gigabyte files behind. `download` writes the same archives into a different
+tree, `<root>/downloads/<full version>/`, and until 0.22.0 nothing read them back. So
+`cudamgr download 11.8` followed by `cudamgr install 11.8` fetched bytes that were already
+on disk, which made the command useful only for "put these files somewhere I can see".
+
+Now the install looks in `<root>/downloads/<full version>/` before it opens a connection,
+and uses an archive in place when it verifies. In place means no copy and no delete: the
+file is the user's, and the extraction reads it where it lies. Verification is the same
+digest check the transfer would have done, so a stale or truncated archive is fetched
+again rather than trusted, and the size is checked when the manifest publishes one.
+
+Measured: an interrupted `download 11.8` had left 21 finished archives. A minimal install
+needed six of them:
+
+```console
+$ cudamgr install 11.8 --minimal --yes
+  [1/6] cuda_cccl-linux-x86_64-11.8.89-archive.tar.xz (from the download cache, verified)
+  [2/6] cuda_cudart-linux-x86_64-11.8.89-archive.tar.xz (from the download cache, verified)
+  [3/6] cuda_nvcc-linux-x86_64-11.8.89-archive.tar.xz (from the download cache, verified)
+  [4/6] cuda_nvrtc-linux-x86_64-11.8.89-archive.tar.xz (from the download cache, verified)
+  [5/6] cuda_nvtx-linux-x86_64-11.8.86-archive.tar.xz (from the download cache, verified)
+  ...
+$ ls downloads/11.8.0 | wc -l
+21
+```
+
+Nothing was transferred for those five, and nothing was deleted: 21 archives before, 21
+after. The same skip applies one level lower, in `PackageDownloader::complete_at`, so a
+re-install or a resumed `download` does not re-fetch a file whose digest already matches.
+A file with no published digest is never treated as complete, because "it exists" is not a
+reason to trust several hundred megabytes of anything.
+
+The one thing this cannot do is run fully offline: the manifest itself is still fetched,
+and it names the URLs and digests. Making the manifest cache readable offline is a
+separate job, and this page will say so when it is done.

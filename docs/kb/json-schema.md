@@ -365,8 +365,11 @@ so a valid run broke the pipe.
 ### `gc`
 
 `{ dry_run, removed, orphans: [..], partials: [..], skipped_in_use, reclaimed_bytes,
-reclaimed_human, failed }`, where each item is `{ version, path, bytes }`. `partials` uses
-the file name as `version`, since a partial download has no version of its own.
+reclaimed_human, failed }`, where each item is `{ version, path, bytes }`. For `partials`,
+`version` is the file's path inside `<root>/downloads` (`11.8.0/cuda_cublas-...tar.xz.part`),
+because a partial download has no version of its own and two versions can hold a file with
+the same name. Before 0.22.0 it was the bare file name, and only files directly in
+`downloads/` were ever collected.
 
 `removed` is true only when the run deleted something, which requires `--yes` and no
 `--dry-run`; `reclaimed_bytes` stays `0` until then, so a report and a deletion are

@@ -6,6 +6,50 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-22
+
+**Objective:** Read the bytes that are already on disk instead of fetching them again.
+
+### Fixed
+
+- **`gc` could not see the partial downloads it existed to reclaim.** The collector
+  listed one directory, `downloads/`, and `download` writes
+  `downloads/<full version>/<file>.part`, so the entry it saw was a directory,
+  directories were filtered out, and the answer was `nothing to reclaim`. Measured on
+  an interrupted `download 11.8`: 798 MB under `downloads/`, and `cudamgr gc`
+  reporting nothing. It now walks the tree, labels each finding by its path inside
+  `downloads/`, prunes the empty version directory after the last file, and refuses
+  anything that resolves outside the tree. Finished archives are not touched: they are
+  what `download` was asked to produce.
+
+- **A completed archive was downloaded again.** `PackageDownloader` had no
+  "already here" check, so a re-install, a resumed `download`, or an artifact left by
+  a previous attempt cost the full transfer again. `complete_at` now compares the
+  digest, and the size when the manifest publishes one, before any request is made. A
+  file with no published digest is never treated as complete.
+
+### Added
+
+- **`install` reads what `download` fetched.** The two commands used different trees
+  and nothing joined them: `download` wrote `<root>/downloads/<full version>/`,
+  `install` fetched into `<root>/cache` and deleted it after extraction. An install
+  now looks for a verified archive in the download tree first, uses it in place
+  without copying or deleting it, and says so.
+
+### Verified
+
+- Sandbox with an interrupted `download 11.8` (21 finished archives, one 358 MB
+  `.part`): `gc --yes` reclaimed exactly 358 MB and left 440 MB of finished archives,
+  and no `.part` remained.
+- `install 11.8 --minimal` against that tree reused all six archives it needed and
+  printed `(from the download cache, verified)` for each, exit 0; the archive count was
+  21 before and 21 after, and the installed `nvcc` reports `release 11.8, V11.8.89`.
+- `tests/gc_test.rs` grew three cases: a nested partial is found, labelled and
+  reclaimed with its empty directory; a finished archive survives `gc --yes`; a
+  symlinked `.part` pointing outside the tree is ignored. Eight cases in that file.
+- One unit test over `complete_at`: matching digest, uppercase digest, wrong size,
+  wrong digest, no digest to check, and a missing file.
+
 ## [0.21.1] - 2026-12-22
 
 **Objective:** Stop claiming a PATH edit that cannot happen off Windows.

@@ -190,3 +190,70 @@ fn a_locked_tree_is_skipped_and_named() {
     assert_eq!(document["reclaimed_bytes"], 4096, "{document}");
     assert!(!busy.exists());
 }
+
+#[test]
+fn a_partial_download_one_directory_down_is_still_found() {
+    let sandbox = Sandbox::new("nested");
+    // `download` writes `downloads/<full version>/<file>.part`. Until 0.22.0 the
+    // collector listed only the top of `downloads`, saw a directory, and reported
+    // "nothing to reclaim" over hundreds of megabytes.
+    let version_dir = sandbox.root().join("downloads/11.8.0");
+    std::fs::create_dir_all(&version_dir).expect("version dir");
+    let part = version_dir.join("libcublas-linux-x86_64-11.11.3.6-archive.tar.xz.part");
+    std::fs::write(&part, vec![0u8; 4096]).expect("part");
+
+    let document = data(&sandbox.run(&["gc", "--json"]));
+    assert_eq!(document["partials"].as_array().map(Vec::len), Some(1));
+    assert_eq!(
+        document["partials"][0]["version"],
+        "11.8.0/libcublas-linux-x86_64-11.11.3.6-archive.tar.xz.part",
+        "the label says where inside the download tree it is"
+    );
+    assert!(part.is_file(), "reporting is not removing");
+
+    let document = data(&sandbox.run(&["gc", "--yes", "--json"]));
+    assert_eq!(document["reclaimed_bytes"], 4096);
+    assert!(!part.exists(), "the nested partial is reclaimed");
+    assert!(
+        !version_dir.exists(),
+        "and the empty version directory goes with it"
+    );
+    assert!(
+        sandbox.root().join("downloads").is_dir(),
+        "the download root itself stays: gc does not delete the place it looked in"
+    );
+}
+
+#[test]
+fn a_completed_download_is_not_a_partial_and_survives() {
+    let sandbox = Sandbox::new("complete");
+    let version_dir = sandbox.root().join("downloads/11.8.0");
+    std::fs::create_dir_all(&version_dir).expect("version dir");
+    let complete = version_dir.join("cuda_cudart-linux-x86_64-12.6.85-archive.tar.xz");
+    std::fs::write(&complete, vec![0u8; 8192]).expect("archive");
+
+    let document = data(&sandbox.run(&["gc", "--yes", "--json"]));
+    assert_eq!(document["partials"].as_array().map(Vec::len), Some(0));
+    assert_eq!(document["reclaimed_bytes"], 0);
+    assert!(
+        complete.is_file(),
+        "a finished archive is the user's, not gc's"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_symlinked_partial_pointing_outside_is_ignored() {
+    let sandbox = Sandbox::new("symlink");
+    let outside = sandbox.home.join("outside.part");
+    std::fs::write(&outside, vec![0u8; 1024]).expect("outside");
+    std::os::unix::fs::symlink(&outside, sandbox.root().join("downloads/linked.part"))
+        .expect("symlink");
+
+    let document = data(&sandbox.run(&["gc", "--yes", "--json"]));
+    assert_eq!(document["partials"].as_array().map(Vec::len), Some(0));
+    assert!(
+        outside.is_file(),
+        "a link is not a partial, and following it would delete a file outside the tree"
+    );
+}

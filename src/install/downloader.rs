@@ -300,6 +300,34 @@ impl PackageDownloader {
             .await
     }
 
+    /// Whether the destination already holds the artifact the manifest describes.
+    ///
+    /// Both facts have to be checkable: a digest is the only proof the bytes are
+    /// the right ones. A file with no expected digest and no expected size is
+    /// never treated as complete, because "it exists" is not a reason to trust
+    /// several hundred megabytes of anything.
+    pub fn complete_at(
+        destination: &Path,
+        expected_sha256: Option<&str>,
+        expected_size: Option<u64>,
+    ) -> bool {
+        let Ok(metadata) = std::fs::metadata(destination) else {
+            return false;
+        };
+        if !metadata.is_file() {
+            return false;
+        }
+        if let Some(size) = expected_size {
+            if metadata.len() != size {
+                return false;
+            }
+        }
+        match expected_sha256 {
+            Some(expected) => verify_sha256(destination, expected).is_ok(),
+            None => false,
+        }
+    }
+
     /// Download with a progress callback invoked as `(downloaded, total)`.
     ///
     /// The transfer streams into `<destination>.part` and renames it into place
@@ -328,6 +356,17 @@ impl PackageDownloader {
     where
         F: FnMut(u64, Option<u64>),
     {
+        // The bytes may already be here. Until 0.22.0 they were fetched again
+        // anyway, so a re-install or a resumed `download` paid for gigabytes it
+        // already had.
+        if Self::complete_at(destination, expected_sha256, expected_size) {
+            tracing::info!(
+                "{} is already complete and matches its published digest; not fetching it again",
+                destination.display()
+            );
+            return Ok(());
+        }
+
         if let Some(parent) = destination.parent() {
             std::fs::create_dir_all(parent).map_err(|e| {
                 InstallError::Download(format!("Create cache directory failed: {}", e))
@@ -1136,6 +1175,41 @@ mod tests {
         let mut f = File::create(&path).expect("create temp file");
         f.write_all(contents).expect("write temp file");
         path
+    }
+
+    #[test]
+    fn a_destination_that_already_matches_is_complete() {
+        let path = temp_file("complete", b"abc");
+        let digest = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+
+        assert!(PackageDownloader::complete_at(&path, Some(digest), Some(3)));
+        // Case-insensitive, like every other digest comparison here.
+        assert!(PackageDownloader::complete_at(
+            &path,
+            Some(&digest.to_uppercase()),
+            None
+        ));
+        // A size the file does not have is a mismatch, not a detail.
+        assert!(!PackageDownloader::complete_at(
+            &path,
+            Some(digest),
+            Some(4)
+        ));
+        // A different digest means these are not the bytes.
+        assert!(!PackageDownloader::complete_at(
+            &path,
+            Some(&"0".repeat(64)),
+            Some(3)
+        ));
+        // Nothing to check against: fetch it.
+        assert!(!PackageDownloader::complete_at(&path, None, Some(3)));
+        // A file that is not there is not complete.
+        let _ = std::fs::remove_file(&path);
+        assert!(!PackageDownloader::complete_at(
+            &path,
+            Some(digest),
+            Some(3)
+        ));
     }
 
     #[test]

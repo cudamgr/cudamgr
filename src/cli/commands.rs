@@ -655,28 +655,106 @@ fn tree_bytes(path: &Path) -> u64 {
 
 /// Partial downloads under the state root: a `.part` no live process is appending to.
 ///
-/// Only files are reported, and only from inside the downloads directory, so a stray
-/// `.part` elsewhere on the machine is not this command's business.
-fn partial_downloads(root: &Path) -> Vec<(String, PathBuf)> {
+/// `download` writes `downloads/<full version>/<file>.part`, so this walks the
+/// tree instead of listing one directory. It listed one directory until 0.22.0,
+/// and the consequence was measured: 798 MB of `.part` files beneath
+/// `downloads/11.8.0/` and `gc` reporting "nothing to reclaim", because the entry
+/// it saw was a directory and directories were filtered out. A command whose job
+/// is reclaiming space should not go blind one level down.
+///
+/// Symlinks are neither followed nor reported: deletion is guarded by comparing
+/// resolved paths, and walking through a link would find files that are not this
+/// command's business. Depth is capped, because `-o` can point the download
+/// directory at anything and this is a diagnostic, not a filesystem crawler.
+pub(crate) fn partial_downloads(root: &Path) -> Vec<(String, PathBuf)> {
+    const MAX_DEPTH: usize = 4;
+
     let downloads = root.join("downloads");
-    let Ok(entries) = std::fs::read_dir(&downloads) else {
+    if !downloads.is_dir() {
         return Vec::new();
-    };
-    let mut out: Vec<(String, PathBuf)> = entries
-        .filter_map(|entry| entry.ok())
-        .map(|entry| entry.path())
-        .filter(|path| path.is_file())
-        .filter(|path| path.extension().is_some_and(|ext| ext == "part"))
-        .map(|path| {
-            let name = path
-                .file_name()
-                .map(|name| name.to_string_lossy().to_string())
-                .unwrap_or_default();
-            (name, path)
-        })
-        .collect();
+    }
+
+    let mut out: Vec<(String, PathBuf)> = Vec::new();
+    let mut stack = vec![(downloads.clone(), 0usize)];
+    while let Some((dir, depth)) = stack.pop() {
+        if depth > MAX_DEPTH {
+            continue;
+        }
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.filter_map(Result::ok) {
+            let Ok(kind) = entry.file_type() else {
+                continue;
+            };
+            if kind.is_symlink() {
+                continue;
+            }
+            let path = entry.path();
+            if kind.is_dir() {
+                stack.push((path, depth + 1));
+                continue;
+            }
+            if !kind.is_file() || !path.extension().is_some_and(|ext| ext == "part") {
+                continue;
+            }
+            // The label is the path inside `downloads`, so two versions cannot
+            // produce two identical-looking lines.
+            let label = path
+                .strip_prefix(&downloads)
+                .unwrap_or(&path)
+                .to_string_lossy()
+                .replace(std::path::MAIN_SEPARATOR, "/");
+            out.push((label, path));
+        }
+    }
     out.sort();
     out
+}
+
+/// True when `path` sits anywhere under `root`, comparing resolved paths.
+///
+/// The `.part` files live one directory deeper than they used to, so the flat
+/// "direct child" guard would refuse to delete its own findings. Resolving both
+/// sides keeps the property that matters: a symlink inside the download tree
+/// which points at `$HOME` resolves outside the tree and is refused.
+fn is_inside_tree(path: &Path, root: &Path) -> bool {
+    match (
+        path.parent().map(std::fs::canonicalize),
+        std::fs::canonicalize(root),
+    ) {
+        (Some(Ok(parent)), Ok(root)) => parent.starts_with(&root),
+        _ => false,
+    }
+}
+
+/// Delete one partial download, refusing anything outside the download tree.
+///
+/// Empty version directories are pruned on the way up, so reclaiming the last
+/// `.part` of a version does not leave an empty `downloads/11.8.0/` behind for
+/// the next `gc` to walk.
+fn remove_partial(path: &Path, downloads_root: &Path) -> Result<(), String> {
+    if !is_inside_tree(path, downloads_root) {
+        return Err(format!(
+            "{} is not inside {}, refusing",
+            path.display(),
+            downloads_root.display()
+        ));
+    }
+    std::fs::remove_file(path).map_err(|e| format!("{}: {}", path.display(), e))?;
+    if let Some(parent) = path.parent() {
+        let mut dir = parent;
+        while dir != downloads_root {
+            if std::fs::remove_dir(dir).is_err() {
+                break;
+            }
+            match dir.parent() {
+                Some(next) => dir = next,
+                None => break,
+            }
+        }
+    }
+    Ok(())
 }
 
 /// True when `path` sits directly inside `parent`, which is the only place `gc` deletes.
@@ -777,7 +855,7 @@ impl CommandHandler for GcHandler {
         for (name, path) in partials {
             let bytes = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
             if removing {
-                if let Err(error) = remove_reclaimable(&path, false, &root.join("downloads")) {
+                if let Err(error) = remove_partial(&path, &root.join("downloads")) {
                     failed.push(error);
                     continue;
                 }
@@ -835,12 +913,13 @@ impl CommandHandler for GcHandler {
             );
         }
         for item in &partial_items {
+            // `version` is the path inside `downloads` for these, so printing
+            // `path` as well would say the same thing twice on one line.
             OutputFormatter::indent(
                 1,
                 &format!(
-                    "{}  {}  (partial download, {})",
+                    "{}  (partial download, {})",
                     item.version,
-                    item.path,
                     crate::install::downloader::format_bytes(item.bytes)
                 ),
             );

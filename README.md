@@ -152,7 +152,7 @@ write, it says so and points at `install.sh`.
 | `cudamgr tensorrt list` | Which TensorRT each toolkit has |
 | `cudamgr --json <command>` | One JSON document on stdout, for CI and editors |
 | `cudamgr completions <shell>` | Print a completion script for bash, zsh, fish, PowerShell or elvish |
-| `cudamgr download <version>...` | Fetch redistributables without installing |
+| `cudamgr download <version>...` | Fetch redistributables ahead of time; a later `install` uses them instead of downloading again |
 | `cudamgr uninstall <version>` | Remove a version |
 | `cudamgr adopt <version>` | Register a tree the registry lost, after verifying it, without downloading anything |
 | `cudamgr gc [--yes]` | Reclaim disk from trees and partial downloads no registry entry claims. Reports unless `--yes` |

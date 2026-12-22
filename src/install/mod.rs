@@ -179,16 +179,26 @@ impl Installer for DefaultInstaller {
             path: plan.install_path.clone(),
             armed: true,
         };
+
+        // `download` writes the same archives under `downloads/<full version>/`,
+        // one directory above this cache. Reading them here is what makes a
+        // download ahead of time worth anything: the install then touches the
+        // network not at all. The file is verified before it is used, so a stale
+        // or truncated one is fetched again rather than trusted. A concurrent
+        // `download` cannot race this: it renames the `.part` into place, so this
+        // tree only ever holds finished files.
+        let downloads_root = cache_dir.parent().map(|parent| parent.join("downloads"));
+
+        let fetch = FetchContext {
+            downloader: &downloader,
+            cache_dir: &cache_dir,
+            downloads_root: downloads_root.as_deref(),
+            version: &plan.cuda_version,
+            install_path: &plan.install_path,
+            total,
+        };
         for (i, artifact) in plan.artifacts.iter().enumerate() {
-            download_and_extract(
-                &downloader,
-                artifact,
-                &cache_dir,
-                &plan.install_path,
-                i + 1,
-                total,
-            )
-            .await?;
+            fetch.fetch_and_extract(artifact, i + 1).await?;
         }
 
         // If nvcc is still missing (e.g. not in some manifests or wrong layout),
@@ -199,16 +209,16 @@ impl Installer for DefaultInstaller {
             let manifest = redist::get_redist_manifest(&plan.cuda_version, &client).await?;
             let nvcc_artifacts = redist::get_component_paths_from_manifest(&manifest, "cuda_nvcc");
             let nvcc_total = nvcc_artifacts.len();
+            let fetch = FetchContext {
+                downloader: &downloader,
+                cache_dir: &cache_dir,
+                downloads_root: downloads_root.as_deref(),
+                version: &plan.cuda_version,
+                install_path: &plan.install_path,
+                total: nvcc_total,
+            };
             for (i, artifact) in nvcc_artifacts.iter().enumerate() {
-                download_and_extract(
-                    &downloader,
-                    artifact,
-                    &cache_dir,
-                    &plan.install_path,
-                    i + 1,
-                    nvcc_total,
-                )
-                .await?;
+                fetch.fetch_and_extract(artifact, i + 1).await?;
             }
             if !nvcc_binary_path(&plan.install_path).exists() {
                 return Err(CudaMgrError::Install(InstallError::Installation(format!(
@@ -261,57 +271,106 @@ impl Installer for DefaultInstaller {
     }
 }
 
-/// Download one artifact (verifying its published SHA256), then extract it into
-/// the install directory and drop the archive.
-async fn download_and_extract(
-    downloader: &downloader::PackageDownloader,
-    artifact: &redist::Artifact,
-    cache_dir: &Path,
-    install_path: &Path,
-    index: usize,
+/// Where one install's bytes come from, and where they go.
+///
+/// A struct rather than eight arguments: the parameter list grew past what clippy
+/// accepts when the download cache joined it, and the fix that keeps the next
+/// addition honest is grouping the things that never vary inside one plan.
+struct FetchContext<'a> {
+    downloader: &'a downloader::PackageDownloader,
+    cache_dir: &'a Path,
+    downloads_root: Option<&'a Path>,
+    version: &'a str,
+    install_path: &'a Path,
     total: usize,
-) -> CudaMgrResult<()> {
-    let filename = artifact.file_name().ok_or_else(|| {
-        CudaMgrError::Install(InstallError::Validation(format!(
-            "Manifest contains an unsafe artifact path: {}",
-            artifact.relative_path
-        )))
-    })?;
+}
 
-    let dest_file = cache_dir.join(&filename);
-    let label = artifact
-        .size_label()
-        .map(|s| format!(" ({})", s))
-        .unwrap_or_default();
+impl FetchContext<'_> {
+    /// Download one artifact (verifying its published SHA256), or reuse a
+    /// verified copy, then extract it into the install directory.
+    async fn fetch_and_extract(
+        &self,
+        artifact: &redist::Artifact,
+        index: usize,
+    ) -> CudaMgrResult<()> {
+        let (downloader, cache_dir, install_path, total) = (
+            self.downloader,
+            self.cache_dir,
+            self.install_path,
+            self.total,
+        );
+        let filename = artifact.file_name().ok_or_else(|| {
+            CudaMgrError::Install(InstallError::Validation(format!(
+                "Manifest contains an unsafe artifact path: {}",
+                artifact.relative_path
+            )))
+        })?;
 
-    eprintln!(
-        "  [{}/{}] Downloading {}{} ...",
-        index, total, filename, label
-    );
-    // Live progress only when a human is watching: redirected output would otherwise
-    // fill a log with carriage returns. The line itself lives in `install::progress`, so
-    // this command, `cudnn` and `tensorrt` cannot drift apart on the numbers they show.
-    let mut progress =
-        crate::install::progress::Progress::new(format!("[{index}/{total}] {filename}"));
-    downloader
-        .download_with_progress(
-            &artifact.url()?,
-            &dest_file,
-            artifact.sha256.as_deref(),
-            artifact.size,
-            |done, total_bytes| progress.tick(done, total_bytes),
-        )
-        .await?;
-    progress.finish();
+        let dest_file = cache_dir.join(&filename);
+        let label = artifact
+            .size_label()
+            .map(|s| format!(" ({})", s))
+            .unwrap_or_default();
 
-    eprintln!(
-        "  [{}/{}] Verifying and extracting {} ...",
-        index, total, filename
-    );
-    let extract_result = extract_and_merge(&dest_file, install_path);
-    // The archive is disposable either way; never leave multi-GB files in cache.
-    let _ = std::fs::remove_file(&dest_file);
-    extract_result
+        // An artifact a previous `download` left behind, already verified. Using it
+        // in place avoids both the transfer and a copy: the extraction reads the
+        // user's file and leaves it where they asked for it.
+        let from_download = self
+            .downloads_root
+            .map(|root| root.join(self.version).join(&filename))
+            .filter(|path| {
+                downloader::PackageDownloader::complete_at(
+                    path,
+                    artifact.sha256.as_deref(),
+                    artifact.size,
+                )
+            });
+
+        let archive = match from_download {
+            Some(path) => {
+                eprintln!(
+                    "  [{}/{}] {} (from the download cache, verified)",
+                    index, total, filename
+                );
+                path
+            }
+            None => {
+                eprintln!(
+                    "  [{}/{}] Downloading {}{} ...",
+                    index, total, filename, label
+                );
+                // Live progress only when a human is watching: redirected output would otherwise
+                // fill a log with carriage returns. The line itself lives in `install::progress`, so
+                // this command, `cudnn` and `tensorrt` cannot drift apart on the numbers they show.
+                let mut progress = crate::install::progress::Progress::new(format!(
+                    "[{index}/{total}] {filename}"
+                ));
+                downloader
+                    .download_with_progress(
+                        &artifact.url()?,
+                        &dest_file,
+                        artifact.sha256.as_deref(),
+                        artifact.size,
+                        |done, total_bytes| progress.tick(done, total_bytes),
+                    )
+                    .await?;
+                progress.finish();
+                dest_file.clone()
+            }
+        };
+
+        eprintln!(
+            "  [{}/{}] Verifying and extracting {} ...",
+            index, total, filename
+        );
+        let extract_result = extract_and_merge(&archive, install_path);
+        // The cache copy is disposable; never leave multi-GB files there. A file the
+        // user asked `download` to keep is theirs, and stays.
+        if archive == dest_file {
+            let _ = std::fs::remove_file(&dest_file);
+        }
+        extract_result
+    }
 }
 
 /// Expected path to the nvcc binary for a given install path.

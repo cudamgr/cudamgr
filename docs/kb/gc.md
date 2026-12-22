@@ -18,7 +18,7 @@ $ cudamgr gc
 | Category | What it is | How it got there |
 |---|---|---|
 | Unregistered tree | A directory directly inside `<root>/versions` that no `registry.json` entry names | An install killed between `mkdir` and the registry write, a registry restored from a backup, or a hand-deleted `registry.json` |
-| Partial download | A `*.part` file directly inside `<root>/downloads` | The downloader's resume file, left when a transfer failed and was never retried |
+| Partial download | A `*.part` file anywhere under `<root>/downloads` | The downloader's resume file, left when a transfer failed and was never retried. `download` writes them one level down, in `<root>/downloads/<full version>/` |
 
 ## What it will never remove
 
@@ -34,10 +34,43 @@ $ cudamgr gc
   ⚠️  13.5.1 is being written by another cudamgr, left alone
   ```
 
-- **Anything outside `<root>/versions` and `<root>/downloads`.** Both deletions go through
-  `is_direct_child` first, which canonicalises the parent, because the registry never names
-  these paths and nothing else has validated them. A symlink in `versions/` loses the link
-  and not its target: `tree_bytes` does not follow links, and it counts a link as zero.
+- **A finished download.** An archive with no `.part` suffix is what `download` was asked to
+  produce, and `install` now reads it. Only resume files are reclaimed.
+- **Anything outside `<root>/versions` and `<root>/downloads`.** Tree deletion goes through
+  `is_direct_child`, and partial deletion through `is_inside_tree`; both canonicalise, because
+  the registry never names these paths and nothing else has validated them. A symlink in
+  `versions/` loses the link and not its target: `tree_bytes` does not follow links, and it
+  counts a link as zero. Symlinks inside `downloads/` are neither walked nor reported, so a
+  link pointing at `$HOME` cannot become a deletion.
+
+## The bug that made this page longer
+
+The partial-download collector listed one directory. `download` writes
+`downloads/<full version>/<file>.part`, so the entry it saw was a directory, directories
+were filtered out, and the answer was `nothing to reclaim`. Measured on an interrupted
+`cudamgr download 11.8`, which is 21 archives and one interrupted transfer:
+
+```console
+$ du -sh ~/.cudamgr/downloads
+798M    /root/.cudamgr/downloads
+$ cudamgr gc              # 0.21.1
+  nothing to reclaim
+
+$ cudamgr gc              # 0.22.0
+  11.8.0/libcublas-linux-x86_64-11.11.3.6-archive.tar.xz.part  (partial download, 358.0 MB)
+  358.0 MB in total
+  nothing was removed; add --yes to remove these
+
+$ cudamgr gc --yes
+  358.0 MB in total, 358.0 MB reclaimed
+$ du -sh ~/.cudamgr/downloads
+440M    /root/.cudamgr/downloads
+```
+
+The 440 MB that survived are the finished archives, which is the intended answer: they are
+the user's, and the install reads them. The empty `downloads/11.8.0/` would have gone too if
+it had been left empty; `remove_partial` prunes upward until a directory is not empty or the
+download root is reached.
 - **Lock files.** `.locks/` is left alone. Removing a lock file while another process holds
   it hands the next process a lock on a different inode, which is a worse bug than a few
   hundred empty files.
