@@ -231,6 +231,15 @@ and, the assertion that matters. `init` renders a **PowerShell** hook, so the
 `0.5.7` this binary would not have started at all on a machine without the VC++
 redistributable.
 
+Two checks were added in 0.21.0 for decisions that only print differently on
+Windows. `current --json` must carry `path_shadow` (a Windows `PATH` is ordered
+like any other, and the walk looks for `nvcc.exe`) and must **not** carry
+`lib_shadow` (the DLL loader does not read `LD_LIBRARY_PATH`, and the check
+declines to guess). And `list --available --json` must serialize `runnable` as
+`null` when there is no `nvidia-smi` to ask, because on a real Windows box with a
+GPU that same field becomes `true` or `false`, and a careless `null` read as
+`true` is how a CI job asserts something it never checked.
+
 Wine is not Windows and this does not pretend otherwise: it closes "never
 executed", not "verified on Windows".
 

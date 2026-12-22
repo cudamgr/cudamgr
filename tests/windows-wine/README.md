@@ -6,14 +6,22 @@ C runtime and its import table. Nobody had ever executed it. Wine can:
 
 ```console
 $ ./tests/windows-wine/run.sh
-binary: cudamgr/cudamgr v0.5.7 (published executable)
+binary: cudamgr/cudamgr v0.21.0 (published executable)
+context: uid=1010 home=/home/wineuser
 prints its version on Windows          PASS
 list --json is one valid envelope      PASS
 init renders a PowerShell hook         PASS
 doctor sees a Windows host             PASS
+no driver serializes runnable as null  PASS
+use keeps PATH REG_EXPAND_SZ           PASS
+use keeps PATH REG_SZ plain            PASS
+current has path_shadow, no lib_shadow PASS
 
 the shipped Windows binary runs, and its Windows branch is the one that runs.
 ```
+
+Eight checks as of 0.21.0, run against the published release asset rather than a
+local build, because the asset is the thing a user downloads.
 
 ## What it actually proves
 
@@ -24,6 +32,17 @@ the shipped Windows binary runs, and its Windows branch is the one that runs.
   behaviour that produced a wrong answer in a bug report before.
 - `--json` still emits one valid envelope on a Windows build.
 - `doctor` recognises a Windows host (`"name": "Windows"`).
+- `current --json` carries `path_shadow` and no `lib_shadow`, which are two
+  decisions rather than accidents: a Windows `PATH` is ordered, so the walk for
+  `nvcc.exe` runs here too, and the DLL loader does not read `LD_LIBRARY_PATH`,
+  so the runtime check declines to guess instead of approximating a search order
+  it cannot verify.
+- `list --available --json` serializes `runnable` as `null` with no `nvidia-smi`
+  to ask. On a real Windows box with a GPU the same field is `true` or `false`,
+  and a `null` read as `true` is how a CI gate asserts something it never
+  checked.
+- `use` writes the user `PATH` without changing its registry type, in both
+  directions (`REG_EXPAND_SZ` stays expandable, plain `REG_SZ` stays plain).
 
 ## What it does not prove
 

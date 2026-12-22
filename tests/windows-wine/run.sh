@@ -93,6 +93,13 @@ out="$(wine_run doctor --json)"
 if [ -n "$out" ] && printf '%s' "$out" | grep -q '"name": "Windows"'; then ok=ok; else ok=no; fi
 check "doctor sees a Windows host" "$ok" "got: $(printf '%s' "$out" | head -c 80)"
 
+# `runnable` is three-valued by design, and this is the one place the null case can
+# be observed on a real artifact: no nvidia-smi under Wine means nobody could judge,
+# which must serialize as null and never as true.
+out="$(wine_run list --available --json)"
+if printf '%s' "$out" | grep -q '"runnable": null'; then ok=ok; else ok=no; fi
+check "no driver serializes runnable as null" "$ok" "got: $(printf '%s' "$out" | head -c 120)"
+
 # --- the registry round-trip -------------------------------------------------
 # `use` rewrites HKCU\Environment\Path in place. Writing REG_SZ where the value
 # was REG_EXPAND_SZ turns every %VAR% entry in the user's PATH into literal text -
@@ -140,6 +147,20 @@ if printf '%s' "$q" | grep -q 'REG_SZ' \
    && printf '%s' "$q" | grep -q 'cudamgr-test' \
    && printf '%s' "$q" | grep -q '100%done'; then ok=ok; else ok=no; fi
 check "use keeps PATH REG_SZ plain" "$ok" "type/value: $(printf '%s' "$q" | tail -1 | cut -c1-90)"
+
+# The two fields whose Windows behaviour is a decision, not an accident, asserted
+# after the registry setup above so a selection exists to describe.
+# `path_shadow` must be there: a Windows PATH is ordered like any other, and 0.18.0
+# taught the binary to walk it for `nvcc.exe`. `lib_shadow` must be absent: the DLL
+# loader does not read LD_LIBRARY_PATH, and the check declines to guess rather than
+# reproduce a search order it cannot verify. Both are asserted, because "the field
+# came out empty" and "the field was never meant to exist here" print the same JSON
+# to a careless reader.
+out="$(wine_run current --json)"
+if printf '%s' "$out" | grep -q '"path_shadow"' \
+   && printf '%s' "$out" | grep -q '"active_on_path"' \
+   && ! printf '%s' "$out" | grep -q '"lib_shadow"'; then ok=ok; else ok=no; fi
+check "current has path_shadow, no lib_shadow" "$ok" "got: $(printf '%s' "$out" | tr -d '\n' | head -c 160)"
 
 if [ "$fail" -ne 0 ] && [ -s "$err" ]; then
     echo
