@@ -131,13 +131,13 @@ write, it says so and points at `install.sh`.
 
 | Command | What it does |
 |---|---|
-| `cudamgr doctor` | Check GPU, driver, compiler and disk; tells you the newest CUDA your driver supports |
+| `cudamgr doctor` | Check GPU, driver, compiler and disk; tells you the newest CUDA your driver supports, and which `nvcc` your shell actually runs |
 | `cudamgr install <version>` | Download, verify and unpack a toolkit |
 | `cudamgr use <version>` | Make a version the default |
 | `cudamgr pin [<version>]` | Pin a version for this directory tree (`.cuda-version`) |
 | `cudamgr env [<version>]` | Print shell code that activates a version. `eval "$(cudamgr env)"` |
 | `cudamgr env --shell github` | `KEY=value` lines for `$GITHUB_ENV` instead of shell code |
-| `cudamgr current` | Which version is active, where it came from, whether `nvcc` is reachable |
+| `cudamgr current` | Which version is active, where it came from, and which `nvcc` wins in `PATH` |
 | `cudamgr init [shell]` | Print the shell hook for bash, zsh, fish or PowerShell |
 | `cudamgr list` | Installed versions (including system-detected ones) |
 | `cudamgr list --available` | Versions available to install |

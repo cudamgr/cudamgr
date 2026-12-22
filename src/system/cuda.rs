@@ -128,20 +128,13 @@ impl CudaInstallation {
             return Err(SystemError::CommandExecution("nvcc --version failed".to_string()).into());
         }
 
+        // "Cuda compilation tools, release 11.8, V11.8.89". The parser lives in
+        // `path_shadow` because that module also has to read the release of an
+        // `nvcc` it did not install, and two copies of this would drift.
         let output_str = String::from_utf8_lossy(&output.stdout);
-
-        // Parse version from output like "Cuda compilation tools, release 11.8, V11.8.89"
-        for line in output_str.lines() {
-            if line.contains("release") {
-                if let Some(version_part) = line.split("release ").nth(1) {
-                    if let Some(version) = version_part.split(',').next() {
-                        return Ok(version.trim().to_string());
-                    }
-                }
-            }
-        }
-
-        Err(SystemError::ParseError("Could not parse NVCC version".to_string()).into())
+        super::path_shadow::parse_release(&output_str).ok_or_else(|| {
+            SystemError::ParseError("Could not parse NVCC version".to_string()).into()
+        })
     }
 
     /// Detect CUDA components in the installation

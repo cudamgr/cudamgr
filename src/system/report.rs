@@ -13,6 +13,12 @@ pub struct SystemReport {
     pub recommendations: Vec<String>,
     pub warnings: Vec<String>,
     pub errors: Vec<String>,
+    /// Which `nvcc` a shell resolves next to the selected one. `None` when the
+    /// report was generated without knowing the selection, which is what the
+    /// library entry point does; `doctor` fills it in, and that is the only
+    /// command that needs it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path_shadow: Option<super::path_shadow::PathShadow>,
 }
 
 /// Overall compatibility status
@@ -108,6 +114,7 @@ impl SystemReportGenerator {
             recommendations,
             warnings,
             errors,
+            path_shadow: None,
         })
     }
 
@@ -475,6 +482,21 @@ impl fmt::Display for SystemReport {
             )?;
         } else {
             writeln!(f, "Compiler: Not detected")?;
+        }
+
+        // Which `nvcc` wins comes right after the compiler, because it is the
+        // same question one level down: a compiler is present, but is it the
+        // one this selection installed? The note is printed only when there is
+        // something to fix; the resolved line always is, since "which one am I
+        // running" is a fair question even with the expected answer.
+        if let Some(shadow) = &self.path_shadow {
+            writeln!(f, "{}", shadow.runs_line())?;
+            if let Some(note) = shadow.note() {
+                writeln!(f, "WARNING: {note}")?;
+            } else if shadow.active_version.is_some() {
+                let version = shadow.active_version.as_deref().unwrap_or_default();
+                writeln!(f, "The selected {version} is the one your shell runs.")?;
+            }
         }
 
         match &self.system_info.storage.unknown_reason {
@@ -905,6 +927,7 @@ mod tests {
             recommendations,
             warnings,
             errors,
+            path_shadow: None,
         };
         let rendered = report.to_string();
 
@@ -932,6 +955,7 @@ mod tests {
             recommendations: Vec::new(),
             warnings: Vec::new(),
             errors: Vec::new(),
+            path_shadow: None,
         };
         let rendered = report.to_string();
 

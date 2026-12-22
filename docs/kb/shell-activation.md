@@ -302,3 +302,10 @@ this class of bug, because the bug lives in a shell, not in Rust.
 The general rule worth remembering: **quoting is per context, not per value.** The same
 path needs different treatment in an assignment, in a comment, in a glob pattern and in a
 `$( )`, and the context that bites is always the one nobody thought about.
+
+## What this cannot fix
+
+Rendering `PATH` is not the same as winning it. A shell takes the first `nvcc`
+it meets, so a system CUDA ahead of the selected directory keeps the compiler
+even when `use` and `env` did everything right. That case has its own page:
+[nvcc-shadow.md](nvcc-shadow.md).

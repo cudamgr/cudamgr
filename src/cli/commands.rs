@@ -1207,7 +1207,20 @@ impl CommandHandler for DoctorHandler {
         OutputFormatter::info("Running comprehensive system compatibility check...");
 
         // Generate comprehensive system report
-        let report = SystemReportGenerator::generate_report().await?;
+        let mut report = SystemReportGenerator::generate_report().await?;
+
+        // The report generator knows about GPUs and drivers; it does not know
+        // which version this user selected. `doctor` is where "my nvcc is the
+        // wrong one" gets diagnosed, so the selection is attached here.
+        // A registry that cannot resolve is not fatal: `doctor` gets run when
+        // things are broken, so it must still report.
+        report.path_shadow = Some(match resolve_active_version(None).await.ok().flatten() {
+            Some(resolved) => crate::system::path_shadow::inspect(
+                Some(&resolved.info.install_path.join("bin")),
+                Some(&resolved.info.version),
+            ),
+            None => crate::system::path_shadow::inspect(None, None),
+        });
 
         // Display the report
         if crate::cli::json::enabled() {
@@ -1362,6 +1375,17 @@ impl DoctorHandler {
                     installation.version,
                     installation.install_path.display()
                 );
+            }
+        }
+
+        // Which `nvcc` the shell actually runs. The line is short and always
+        // shown; the problem gets its own block, because the fix is a shell
+        // edit and a one-line warning is exactly what gets skipped.
+        if let Some(shadow) = &report.path_shadow {
+            println!("\nWhich nvcc runs:");
+            println!("  {}", shadow.runs_line());
+            if let Some(note) = shadow.note() {
+                println!("\n⚠️  {note}");
             }
         }
 
@@ -2862,6 +2886,10 @@ impl CommandHandler for CurrentHandler {
                 selected_by: Option<String>,
                 nvcc_present: Option<bool>,
                 on_path: Option<bool>,
+                /// Order, not membership: `on_path` says whether the selected
+                /// bin appears at all, this says whether a shell reaches it
+                /// first.
+                path_shadow: Option<crate::system::path_shadow::PathShadow>,
             }
 
             return match resolved {
@@ -2869,6 +2897,10 @@ impl CommandHandler for CurrentHandler {
                     let bin = resolved.info.install_path.join("bin");
                     let nvcc = bin.join(if cfg!(windows) { "nvcc.exe" } else { "nvcc" });
                     let on_path = PathManager::new().is_cuda_in_path(&bin).unwrap_or(false);
+                    let path_shadow = crate::system::path_shadow::inspect(
+                        Some(&bin),
+                        Some(&resolved.info.version),
+                    );
                     crate::cli::json::emit(
                         "current",
                         CurrentData {
@@ -2877,6 +2909,7 @@ impl CommandHandler for CurrentHandler {
                             selected_by: Some(resolved.source.describe()),
                             nvcc_present: Some(nvcc.is_file()),
                             on_path: Some(on_path),
+                            path_shadow: Some(path_shadow),
                         },
                     )
                 }
@@ -2888,6 +2921,7 @@ impl CommandHandler for CurrentHandler {
                         selected_by: None,
                         nvcc_present: None,
                         on_path: None,
+                        path_shadow: None,
                     },
                 ),
             };
@@ -2904,6 +2938,11 @@ impl CommandHandler for CurrentHandler {
         let nvcc = bin.join(if cfg!(windows) { "nvcc.exe" } else { "nvcc" });
         let on_path = PathManager::new().is_cuda_in_path(&bin).unwrap_or(false);
 
+        // Membership is not the question a shell asks: it takes the first
+        // `nvcc` in `PATH`, so a selected bin that is present but late loses,
+        // and this command used to answer "active in this shell" anyway.
+        let shadow = crate::system::path_shadow::inspect(Some(&bin), Some(&resolved.info.version));
+
         OutputFormatter::section("Active CUDA version");
         println!("  Version   {}", resolved.info.version);
         println!("  Path      {}", resolved.info.install_path.display());
@@ -2916,17 +2955,23 @@ impl CommandHandler for CurrentHandler {
                 "MISSING (reinstall with --force)"
             }
         );
+        println!("  Runs      {}", shadow.resolved_display());
         println!(
             "  PATH      {}",
-            if on_path {
-                "active in this shell".to_string()
-            } else {
-                format!(
-                    "not active — run: eval \"$({} env)\"",
+            match shadow.state() {
+                crate::system::path_shadow::ShadowState::Shadowed =>
+                    "another nvcc comes first, see below".to_string(),
+                _ if on_path => "active in this shell".to_string(),
+                _ => format!(
+                    "not active, run: eval \"$({} env)\"",
                     env!("CARGO_PKG_NAME")
-                )
+                ),
             }
         );
+        if let Some(note) = shadow.note() {
+            println!();
+            OutputFormatter::warning(&note);
+        }
         Ok(())
     }
 }

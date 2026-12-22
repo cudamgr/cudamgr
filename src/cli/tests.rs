@@ -284,6 +284,7 @@ fn test_system_report_display() {
         recommendations: vec!["Test recommendation".to_string()],
         warnings: vec!["Test warning".to_string()],
         errors: vec!["Test error".to_string()],
+        path_shadow: None,
     };
 
     // Test that the report can be formatted without panicking

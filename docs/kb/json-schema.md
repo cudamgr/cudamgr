@@ -113,6 +113,11 @@ libc. Measured boundary and the table are in
 `data` is the `SystemReport` that the text view is built from, the same
 `Serialize` type, not a parallel DTO that can drift (`src/system/report.rs`).
 
+`data.path_shadow` (0.18.0) is the `current` payload above, and it is absent
+when no version is selected, because there is nothing to compare against. It is
+filled in by the handler rather than by the report generator: the generator
+knows about GPUs and drivers, and nothing about which version this user picked.
+
 ```
 schema_version, tool, tool_version, command: "doctor", ok, data:
   system_info{ gpu, driver, compiler, distro, storage, security, wsl, visual_studio }
@@ -230,10 +235,30 @@ and the human sentence on stderr.
 
 ### `current`
 
-`{ active, path, selected_by, nvcc_present, on_path }`, each nullable.
+`{ active, path, selected_by, nvcc_present, on_path, path_shadow }`, each nullable.
 `active: null` with `ok: true` is the correct answer when nothing is selected,
 that is a legitimate state, not a failure, so a CI gate should read
 `data.active` rather than infer from the exit code.
+
+`on_path` and `path_shadow` answer different questions and both are kept.
+`on_path` is membership: the selected bin directory appears in `PATH` somewhere.
+`path_shadow` is order, which is what a shell obeys:
+
+```json
+"path_shadow": {
+  "resolved": "/usr/local/cuda/bin/nvcc",
+  "resolved_version": "13.0",
+  "active_dir": "/home/you/.cudamgr/versions/12.6.3/bin",
+  "active_version": "12.6.3",
+  "active_on_path": true
+}
+```
+
+`resolved` is the first `nvcc` that `PATH` reaches, so on a box with a system
+CUDA ahead of the selected one it is not the selected toolkit and `nvcc` is not
+the version `active` names. `resolved_version` is `null` when that binary cannot
+be executed. See [nvcc-shadow.md](nvcc-shadow.md). Until 0.18.0 this case was
+reported as `on_path: true` with nothing else, which reads as fine and was not.
 
 `selected_by` is `VersionSource::describe()` (`src/config/session.rs:83`), the same
 sentence the text view prints. "set by `cudamgr use`", "pinned by

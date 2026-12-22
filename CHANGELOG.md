@@ -6,6 +6,59 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-22
+
+**Objective:** Name the `nvcc` your shell actually runs, and say so when it is not the one you selected.
+
+### Added
+
+- **`cudamgr current` and `cudamgr doctor` report which `nvcc` wins in `PATH`.**
+  `cudamgr use 12.6` changes what `cudamgr env` prints; it cannot change a shell
+  that already has another CUDA earlier in `PATH`. The shell takes the first
+  `nvcc` it meets, so `nvcc --version` kept printing 13.0 while every cudamgr
+  command said 12.6 was selected, and nothing was broken enough to explain it.
+  `current` now prints `Runs <path> (<release>)` under `Path`, and `doctor`
+  prints the same line under `Which nvcc runs`.
+
+- **A warning when the selected toolkit is shadowed.** It names both sides, the
+  release each one reports, and the fix: move `eval "$(cudamgr env)"` after the
+  system CUDA lines, or take the system one off `PATH`. When the selected bin is
+  not in `PATH` at all, the warning says that instead, because the fix differs.
+
+- **`path_shadow` in the `--json` document for `current` and `doctor`**:
+  `resolved`, `resolved_version`, `active_dir`, `active_version`,
+  `active_on_path`. `on_path` stays: it answers membership, which is a different
+  question, and removing it would have broken parsers to save one field.
+
+### Fixed
+
+- **`current` no longer says `PATH: active in this shell` when another `nvcc`
+  comes first.** That answer came from a membership test: the selected directory
+  was in `PATH`, so it passed, and the compiler that ran was still the wrong
+  one. Only an ordering comparison can see this, and that is what the check is
+  now.
+
+- **One `nvcc --version` parser instead of two.** The toolkit detector and the
+  new resolution check read the same release line through `parse_release`.
+
+### Verified
+
+- Sandbox `/var/tmp/sh18` with an adopted 12.6.3 tree and a stand-in system
+  toolkit at `/var/tmp/sh18sys/bin`:
+  - selected directory first: `Runs /var/tmp/sh18/versions/12.6.3/bin/nvcc (12.6)`
+    and `PATH active in this shell`, no warning.
+  - selected directory present but second:
+    `Runs /var/tmp/sh18sys/bin/nvcc (13.0)`, `PATH another nvcc comes first, see
+    below`, and the warning naming both sides.
+  - selected directory absent from `PATH`: the warning says it is not on `PATH`
+    and names the `nvcc` that runs instead.
+- `tests/shadow_test.rs`: four end to end cases over those orders, including that
+  the warning appears, that "active in this shell" does not appear when it is
+  false, and that `doctor --json` reports the same resolution.
+- Nine unit tests over the pure parts: first entry wins, an in sync selection
+  stays silent, a missing selection names its stand-in, a non-executable `nvcc`
+  is not the winner, empty `PATH` entries are skipped, and the release parser.
+
 ## [0.17.0] - 2026-12-22
 
 **Objective:** Say how fast a download is going and how long is left, and say it from one place instead of three.

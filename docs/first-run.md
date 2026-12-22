@@ -172,7 +172,7 @@ driver in a container at all.
 | A version is not in `list --available` | It predates the built-in registry | `cudamgr doctor --update-registry` refreshes it |
 | `list --available` says it fell back offline | The registry could not be fetched, usually a proxy | The line names the proxy it tried; see [network.md](kb/network.md) |
 | Install aborts with a write error | The destination is not writable | Nothing to fix: `cudamgr` installs under `~/.cudamgr`, so a read-only `$HOME` is the cause |
-| `nvcc` still points at the old toolkit | The shell was not activated, or a system CUDA is earlier in `PATH` | `eval "$(cudamgr env)"` in this shell, then `cudamgr current` |
+| `nvcc` still points at the old toolkit | The shell was not activated, or a system CUDA is earlier in `PATH` | `eval "$(cudamgr env)"` in this shell; `cudamgr current` names the `nvcc` that wins, and `cudamgr doctor` says which line to move |
 | Every installed version vanished from `list` | `registry.json` was unreadable and got quarantined to `registry.json.corrupt`. The trees themselves are untouched | `cudamgr adopt 12.6` for each one: it verifies the tree and registers it without downloading a byte |
 | `list` warns that directories are "not in the registry" | Trees nothing claims, usually after a killed install | `cudamgr adopt <version>` to keep one, or `cudamgr gc --yes` to reclaim the space |
 | `verify` prints `ok: true, runnable: false` | The tree is fine; this machine's driver is older than that CUDA line needs | `cudamgr list --available`, then install a version at or below the driver ceiling |
