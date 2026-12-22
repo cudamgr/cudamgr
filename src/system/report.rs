@@ -1,3 +1,4 @@
+use super::compatibility::REGISTRY;
 use super::cuda::{CudaDetectionResult, CudaInstallation};
 use super::SystemInfo;
 use crate::error::CudaMgrResult;
@@ -39,6 +40,34 @@ pub enum CompatibilityStatus {
 
 /// System report generator
 pub struct SystemReportGenerator;
+
+/// Judge the compiler against the CUDA line this machine can actually run.
+///
+/// `doctor` used to judge every GCC against one hardcoded band, so a host whose
+/// driver caps at 13.5 was told "GCC 16.2.1 is newer than CUDA 12.x supports (max
+/// GCC 13)" and sent to install a GCC 13, while 13.5.1 with that same compiler
+/// built a kernel and ran it. The ceiling comes from the driver, not from a
+/// constant, and only `Supported` clears `is_compatible`; `Untested` is a
+/// warning, never a pass.
+fn judge_against_the_cuda_line(system_info: &mut SystemInfo) {
+    let Some(compiler) = system_info.compiler.as_mut() else {
+        return;
+    };
+    if !compiler.name.contains("GCC") {
+        return;
+    }
+    let Some(line) = system_info
+        .driver
+        .as_ref()
+        .and_then(|driver| REGISTRY.get_max_cuda_version(&driver.version))
+    else {
+        return;
+    };
+    compiler.is_compatible = matches!(
+        super::compiler::CompilerInfo::gcc_verdict(&compiler.version, &line),
+        super::compiler::GccVerdict::Supported
+    );
+}
 
 impl SystemReportGenerator {
     /// Detect system information synchronously
@@ -97,7 +126,9 @@ impl SystemReportGenerator {
     /// Generate a comprehensive system report
     pub async fn generate_report() -> CudaMgrResult<SystemReport> {
         // Detect system information synchronously to avoid runtime conflicts
-        let system_info = Self::detect_system_info_sync()?;
+        let mut system_info = Self::detect_system_info_sync()?;
+
+        judge_against_the_cuda_line(&mut system_info);
         let cuda_detection = CudaInstallation::detect_all_installations()?;
 
         let mut recommendations = Vec::new();
@@ -269,11 +300,7 @@ impl SystemReportGenerator {
                             ));
                         }
                     }
-                } else if compiler.name.contains("GCC")
-                    && crate::system::compiler::CompilerInfo::is_gcc_newer_than_tested(
-                        &compiler.version,
-                    )
-                {
+                } else if compiler.name.contains("GCC") {
                     // Actionable: the usual cause is a newer distro shipping a
                     // GCC release nvcc refuses. Tell people the fix, not just
                     // that something is wrong.
@@ -289,12 +316,56 @@ impl SystemReportGenerator {
                     // official repos (checked against the package API, only
                     // `gcc` 16.x), so telling an Arch user to pacman it would be
                     // an invented command that fails.
-                    warnings.push(format!(
-                        "GCC {} is newer than CUDA 12.x supports (max GCC 13). {}",
-                        compiler.version,
-                        gcc13_install_hint(&system_info.distro.package_manager)
-                    ));
-                    has_warnings = true;
+                    // The line the judgement is about. With no driver there is no
+                    // line to judge and nothing to install, so the compiler is not
+                    // a finding; skipping rather than returning early keeps the
+                    // rest of the analysis intact.
+                    if let Some(line) = system_info
+                        .driver
+                        .as_ref()
+                        .and_then(|driver| REGISTRY.get_max_cuda_version(&driver.version))
+                    {
+                        match crate::system::compiler::CompilerInfo::gcc_verdict(
+                            &compiler.version,
+                            &line,
+                        ) {
+                            crate::system::compiler::GccVerdict::TooNew {
+                                documented_max, ..
+                            } => {
+                                warnings.push(format!(
+                                    "GCC {} is newer than CUDA {} supports (max GCC {}). {}",
+                                    compiler.version,
+                                    line,
+                                    documented_max,
+                                    gcc13_install_hint(&system_info.distro.package_manager)
+                                ));
+                                has_warnings = true;
+                            }
+                            crate::system::compiler::GccVerdict::Untested {
+                                measured_through,
+                                ..
+                            } => {
+                                // Not a verdict. Say where the evidence stops and name
+                                // the check that answers it here.
+                                warnings.push(format!(
+                                    "GCC {} is newer than this project has measured with CUDA {} \
+                                 (measured through GCC {} on x86_64). `cudamgr verify <version> \
+                                 --compile` settles it for this machine.",
+                                    compiler.version, line, measured_through
+                                ));
+                                has_warnings = true;
+                            }
+                            crate::system::compiler::GccVerdict::TooOld { minimum } => {
+                                warnings.push(format!(
+                                "GCC {} is older than CUDA {} accepts (minimum GCC {}). Install a \
+                                 newer host compiler.",
+                                compiler.version, line, minimum
+                            ));
+                                has_warnings = true;
+                            }
+                            _ => {}
+                        }
+                    }
                 } else if compiler.name.contains("MSVC")
                     && crate::system::compiler::CompilerInfo::is_msvc_newer_than_tested(
                         &compiler.version,
@@ -833,6 +904,67 @@ mod tests {
         assert!(first.contains("cudamgr install 12.9"), "{first}");
         assert!(first.contains("cudamgr verify 12.9 --compile"), "{first}");
         assert!(first.starts_with("Start here:"), "it leads: {first}");
+    }
+
+    /// What `doctor` says about the compiler has to be about the CUDA line this
+    /// machine can run, and it has to be the same answer the summary line gives.
+    ///
+    /// Measured on the development host (driver 620.85.02, ceiling 13.5, GCC
+    /// 16.2.1): `cudamgr install 13.5 --minimal`, then `nvcc -arch=sm_75 add.cu`
+    /// compiled and the program printed the right answer. `doctor` reported
+    /// "GCC 16.2.1 is newer than CUDA 12.x supports (max GCC 13)" anyway. The
+    /// second half of this test is why the warning still exists: a driver that
+    /// really does cap at 12.2 cannot compile with a GCC 16, and there the
+    /// advice to line up a GCC 13 is correct.
+    #[test]
+    fn a_gcc_finding_names_the_line_the_driver_caps_at() {
+        fn doctor_for(driver: &str, cuda: &str, gcc: &str) -> (Vec<String>, Vec<String>) {
+            let mut info = system_info(StorageInfo::new(54, 100, "~/.cudamgr".to_string(), 15));
+            info.driver = Some(DriverInfo::new(
+                driver.to_string(),
+                true,
+                true,
+                Some(cuda.to_string()),
+            ));
+            info.compiler = Some(crate::system::compiler::CompilerInfo::new(
+                "GCC".to_string(),
+                gcc.to_string(),
+                false,
+                Some("/usr/bin/gcc".to_string()),
+                true,
+            ));
+            judge_against_the_cuda_line(&mut info);
+            let (mut recommendations, mut warnings, mut errors) =
+                (Vec::new(), Vec::new(), Vec::new());
+            SystemReportGenerator::analyze_compatibility(
+                &info,
+                &detection(),
+                &mut recommendations,
+                &mut warnings,
+                &mut errors,
+            );
+            (warnings, recommendations)
+        }
+
+        let (warnings, recommendations) = doctor_for("620.85.02", "13.5", "16.2.1");
+        assert!(
+            !warnings.iter().any(|w| w.contains("GCC")),
+            "13.5 with this compiler is measured working: {warnings:?}"
+        );
+        assert!(
+            !recommendations.iter().any(|r| r.contains("g++-13")),
+            "nothing to install on this host: {recommendations:?}"
+        );
+
+        let (warnings, _) = doctor_for("535.104.05", "12.2", "16.2.1");
+        let warning = warnings
+            .iter()
+            .find(|w| w.contains("GCC"))
+            .unwrap_or_else(|| panic!("a 12.2 ceiling does make GCC 16 too new: {warnings:?}"));
+        assert!(
+            warning.contains("CUDA 12.2 supports (max GCC 13)"),
+            "the line is the driver's, not a constant: {warning}"
+        );
     }
 
     #[test]

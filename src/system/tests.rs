@@ -102,6 +102,52 @@ fn test_gcc_compatibility() {
     assert!(!CompilerInfo::is_gcc_compatible("4.0.0"));
 }
 
+/// The verdict is about a CUDA line, not about one hardcoded band.
+///
+/// Measured on a host whose driver supports 13.5: CUDA 13.5.1 with GCC 16.2.1
+/// compiled a kernel and the program ran. `doctor` said "newer than CUDA 12.x
+/// supports" anyway, and its advice was to go find a GCC 13.
+#[test]
+fn the_gcc_verdict_follows_the_cuda_line() {
+    use super::compiler::GccVerdict;
+
+    assert_eq!(
+        CompilerInfo::gcc_verdict("16.2.1", "13.5"),
+        GccVerdict::Supported,
+        "measured: 13.5.1 built and ran a kernel with this compiler"
+    );
+    assert_eq!(
+        CompilerInfo::gcc_verdict("16.2.1", "12.6"),
+        GccVerdict::TooNew {
+            line: "12.6".to_string(),
+            documented_max: 13
+        }
+    );
+    assert_eq!(
+        CompilerInfo::gcc_verdict("14.2.0", "11.8"),
+        GccVerdict::TooNew {
+            line: "11.8".to_string(),
+            documented_max: 11
+        }
+    );
+    assert_eq!(
+        CompilerInfo::gcc_verdict("17.0.0", "13.5"),
+        GccVerdict::Untested {
+            line: "13.5".to_string(),
+            measured_through: 16
+        },
+        "above what was measured is not a verdict"
+    );
+    assert_eq!(
+        CompilerInfo::gcc_verdict("4.8.5", "12.6"),
+        GccVerdict::TooOld { minimum: 5 }
+    );
+    assert_eq!(
+        CompilerInfo::gcc_verdict("unknown", "12.6"),
+        GccVerdict::Unknown
+    );
+}
+
 #[test]
 fn test_clang_compatibility() {
     assert!(CompilerInfo::is_clang_compatible("12.0.0"));

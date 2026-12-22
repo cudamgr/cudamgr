@@ -12,6 +12,26 @@ pub struct CompilerInfo {
     pub is_in_path: bool,
 }
 
+/// The answer to "can this GCC build for that CUDA line", with the reason kept.
+///
+/// Four answers rather than a bool, because two of them are not verdicts: a
+/// compiler newer than anything measured is "not tested", and saying
+/// "incompatible" there is how a project ends up telling people to downgrade a
+/// compiler that works.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GccVerdict {
+    /// Inside the band this project documents or has measured for that line.
+    Supported,
+    /// Older than the line accepts at all.
+    TooOld { minimum: u32 },
+    /// Newer than the documented ceiling for a line this project has a table for.
+    TooNew { line: String, documented_max: u32 },
+    /// Newer than anything measured for this line, and no table to consult.
+    Untested { line: String, measured_through: u32 },
+    /// The installed version string could not be read.
+    Unknown,
+}
+
 impl CompilerInfo {
     /// Create a new CompilerInfo instance
     pub fn new(
@@ -284,6 +304,65 @@ impl CompilerInfo {
             }
         }
         Ok("unknown".to_string())
+    }
+
+    /// Which CUDA line a GCC release is judged against, and what that means.
+    ///
+    /// The judgement used to be one hardcoded band, `5..=13`, reported as
+    /// "newer than CUDA 12.x supports" on every machine. Measured on a host whose
+    /// driver supports 13.5, with CUDA 13.5.1 installed: GCC 16.2.1 compiled a
+    /// kernel and the program ran, so that warning was false there and its advice
+    /// sent the reader looking for a GCC 13 they did not need.
+    ///
+    /// The numbers that follow are what this project has measured or documented,
+    /// not a copy of a table nobody checked:
+    ///
+    /// - CUDA 11.x documents GCC up to 11.
+    /// - CUDA 12.x documents GCC up to 13 (the container workflow compiles with
+    ///   `g++-13` on `ubuntu:24.04`).
+    /// - CUDA 13.x: 13.5.1 with GCC 16.2.1 compiled and ran a kernel on x86_64,
+    ///   so the ceiling here is what was measured, 16, and above that the answer
+    ///   is "not tested" rather than "incompatible". A warning that guesses is
+    ///   worse than one that says where the evidence stops.
+    pub fn gcc_verdict(gcc_version: &str, cuda_line: &str) -> GccVerdict {
+        let major = gcc_version
+            .split('.')
+            .next()
+            .and_then(|major| major.parse::<u32>().ok());
+        let Some(major) = major else {
+            return GccVerdict::Unknown;
+        };
+        let line_major = cuda_line
+            .split('.')
+            .next()
+            .and_then(|major| major.parse::<u32>().ok());
+
+        let (ceiling, measured) = match line_major {
+            Some(11) | Some(10) | Some(9) => (11, false),
+            Some(12) => (13, false),
+            Some(13) | Some(14) | Some(15) => (16, true),
+            // No line to judge against: keep the old conservative answer rather
+            // than inventing one, but do not claim it is NVIDIA's table.
+            _ => (13, false),
+        };
+
+        if major < 5 {
+            return GccVerdict::TooOld { minimum: 5 };
+        }
+        if major <= ceiling {
+            return GccVerdict::Supported;
+        }
+        if measured {
+            GccVerdict::Untested {
+                line: cuda_line.to_string(),
+                measured_through: ceiling,
+            }
+        } else {
+            GccVerdict::TooNew {
+                line: cuda_line.to_string(),
+                documented_max: ceiling,
+            }
+        }
     }
 
     /// Check if a GCC major version is supported by a CUDA toolkit.

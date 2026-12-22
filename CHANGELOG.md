@@ -6,6 +6,46 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-22
+
+**Objective:** Stop `doctor` from calling a working compiler too new, and judge every GCC against the CUDA line this machine can actually run.
+
+### Fixed
+
+- **The GCC warning was about CUDA 12.x on machines that can run 13.x.** One
+  hardcoded band decided every host: GCC above 13 was "too new", with advice to
+  install a `gcc13`. On the machine this was found on (driver 620.85.02, ceiling
+  13.5, GCC 16.2.1) CUDA 13.5.1 compiled a kernel and the program printed the
+  right answer, so the warning described a toolkit that host cannot install and
+  pointed at a package it does not need. The ceiling now comes from the driver's
+  newest toolkit, where the numbers are 11 for 11.x, 13 for 12.x and 16 for 13.x,
+  and the last one is a measurement rather than a release note.
+- **Above what was measured is no longer called incompatible.** GCC 17 gets
+  "newer than this project has measured with CUDA 13.5 (measured through GCC 16
+  on x86_64). `cudamgr verify <version> --compile` settles it", which is true and
+  gives the reader a way to answer it, instead of a verdict the project cannot
+  support. `TooOld` names the minimum (GCC 5) the same way.
+- **The compiler no longer drives the summary and the warnings apart.** The
+  verdict is now one function, `judge_against_the_cuda_line`, so the
+  `Compiler: ✅` line and the warning list cannot disagree, and the case for a
+  machine with no driver is "nothing to judge", not an early return that drops
+  the rest of the analysis.
+
+### Verified
+
+- `cudamgr doctor` on the host above: `Compiler: ✅ GCC 16.2.1`, no GCC warning,
+  while gate 3 still explains why a 12.x toolkit cannot build there.
+- The same binary with a fake `nvidia-smi` reporting 535.104.05 (ceiling 12.2):
+  `Compiler: ⚠️ GCC 16.2.1` and
+  "GCC 16.2.1 is newer than CUDA 12.2 supports (max GCC 13)." with the Arch hint,
+  so the honest case still warns and names the line it is about.
+- Kernel built and run with the 13.5.1 toolkit: `nvcc -arch=sm_75 add.cu`, output
+  `device: NVIDIA GeForce GTX 1650 (sm_75), driver runtime 13050` and
+  `c[1024] = 3072.0 (expected 3072.0)`, exit 0.
+- Six assertions on the verdict per line in `src/system/tests.rs`, and a
+  report-level test in `src/system/report.rs` that runs `doctor`'s own analysis
+  for a 13.5 ceiling (no GCC finding) and a 12.2 ceiling (the warning above).
+
 ## [0.23.0] - 2026-12-22
 
 **Objective:** Cache the one file that made an air-gapped install impossible, even with every byte already on disk.

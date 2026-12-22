@@ -94,6 +94,52 @@ CUDA 12.6 cannot parse the `__bf16` type that newer libstdc++ declares. The flag
 trades a clear error for a confusing one. Measured on GCC 14 and GCC 15; both
 fail identically.
 
+### The ceiling moves with the CUDA line, so ask about the line
+
+The `#error` above is text inside one toolkit's headers. `gcc versions later than
+13` is what CUDA **12.x** says; a 13.x toolkit says something else, and a host
+whose driver cannot run 13.x at all has no reason to care what 13.x accepts. The
+number that matters is the newest toolkit this machine can actually install, which
+is `driver.max_cuda_version` (gate 1).
+
+| Newest toolkit the driver runs | Newest GCC the toolchain was measured with |
+|---|---|
+| 11.x | 11 |
+| 12.x | 13 |
+| 13.x | 16 |
+
+The 13.x row is measured, not read off a release note: CUDA **13.5.1** with **GCC
+16.2.1** on x86_64 compiled a kernel and the program ran (see below). Above 16 the
+answer is "not measured here", which is different from "incompatible", and the
+warning says so and names the command that settles it:
+
+```
+cudamgr verify <version> --compile
+```
+
+Until 0.24.0 the check was one hardcoded band, so this host was told its compiler
+was too new for CUDA 12.x, and advised to go find a `gcc13`, on a machine where
+13.5.1 built fine. A warning that is wrong about the machine teaches people to
+ignore the next one, so the verdict now comes from the driver's line and only a
+measured-supported pair clears `is_compatible`. Two tests hold it: the verdict per
+line in `src/system/tests.rs`, and `doctor`'s own answer for a 13.5 ceiling versus
+a 12.2 ceiling in `src/system/report.rs`.
+
+### The measurement behind the 13.x row
+
+```console
+$ cudamgr install 13.5 --minimal --yes     # 154.3 MB, 8/8 components, exit 0
+$ cudamgr use 13.5.1
+$ eval "$(cudamgr env)"
+$ nvcc -arch=sm_75 add.cu -o add && ./add
+device: NVIDIA GeForce GTX 1650 (sm_75), driver runtime 13050
+c[1024] = 3072.0 (expected 3072.0)
+```
+
+Host: Arch, driver 620.85.02 (ceiling 13.5), GCC 16.2.1, glibc 2.44. Gate 3 is
+still the reason a **12.x** toolkit cannot be built on that host; it has nothing
+to do with the compiler version, which is the distinction the old warning erased.
+
 ## Gate 3: glibc's math headers
 
 At glibc **2.41 and newer**, CUDA 12.x's `math_functions.h` and glibc's
@@ -178,7 +224,7 @@ cudamgr doctor --json | jq '.data.system_info | {
 | Field | Means |
 |---|---|
 | `driver.max_cuda_version` | Gate 1: newest toolkit this driver runs |
-| `compiler.is_compatible` | Gate 2: `false` → install a GCC 13 (§ above) |
+| `compiler.is_compatible` | Gate 2: `false` → see the warning's line; it is judged against `driver.max_cuda_version`, not against one fixed band |
 | `glibc.can_compile_cuda12` | Gate 3: `false` → build in a container |
 
 `compiler` is absent when no compiler is installed at all; `glibc` is absent on
@@ -251,9 +297,9 @@ nvcc's own words rather than inventing a cause.
 
 | File | Responsibility |
 |---|---|
-| `src/system/compiler.rs` | Detects gcc/clang/MSVC, parses versions, applies the GCC 13 band |
+| `src/system/compiler.rs` | Detects gcc/clang/MSVC, parses versions, and turns (compiler version, CUDA line) into a verdict: supported, too old, too new for that line, or above what was measured |
 | `src/system/glibc.rs` | Reads the host libc, applies the 2.41 threshold, and explains it |
-| `src/system/report.rs` | Turns both into the warnings and the `--json` fields above |
+| `src/system/report.rs` | `judge_against_the_cuda_line` sets `compiler.is_compatible` from the driver's ceiling, then turns all three gates into the warnings and the `--json` fields above |
 | `src/install/verify.rs` | The post-install proof: runs `nvcc`, checks the header and runtime, and compiles a kernel with `--compile`. On Windows it reads the `cl` banner and, when nvcc refuses that compiler, names the build window nvcc itself states and the `vcvars64.bat -vcvars_ver` command that selects one inside it |
 
 `src/system/glibc.rs` carries the same measurement table in its module docs and
