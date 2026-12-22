@@ -160,8 +160,9 @@ available"), which the summary already printed. Those live in `system_info` and
 Always carries `active`, `installed[]`, `detected[]`. `available[]` and
 `available_source` appear only with `--available`, because building them can hit
 NVIDIA's release index (`available_source` is `"nvidia-index"` when that
-succeeded and `"builtin-registry"` when we fell back offline, so a CI job can
-tell a stale list from a fresh one).
+succeeded, `"nvidia-index-cache"` when the fetch failed and the copy in
+`<root>/cache/version-index.json` answered instead, and `"builtin-registry"` when
+there was no cache either, so a CI job can tell a stale list from a fresh one).
 
 ```
 data:
@@ -169,7 +170,7 @@ data:
   installed[]  { version, path, active, nvcc_present, size_bytes }   # cudamgr-managed
   detected[]   { version, path, active, managed_by_cudamgr }         # found on this machine
   available[]  { version, min_driver, runnable }   # only with --available
-  available_source: "nvidia-index" | "builtin-registry"
+  available_source: "nvidia-index" | "nvidia-index-cache" | "builtin-registry"
   driver: "580.65.06" | absent                     # only with --available
   driver_max_cuda: "13.0" | absent                 # only with --available
 ```

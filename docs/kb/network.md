@@ -223,3 +223,50 @@ The full recipe, and the measured run, are in
 Note that `CUDAMGR_MIRROR` must be `https` before the client will talk to it, which is also
 how this path is tested: `https://127.0.0.1:1` is a closed port, so a fetch fails at the
 socket in a millisecond and the fallback is the only way the install can proceed.
+
+## The other file that makes an offline question answerable
+
+`list --available` asks a different question: which versions exist. There used to be
+only two answers, and both were wrong in the same way. Online, the live index named
+what NVIDIA publishes today. Offline, the answer came from the registry table compiled
+into the binary, which stops at the day the binary was built.
+
+Measured on this host, the difference is not academic:
+
+| Source | Versions named |
+|---|---|
+| Live index (`nvidia-index`) | 24 |
+| Built-in table (`builtin-registry`) | 33, including releases with no redist manifest at all |
+| Cached page (`nvidia-index-cache`) | 24, the same list as the live index |
+
+So the fallback was not a smaller version of the truth, it was a different set. Since
+0.25.0, every successful fetch writes the page to `<root>/cache/version-index.json`
+(`version_index_cache_path`), a failed fetch reads it, and the line under the list says
+which copy you are looking at:
+
+```console
+$ cudamgr list --available
+...
+  Version list: cached NVIDIA release index (under a minute old, network unreachable)
+```
+
+`--json` carries the same fact as `available_source`, with three values and no
+ambiguity between them:
+
+| `available_source` | Means |
+|---|---|
+| `nvidia-index` | Fetched during this run |
+| `nvidia-index-cache` | Read from `<root>/cache/version-index.json`; may be missing a release published since |
+| `builtin-registry` | No network and no cache; the table in this binary is the last resort |
+
+The cache is written best effort and read best effort: a read-only cache directory must
+not fail a list that already has its answer, and a corrupt cached page is ignored rather
+than printed, because a partial page parses to a shorter list and a shorter list is
+indistinguishable from "these are all the releases". It falls back to the built-in table
+in that case, and the `Cause:` line still names the network error.
+
+Two integration tests in `tests/offline_test.rs` hold it, both against
+`CUDAMGR_MIRROR=https://127.0.0.1:1`: one seeds a page naming 13.5.1 and 12.6.3 and
+requires the list to show them and say "cached", the other starts with no cache and
+requires `builtin-registry (offline)` plus the cause. They are separate cases because the
+failure mode worth catching is a fallback that fires when it should not.

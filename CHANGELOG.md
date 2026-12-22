@@ -6,6 +6,49 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-22
+
+**Objective:** Keep the list of installable CUDA versions when the network goes away, instead of swapping it for a table frozen into the binary.
+
+### Added
+
+- **`list --available` caches NVIDIA's version index and reads it offline.** Every
+  successful fetch is written to `<root>/cache/version-index.json`, and a failed
+  fetch reads that copy instead of falling straight through to the table compiled
+  into this binary. The two are not the same list. Measured here: the live index
+  named 24 installable versions, the built-in table named 33 including releases
+  that have no redist manifest at all, so the "offline" answer could be larger and
+  at the same time less true. The cached page answered with the 24.
+- **`available_source` has a third value, `nvidia-index-cache`.** A cached list can
+  be missing a release published since it was written, which is a different claim
+  from a fresh fetch, and a script that reads `--json` should not have to guess.
+  The text view says the same thing where a person reads it:
+  `Version list: cached NVIDIA release index (under a minute old, network unreachable)`.
+
+### Fixed
+
+- **The fallback could only get quieter, never more informative.** The version
+  index had one fallback (the built-in table) and no way to say how old the answer
+  was. It now carries its provenance as a value rather than a string literal at each
+  call site, so the two callers cannot drift, and a corrupt or empty cached page is
+  ignored rather than parsed into a shorter list that looks like a complete one.
+- **A misconfigured mirror is not a network failure.** The mirror URL is resolved
+  before the fetch block, so a bad `CUDAMGR_MIRROR` still fails immediately with the
+  reason instead of being caught by the cache fallback and served a stale list under
+  a configuration error.
+
+### Verified
+
+- Online: `list --available` names 24 versions, writes an 18 KB cache file, and the
+  JSON says `available_source: "nvidia-index"`.
+- Offline with the cache (`CUDAMGR_MIRROR=https://127.0.0.1:1`): the same 24, the
+  line reads `cached NVIDIA release index (under a minute old, network unreachable)`,
+  and the JSON says `nvidia-index-cache`.
+- Offline with no cache: `built-in registry (offline)`, 33 versions, and a `Cause:`
+  line naming the closed port, which is the case that has to keep failing visibly.
+- Two integration tests in `tests/offline_test.rs` against the closed port, plus unit
+  tests for the age wording and the cache location.
+
 ## [0.24.0] - 2026-12-22
 
 **Objective:** Stop `doctor` from calling a working compiler too new, and judge every GCC against the CUDA line this machine can actually run.

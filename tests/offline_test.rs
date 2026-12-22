@@ -17,6 +17,13 @@
 //! cache was ever read. The unreachable-mirror case below failed exactly as it had
 //! before the feature existed, which is why this test uses an unreachable mirror
 //! rather than a unit test of the reader.
+//!
+//! The same shape covers `list --available` as of 0.25.0. Without a cache it
+//! answers from the table compiled into this binary, which stops at the day the
+//! binary was built: measured on this host, the live index named 24 installable
+//! versions and the built-in table named 33 including ones with no redist manifest
+//! at all. With a cached page, an offline `list --available` names what NVIDIA
+//! published and says how old the copy is.
 
 #![cfg(unix)]
 
@@ -58,6 +65,16 @@ impl Sandbox {
             body,
         )
         .expect("manifest");
+    }
+
+    /// The page `list --available` fetches, reduced to the links it parses.
+    fn version_index(&self, versions: &[&str]) -> &Self {
+        let body: String = versions
+            .iter()
+            .map(|v| format!("<a href=\"redistrib_{v}.json\">redistrib_{v}.json</a>\n"))
+            .collect();
+        std::fs::write(self.root.join("cache/version-index.json"), body).expect("version index");
+        self
     }
 
     fn run(&self, args: &[&str]) -> Output {
@@ -124,5 +141,54 @@ fn with_no_cached_manifest_the_network_error_is_still_the_answer() {
     assert!(
         !text.contains("using the cached manifest"),
         "and nothing may claim a cache that does not exist: {text}"
+    );
+}
+
+#[test]
+fn a_cached_version_index_is_used_when_the_index_is_unreachable() {
+    let sandbox = Sandbox::new("index-cached");
+    // Deliberately not a version the built-in registry can produce from the same
+    // run, so the assertion cannot pass on the fallback table by accident.
+    sandbox.version_index(&["13.5.1", "12.6.3"]);
+
+    let output = sandbox.run(&["list", "--available"]);
+    let text = combined(&output);
+
+    assert!(output.status.success(), "{text}");
+    assert!(text.contains("13.5"), "the cached page was read: {text}");
+    assert!(
+        text.contains("12.6"),
+        "every release in the page, not one: {text}"
+    );
+    assert!(
+        text.contains("cached NVIDIA release index"),
+        "a cached list has to say it is a cached list: {text}"
+    );
+    assert!(
+        text.contains("network unreachable"),
+        "and why it is being used: {text}"
+    );
+    assert!(
+        !text.contains("built-in registry"),
+        "the built-in table is the last resort, not this: {text}"
+    );
+}
+
+#[test]
+fn without_a_cached_index_the_builtin_table_still_says_why() {
+    let sandbox = Sandbox::new("index-uncached");
+
+    let output = sandbox.run(&["list", "--available"]);
+    let text = combined(&output);
+
+    assert!(output.status.success(), "{text}");
+    assert!(text.contains("built-in registry (offline)"), "{text}");
+    assert!(
+        text.contains("Fetch version index"),
+        "the cause is printed, so an unreachable mirror is not mistaken for no releases: {text}"
+    );
+    assert!(
+        !text.contains("cached NVIDIA release index"),
+        "nothing was cached, so nothing may claim it: {text}"
     );
 }

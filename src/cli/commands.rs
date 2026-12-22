@@ -3373,7 +3373,10 @@ impl ListHandler {
         let (available_versions, available_source) = if available {
             let client = crate::install::downloader::build_client()?;
             match redist::fetch_available_versions(&client).await {
-                Ok(versions) => (versions, Some("nvidia-index")),
+                // `nvidia-index-cache` is a different claim from `nvidia-index`:
+                // it can be missing a release published since it was written,
+                // and a JSON reader has to be able to tell.
+                Ok(available) => (available.versions, Some(available.source.as_str())),
                 Err(e) => {
                     tracing::debug!("Falling back to the built-in registry: {}", e);
                     (REGISTRY.available_cuda_versions(), Some("builtin-registry"))
@@ -3450,21 +3453,36 @@ impl ListHandler {
         }
 
         let client = crate::install::downloader::build_client()?;
-        let (versions, source, fallback_cause) =
-            match redist::fetch_available_versions(&client).await {
-                Ok(versions) => (versions, "NVIDIA release index", None),
-                Err(e) => {
-                    tracing::debug!("Falling back to the built-in registry: {}", e);
-                    (
-                        REGISTRY.available_cuda_versions(),
-                        "built-in registry (offline)",
-                        // "offline" alone is a dead end for anyone whose network is fine
-                        // and whose proxy is not. The cause is printed, then the proxy
-                        // that was in play, if there is one.
-                        Some(Self::first_line(&e.to_string(), 160)),
-                    )
-                }
-            };
+        let (versions, source, fallback_cause) = match redist::fetch_available_versions(&client)
+            .await
+        {
+            Ok(available) => {
+                let source = match (available.source, available.cache_age) {
+                    // A cached list is still the real one, but it stops at the
+                    // moment it was written, so the line says which copy this is
+                    // instead of implying a fresh fetch.
+                    (redist::VersionIndexSource::Cache, age) => {
+                        let age = age
+                            .map(redist::human_age)
+                            .unwrap_or_else(|| "an unknown age".to_string());
+                        format!("cached NVIDIA release index ({age} old, network unreachable)")
+                    }
+                    (redist::VersionIndexSource::Network, _) => "NVIDIA release index".to_string(),
+                };
+                (available.versions, source, None)
+            }
+            Err(e) => {
+                tracing::debug!("Falling back to the built-in registry: {}", e);
+                (
+                    REGISTRY.available_cuda_versions(),
+                    "built-in registry (offline)".to_string(),
+                    // "offline" alone is a dead end for anyone whose network is fine
+                    // and whose proxy is not. The cause is printed, then the proxy
+                    // that was in play, if there is one.
+                    Some(Self::first_line(&e.to_string(), 160)),
+                )
+            }
+        };
 
         if versions.is_empty() {
             println!("  No version data available.");

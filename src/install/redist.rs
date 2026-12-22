@@ -473,19 +473,68 @@ pub fn parse_version_index(html: &str) -> Vec<String> {
 }
 
 /// Fetch the list of installable CUDA minor versions from NVIDIA's index.
-pub async fn fetch_available_versions(client: &reqwest::Client) -> CudaMgrResult<Vec<String>> {
+pub async fn fetch_available_versions(
+    client: &reqwest::Client,
+) -> CudaMgrResult<AvailableVersions> {
     // Same reason as `resolve_version_to_redist_paths`: name the variable, once.
-    let _ = mirror::cuda_redist_index()?;
-    let body = client
-        .get(mirror::cuda_redist_index().unwrap())
-        .send()
-        .await
-        .map_err(|e| InstallError::Download(format!("Fetch version index: {}", e)))?
-        .error_for_status()
-        .map_err(|e| InstallError::Download(format!("Version index HTTP: {}", e)))?
-        .text()
-        .await
-        .map_err(|e| InstallError::Download(format!("Read version index: {}", e)))?;
+    // A misconfigured mirror is not a network failure, so it returns here rather
+    // than inside the block; only the fetch itself may fall back to the cache.
+    let url = mirror::cuda_redist_index()?;
+    let fetched: Result<String, InstallError> = async {
+        let body = client
+            .get(&url)
+            .send()
+            .await
+            .map_err(|e| InstallError::Download(format!("Fetch version index: {}", e)))?
+            .error_for_status()
+            .map_err(|e| InstallError::Download(format!("Version index HTTP: {}", e)))?
+            .text()
+            .await
+            .map_err(|e| InstallError::Download(format!("Read version index: {}", e)))?;
+        Ok(body)
+    }
+    .await;
+
+    let body = match fetched {
+        Ok(body) => {
+            // Best effort: a read-only cache must not fail a list that already
+            // has the answer, and the same reason the manifest cache has.
+            if let Some(path) = version_index_cache_path() {
+                let _ = crate::fsutil::write_atomic(&path, &body);
+            }
+            body
+        }
+        Err(error) => {
+            // The built-in registry is a table shipped with this binary, so it
+            // stops at the day the binary was built. The cached index does not,
+            // and "which versions exist" is exactly the question an air-gapped or
+            // proxied machine is asking when it runs `list --available`.
+            let cached = version_index_cache_path().and_then(|path| {
+                let body = std::fs::read_to_string(&path).ok()?;
+                let age = std::fs::metadata(&path)
+                    .and_then(|meta| meta.modified())
+                    .ok()
+                    .and_then(|modified| {
+                        std::time::SystemTime::now().duration_since(modified).ok()
+                    });
+                Some((body, age))
+            });
+            match cached {
+                Some((body, age)) => {
+                    let versions = parse_version_index(&body);
+                    if versions.is_empty() {
+                        return Err(error.into());
+                    }
+                    return Ok(AvailableVersions {
+                        versions,
+                        source: VersionIndexSource::Cache,
+                        cache_age: age,
+                    });
+                }
+                None => return Err(error.into()),
+            }
+        }
+    };
 
     let versions = parse_version_index(&body);
     if versions.is_empty() {
@@ -494,7 +543,79 @@ pub async fn fetch_available_versions(client: &reqwest::Client) -> CudaMgrResult
         )
         .into());
     }
-    Ok(versions)
+    Ok(AvailableVersions {
+        versions,
+        source: VersionIndexSource::Network,
+        cache_age: None,
+    })
+}
+
+/// Where a list of installable versions came from.
+///
+/// The CLI prints this, and `--json` carries it, because "these are the versions
+/// you can install" is a different claim when it comes from a copy that is a week
+/// old. A list that quietly narrows is how a user concludes a release does not
+/// exist.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VersionIndexSource {
+    /// Fetched from NVIDIA's index during this run.
+    Network,
+    /// Read from the copy in `<root>/cache/version-index.json`.
+    Cache,
+}
+
+impl VersionIndexSource {
+    /// The identifier used in `--json` and in `Version list:`.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            VersionIndexSource::Network => "nvidia-index",
+            VersionIndexSource::Cache => "nvidia-index-cache",
+        }
+    }
+}
+
+/// A version list plus the provenance the caller has to disclose.
+#[derive(Debug, Clone)]
+pub struct AvailableVersions {
+    pub versions: Vec<String>,
+    pub source: VersionIndexSource,
+    /// How old the cached copy was, when there was one to be old.
+    pub cache_age: Option<std::time::Duration>,
+}
+
+/// Where the fetched version index is cached, if there is a cache directory.
+///
+/// The page is a few kilobytes of HTML naming every `redistrib_X.Y.Z.json`
+/// NVIDIA publishes, so keeping it costs nothing and answers the question that a
+/// table compiled into this binary cannot: what exists now.
+pub fn version_index_cache_path() -> Option<PathBuf> {
+    let config = crate::config::CudaMgrConfig::load().ok()?;
+    Some(config.cache_dir.join("version-index.json"))
+}
+
+/// A cache age in words, for a line a person reads.
+pub fn human_age(age: std::time::Duration) -> String {
+    let seconds = age.as_secs();
+    match seconds {
+        0..=90 => "under a minute".to_string(),
+        91..=3_599 => format!("{} minutes", seconds / 60),
+        3_600..=86_399 => {
+            let hours = seconds / 3_600;
+            if hours == 1 {
+                "an hour".to_string()
+            } else {
+                format!("{hours} hours")
+            }
+        }
+        _ => {
+            let days = seconds / 86_400;
+            if days == 1 {
+                "a day".to_string()
+            } else {
+                format!("{days} days")
+            }
+        }
+    }
 }
 
 /// Resolve a short version (e.g. "12.6") to a full version (e.g. "12.6.3") that
@@ -797,6 +918,47 @@ mod tests {
         assert!(
             artifact_from_platform("cuda_nvcc", &neither, &["linux-aarch64", "linux-sbsa"])
                 .is_none()
+        );
+    }
+
+    /// The age line is read by a person deciding whether to trust the list.
+    ///
+    /// "a minute old" for a cache written five seconds ago is technically true and
+    /// reads like rounding; the boundaries here are the ones the sentence uses.
+    #[test]
+    fn the_cache_age_is_written_the_way_the_sentence_reads() {
+        use super::human_age;
+        use std::time::Duration;
+
+        let cases = [
+            (0, "under a minute"),
+            (59, "under a minute"),
+            (90, "under a minute"),
+            (91, "1 minutes"),
+            (600, "10 minutes"),
+            (3_599, "59 minutes"),
+            (3_600, "an hour"),
+            (7_200, "2 hours"),
+            (86_400, "a day"),
+            (172_800, "2 days"),
+        ];
+        for (seconds, expected) in cases {
+            assert_eq!(
+                human_age(Duration::from_secs(seconds)),
+                expected,
+                "{seconds}s"
+            );
+        }
+    }
+
+    /// The cache lives beside the manifests, under the root the user configured.
+    #[test]
+    fn the_version_index_sits_in_the_cache_directory() {
+        let path = super::version_index_cache_path().expect("a cache directory");
+        assert!(
+            path.ends_with("cache/version-index.json"),
+            "{}",
+            path.display()
         );
     }
 }
