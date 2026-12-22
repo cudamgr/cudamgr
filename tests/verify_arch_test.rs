@@ -171,14 +171,28 @@ impl FakeToolkit {
     }
 
     fn run(&self, args: &[&str]) -> (String, String, bool) {
-        let out = cudamgr()
+        self.run_with_path(args, None)
+    }
+
+    /// `path` replaces `PATH`, which is how a container is simulated: a machine whose
+    /// `lspci` sees a card but whose `nvidia-smi` (and therefore its compute
+    /// capability) is out of reach.
+    fn run_with_path(
+        &self,
+        args: &[&str],
+        path: Option<&std::path::Path>,
+    ) -> (String, String, bool) {
+        let mut command = cudamgr();
+        command
             .args(args)
             .env("CUDAMGR_HOME", self.root.join("home"))
             .env("HOME", self.root.join("home"))
             .env("XDG_DATA_HOME", self.root.join("data"))
-            .env_remove("CUDAMGR_JSON")
-            .output()
-            .expect("cudamgr runs");
+            .env_remove("CUDAMGR_JSON");
+        if let Some(path) = path {
+            command.env("PATH", path);
+        }
+        let out = command.output().expect("cudamgr runs");
         (
             String::from_utf8_lossy(&out.stdout).into_owned(),
             String::from_utf8_lossy(&out.stderr).into_owned(),
@@ -259,5 +273,51 @@ fn no_compile_means_no_architecture_claim_in_the_json() {
     assert!(
         value["data"].get("compile_failure").is_none(),
         "no compile, no failure kind: {stdout}"
+    );
+}
+
+/// The container case, end to end: a card that `lspci` can see, no `nvidia-smi` to name
+/// it, and the compile line has to say the card is there rather than that it is not.
+///
+/// The old sentence was "no GPU detected", which is a claim about the machine that is
+/// false in exactly the environment where a user is most likely to be confused: a
+/// container with `--gpus all` and a slot in `/dev/nvidia0`.
+#[cfg(unix)]
+#[test]
+fn a_card_that_cannot_be_named_is_not_a_missing_card() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let toolkit = FakeToolkit::new(
+        "card-unknown",
+        "#!/bin/sh\ncase \"$1\" in\n  --version) echo 'Cuda compilation tools, release 11.8, V11.8.89' ;;\n  --list-gpu-arch) printf 'compute_75\\ncompute_90\\n' ;;\n  *) out=\"\"; prev=\"\"; for a in \"$@\"; do if [ \"$prev\" = \"-o\" ]; then out=\"$a\"; fi; prev=\"$a\"; done; printf 'binary' > \"$out\" ;;\nesac\n",
+    );
+    // A PATH with `lspci` and nothing else: no nvidia-smi, no gcc.
+    let bin = toolkit.root.join("fakebin");
+    std::fs::create_dir_all(&bin).expect("fakebin");
+    let lspci = bin.join("lspci");
+    std::fs::write(
+        &lspci,
+        "#!/bin/sh\necho '01:00.0 3D controller [0302]: NVIDIA Corporation GA107M [GeForce GTX 1650] [10de:1f9d] (rev a1)'\n",
+    )
+    .expect("lspci");
+    let mut perms = std::fs::metadata(&lspci).expect("stat").permissions();
+    perms.set_mode(0o755);
+    std::fs::set_permissions(&lspci, perms).expect("chmod");
+
+    let (stdout, stderr, ok) =
+        toolkit.run_with_path(&["verify", "11.8.0", "--compile"], Some(&bin));
+
+    assert!(
+        ok,
+        "a fake compile succeeds, so the verdict is a pass: {stdout}{stderr}"
+    );
+    assert!(
+        stdout.contains("a GPU is present"),
+        "the line has to say the card is here: {stdout}"
+    );
+    assert!(stdout.contains("--arch"), "and how to name it: {stdout}");
+    assert!(
+        !stdout.contains("no GPU detected"),
+        "the false sentence is gone: {stdout}"
     );
 }

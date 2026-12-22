@@ -1123,7 +1123,12 @@ impl CommandHandler for AdoptHandler {
         // No target architecture here: adopting a tree for another machine is
         // supported, and this command answers "is the tree intact", not "can this
         // host's card be built for".
-        let report = crate::install::verify::verify_tree(&version, &path, false, None, None);
+        let report = crate::install::verify::verify_tree(
+            &version,
+            &path,
+            false,
+            &crate::install::verify::CompileTarget::NoCard,
+        );
         if !report.ok() {
             let failures: Vec<String> = report
                 .checks
@@ -4198,27 +4203,14 @@ impl CommandHandler for VerifyHandler {
     async fn execute(&self) -> CudaMgrResult<()> {
         let registry = VersionRegistry::load_or_create().await?;
         let (version, path) = self.resolve(&registry)?;
-        // Which GPU is here decides the `-arch` the compile check targets. A GPU the
-        // user names wins, so a build host can prove a toolkit for a card it does not
-        // have; with neither, nvcc's default is used and the detail line says so.
-        let arch = match &self.args.arch {
-            Some(requested) => Some(requested.clone()),
-            None => crate::install::verify::arch_for(
-                crate::system::gpu::GpuInfo::detect()
-                    .ok()
-                    .flatten()
-                    .and_then(|gpu| gpu.compute_capability),
-            ),
-        };
-        let mut report = crate::install::verify::verify_tree(
-            &version,
-            &path,
-            self.args.compile,
-            arch.as_deref(),
-            // The same value, and it is not redundant: the check compares it against
-            // this nvcc's own list whether or not a compile was asked for.
-            arch.as_deref(),
-        );
+        // Which GPU is here decides the `-arch` the checks target. A GPU the user names
+        // wins, so a build host can prove a toolkit for a card it does not have. The
+        // three-way answer matters: a container can have a card passed through with
+        // nothing able to read its compute capability, and that is not "no GPU".
+        let gpu = crate::system::gpu::GpuInfo::detect().ok().flatten();
+        let target = crate::install::verify::target_from(self.args.arch.as_deref(), gpu.as_ref());
+        let mut report =
+            crate::install::verify::verify_tree(&version, &path, self.args.compile, &target);
 
         // The tree can be perfect and the host unable to run it. `verify` is the command
         // that claims an install "actually works", so it says which side of that line this

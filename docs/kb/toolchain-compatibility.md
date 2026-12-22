@@ -282,8 +282,25 @@ A host with no GPU keeps the old behaviour and says so, because the only honest
 sentence there is the one that admits it did not test a card:
 
 ```
-  ok       compile  kernel.cu compiled for nvcc's default architecture (no GPU detected)
+  ok       compile  kernel.cu compiled to 4240 bytes for nvcc's default architecture (no GPU detected)
 ```
+
+There is a third machine, and it used to get that same sentence: a container with a card
+passed through and nothing able to read its compute capability, because `nvidia-smi` is
+not in the image and `lspci` is not either. "No GPU detected" is false there, and it
+sends the reader to look for hardware that is in the box. As of 0.32.0 it says which one
+it means, and both halves are measured by the test that fakes `lspci` without
+`nvidia-smi`:
+
+```
+  ok       compile  kernel.cu compiled to 6 bytes for nvcc's default architecture (a GPU is
+                    present, but its compute capability could not be read; pass --arch to
+                    name it)
+```
+
+The three states are a `CompileTarget` (`Arch`, `CardUnknown`, `NoCard`) rather than the
+`Option<String>` they were: an option could only say "an arch" or "not an arch", and the
+whole bug was that the second case is two different machines.
 
 `--arch` sets the architecture by hand, which is what a build host needs to prove a
 toolkit for the card that will run the binary:

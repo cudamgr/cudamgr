@@ -43,6 +43,65 @@ pub enum CompileFailure {
     Other,
 }
 
+/// What the compile check knows about the card it is compiling for.
+///
+/// Three states, because `Option<String>` could only express two and a container
+/// without `nvidia-smi` is the third: a GPU is passed through, its compute capability
+/// cannot be read, and the old message called that "no GPU detected", which is a
+/// statement about the machine that is simply false.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CompileTarget {
+    /// An architecture to pass to nvcc, from `--arch` or from the card.
+    Arch(String),
+    /// A GPU is here, but nothing on this host could say which compute capability.
+    CardUnknown,
+    /// No NVIDIA GPU was detected.
+    NoCard,
+}
+
+impl CompileTarget {
+    /// The `-arch` value, when there is one.
+    pub fn arch(&self) -> Option<&str> {
+        match self {
+            CompileTarget::Arch(value) => Some(value.as_str()),
+            _ => None,
+        }
+    }
+
+    /// The architecture this report is *about*, when one is known.
+    pub fn target_arch(&self) -> Option<&str> {
+        self.arch()
+    }
+}
+
+/// Decide the target from what was asked for and what the machine says it has.
+///
+/// Separated from the handler so every combination is a unit test: an AMD card is not a
+/// missing GPU either, but it is not a CUDA target, so it counts as no card rather than
+/// as an unknown one.
+pub fn target_from(
+    requested: Option<&str>,
+    gpu: Option<&crate::system::gpu::GpuInfo>,
+) -> CompileTarget {
+    if let Some(value) = requested {
+        return CompileTarget::Arch(value.to_string());
+    }
+    let nvidia = gpu.filter(|info| info.vendor == crate::system::gpu::GpuVendor::Nvidia);
+    match nvidia.and_then(|info| info.compute_capability) {
+        Some(capability) => match arch_for(Some(capability)) {
+            Some(arch) => CompileTarget::Arch(arch),
+            None => CompileTarget::CardUnknown,
+        },
+        None => {
+            if nvidia.is_some() {
+                CompileTarget::CardUnknown
+            } else {
+                CompileTarget::NoCard
+            }
+        }
+    }
+}
+
 /// Everything the command found.
 #[derive(Debug, Clone)]
 pub struct VerifyReport {
@@ -509,9 +568,10 @@ pub fn verify_tree(
     version: &str,
     path: &Path,
     compile: bool,
-    arch: Option<&str>,
-    target_arch: Option<&str>,
+    target: &CompileTarget,
 ) -> VerifyReport {
+    let arch = target.arch();
+    let target_arch = target.target_arch();
     let mut checks: Vec<Check> = Vec::new();
     let mut failure: Option<CompileFailure> = None;
 
@@ -625,15 +685,29 @@ pub fn verify_tree(
         match compile_kernel(&nvcc, path, host.as_deref(), arch) {
             Ok(size) => {
                 compiled = true;
-                let target = match arch {
-                    Some(arch) => format!("for {arch}"),
-                    // A weaker claim, and the reader gets to see which one was made.
-                    None => "for nvcc's default architecture (no GPU detected)".to_string(),
+                // The size goes before the explanation in the two cases where the
+                // explanation is long, so the sentence still ends on something a reader
+                // can act on. "No GPU detected" used to cover both weaker cases,
+                // including the container where a card is passed through and nothing can
+                // name it.
+                let detail = match target {
+                    CompileTarget::Arch(arch) => {
+                        format!("kernel.cu compiled for {arch} to {size} bytes")
+                    }
+                    CompileTarget::CardUnknown => format!(
+                        "kernel.cu compiled to {size} bytes for nvcc's default architecture \
+                         (a GPU is present, but its compute capability could not be read; pass \
+                         --arch to name it)"
+                    ),
+                    CompileTarget::NoCard => format!(
+                        "kernel.cu compiled to {size} bytes for nvcc's default architecture \
+                         (no GPU detected)"
+                    ),
                 };
                 checks.push(Check {
                     name: "compile",
                     ok: true,
-                    detail: format!("kernel.cu compiled {target} to {size} bytes"),
+                    detail,
                     required: true,
                 });
             }
@@ -884,7 +958,12 @@ esac
         std::fs::write(dir.join("lib64").join("libcudart.so"), "//").unwrap();
 
         // CUDA 11.8.0 tops out at sm_90; a Blackwell card is sm_120.
-        let report = verify_tree("11.8.0", &dir, false, None, Some("sm_120"));
+        let report = verify_tree(
+            "11.8.0",
+            &dir,
+            false,
+            &CompileTarget::Arch("sm_120".to_string()),
+        );
 
         let arch = report
             .checks
@@ -921,7 +1000,12 @@ esac
         std::fs::write(dir.join("include").join("cuda_runtime.h"), "//").unwrap();
         std::fs::write(dir.join("lib64").join("libcudart.so"), "//").unwrap();
 
-        let report = verify_tree("13.5.1", &dir, false, None, Some("sm_120"));
+        let report = verify_tree(
+            "13.5.1",
+            &dir,
+            false,
+            &CompileTarget::Arch("sm_120".to_string()),
+        );
 
         let arch = report
             .checks
@@ -947,7 +1031,12 @@ esac
         std::fs::write(dir.join("include").join("cuda_runtime.h"), "//").unwrap();
         std::fs::write(dir.join("lib64").join("libcudart.so"), "//").unwrap();
 
-        let report = verify_tree("12.6.3", &dir, false, None, Some("sm_120"));
+        let report = verify_tree(
+            "12.6.3",
+            &dir,
+            false,
+            &CompileTarget::Arch("sm_120".to_string()),
+        );
 
         assert!(
             !report.checks.iter().any(|check| check.name == "arch"),
@@ -983,6 +1072,104 @@ esac
         );
     }
 
+    /// Four machines, four answers, and the two that are not "an arch" are different:
+    /// a NVIDIA card nobody could read is not the same machine as no card at all.
+    #[test]
+    fn the_target_is_chosen_from_the_flag_and_the_card() {
+        use crate::system::gpu::{GpuInfo, GpuVendor};
+
+        let nvidia = |capability: Option<(u32, u32)>| {
+            let mut info = GpuInfo::new("NVIDIA GeForce GTX 1650".to_string(), GpuVendor::Nvidia);
+            info.compute_capability = capability;
+            info
+        };
+
+        assert_eq!(
+            target_from(Some("sm_120"), None),
+            CompileTarget::Arch("sm_120".to_string()),
+            "what the user named wins over anything the machine says"
+        );
+        assert_eq!(
+            target_from(None, Some(&nvidia(Some((7, 5))))),
+            CompileTarget::Arch("sm_75".to_string())
+        );
+        assert_eq!(
+            target_from(None, Some(&nvidia(None))),
+            CompileTarget::CardUnknown,
+            "a card that cannot be named is not a missing card"
+        );
+        assert_eq!(target_from(None, None), CompileTarget::NoCard);
+        let amd = GpuInfo::new("AMD Radeon".to_string(), GpuVendor::Amd);
+        assert_eq!(
+            target_from(None, Some(&amd)),
+            CompileTarget::NoCard,
+            "an AMD card is not a CUDA target, and is not an unknown NVIDIA one either"
+        );
+    }
+
+    /// The container case: a GPU is passed through, nothing can read its capability, and
+    /// the old sentence said "no GPU detected", which sends people to look for hardware
+    /// that is right there.
+    #[cfg(unix)]
+    #[test]
+    fn the_compile_line_says_a_card_is_present_when_it_cannot_be_read() {
+        let dir = scratch("card-unknown");
+        fake_nvcc(&dir, true);
+        std::fs::write(dir.join("include").join("cuda_runtime.h"), "//").unwrap();
+        std::fs::write(dir.join("lib64").join("libcudart.so"), "//").unwrap();
+
+        let report = verify_tree("12.6.3", &dir, true, &CompileTarget::CardUnknown);
+
+        let compile = report
+            .checks
+            .iter()
+            .find(|check| check.name == "compile")
+            .expect("the fake compiles");
+        assert!(compile.ok, "{}", compile.detail);
+        assert!(
+            compile.detail.contains("a GPU is present"),
+            "it has to say the card is here: {}",
+            compile.detail
+        );
+        assert!(
+            compile.detail.contains("--arch"),
+            "and how to name it: {}",
+            compile.detail
+        );
+        assert!(
+            !compile.detail.contains("no GPU detected"),
+            "the sentence that was false: {}",
+            compile.detail
+        );
+        assert!(
+            report.compile_arch.is_none(),
+            "nothing names an architecture here"
+        );
+    }
+
+    /// And with no card at all, the old sentence is the true one.
+    #[cfg(unix)]
+    #[test]
+    fn the_compile_line_says_no_card_when_there_is_none() {
+        let dir = scratch("card-none");
+        fake_nvcc(&dir, true);
+        std::fs::write(dir.join("include").join("cuda_runtime.h"), "//").unwrap();
+        std::fs::write(dir.join("lib64").join("libcudart.so"), "//").unwrap();
+
+        let report = verify_tree("12.6.3", &dir, true, &CompileTarget::NoCard);
+
+        let compile = report
+            .checks
+            .iter()
+            .find(|check| check.name == "compile")
+            .expect("the fake compiles");
+        assert!(
+            compile.detail.contains("no GPU detected"),
+            "a build host has no card and the line should say so: {}",
+            compile.detail
+        );
+    }
+
     /// The flag has to reach nvcc, and the detail has to say which architecture the
     /// claim is about. A fake nvcc that records its argv proves both without a toolkit.
     #[cfg(unix)]
@@ -1008,7 +1195,12 @@ esac
         std::fs::write(dir.join("include").join("cuda_runtime.h"), "").expect("header");
         std::fs::write(dir.join("lib64").join("libcudart.so.12"), "").expect("lib");
 
-        let report = verify_tree("12.6.3", &dir, true, Some("sm_75"), Some("sm_75"));
+        let report = verify_tree(
+            "12.6.3",
+            &dir,
+            true,
+            &CompileTarget::Arch("sm_75".to_string()),
+        );
         assert!(report.ok(), "reasons: {:#?}", report.checks);
         let args = std::fs::read_to_string(dir.join("args.txt")).expect("argv recorded");
         assert!(
@@ -1027,7 +1219,7 @@ esac
         );
 
         // Without a GPU the claim is weaker, and the report says which claim it made.
-        let report = verify_tree("12.6.3", &dir, true, None, None);
+        let report = verify_tree("12.6.3", &dir, true, &CompileTarget::NoCard);
         let compile = report
             .checks
             .iter()
@@ -1120,7 +1312,7 @@ esac
         std::fs::write(dir.join("include").join("cuda_runtime.h"), "").expect("header");
         std::fs::write(dir.join("lib64").join("libcudart.so.12"), "").expect("lib");
 
-        let report = verify_tree("12.6.3", &dir, true, None, None);
+        let report = verify_tree("12.6.3", &dir, true, &CompileTarget::NoCard);
         assert!(report.ok(), "reasons: {:#?}", report.checks);
         assert!(report.compiled, "the compile check should have run");
         assert_eq!(
@@ -1145,7 +1337,7 @@ esac
         std::fs::write(dir.join("include").join("cuda_runtime.h"), "").expect("header");
         std::fs::write(dir.join("lib64").join("libcudart.so.12"), "").expect("lib");
 
-        let report = verify_tree("12.6.3", &dir, false, None, None);
+        let report = verify_tree("12.6.3", &dir, false, &CompileTarget::NoCard);
         assert!(!report.ok());
         let nvcc = report
             .checks
@@ -1169,8 +1361,7 @@ esac
             "12.6.3",
             Path::new("/nonexistent/cudamgr/tree"),
             true,
-            None,
-            None,
+            &CompileTarget::NoCard,
         );
         assert!(!report.ok());
         assert!(!report.compiled);
@@ -1190,7 +1381,7 @@ esac
         std::fs::write(dir.join("include").join("cuda_runtime.h"), "").expect("header");
         std::fs::write(dir.join("lib64").join("libcudart.so.12"), "").expect("lib");
 
-        let report = verify_tree("12.6.3", &dir, true, None, None);
+        let report = verify_tree("12.6.3", &dir, true, &CompileTarget::NoCard);
         assert!(!report.ok());
         assert!(!report.compiled);
         let compile = report

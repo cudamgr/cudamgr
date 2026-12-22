@@ -6,6 +6,32 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.32.0] - 2026-12-22
+
+**Objective:** Stop calling a GPU that cannot be named a GPU that is not there, which is the container everyone runs CUDA in.
+
+### Fixed
+
+- **"No GPU detected" covered two machines and was false about one of them.** In a
+  container with a card passed through, `nvidia-smi` is often not in the image and
+  `lspci` is not either, so nothing can read the compute capability and the compile
+  line said the GPU was missing. The reader then goes looking for hardware that is in
+  the box. The three states are now distinct, and the sentence says which one it is:
+  `compiled to 6 bytes for nvcc's default architecture (a GPU is present, but its
+  compute capability could not be read; pass --arch to name it)`. A build host with no
+  card keeps "no GPU detected", because there it is true.
+- **An AMD card was neither.** It is not a CUDA target and it is not an unreadable
+  NVIDIA one, so it counts as no card for this purpose; `target_from` decides that from
+  the vendor, and a unit test names all four machines.
+
+### Changed
+
+- **`CompileTarget` replaces the pair of `Option<&str>` arguments.** An option can say
+  "an architecture" or "not an architecture"; the bug was that the second case is two
+  different machines. Nothing in the command line changed for the first case.
+- **The compile line puts the size before the explanation** when the explanation is
+  long, so the sentence ends on something the reader can act on.
+
 ## [0.31.0] - 2026-12-22
 
 **Objective:** Answer "can this toolkit build for my card at all" from the toolkit's own list, before a compiler or a download is involved.
