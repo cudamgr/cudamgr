@@ -364,6 +364,33 @@ re-install or a resumed `download` does not re-fetch a file whose digest already
 A file with no published digest is never treated as complete, because "it exists" is not a
 reason to trust several hundred megabytes of anything.
 
-The one thing this cannot do is run fully offline: the manifest itself is still fetched,
-and it names the URLs and digests. Making the manifest cache readable offline is a
-separate job, and this page will say so when it is done.
+## Offline, and what it still needs
+
+The manifest is the map: it names every artifact, its URL and its digest, so without it an
+install cannot start even with every byte on disk. Each successful fetch is now cached at
+`<root>/cache/manifests/redistrib_<full version>.json`, and a failed fetch falls back to it
+with one line saying so. The fallback is safe: a stale manifest still pins digests, so its
+entries either match the published bytes or fail verification. What it cannot do is invent
+an artifact that was never downloaded.
+
+Measured on a sandbox whose `CUDAMGR_MIRROR` pointed at a closed port, with the manifests
+cached and 21 archives from an earlier `download 11.8`:
+
+```console
+$ CUDAMGR_MIRROR=https://127.0.0.1:1 cudamgr install 11.8 --minimal --yes
+ℹ️  Installing CUDA version 11.8
+  NVIDIA's index is unreachable; using the cached manifest for 11.8.0. Artifacts still
+  have to match their published digests.
+  [1/6] cuda_cccl-...tar.xz (from the download cache, verified)
+  ...
+$ cudamgr verify 11.8
+✅ CUDA 11.8.0 works
+```
+
+So the recipe for a machine that cannot reach NVIDIA is: run `cudamgr download <version>`
+somewhere that can, copy `<root>/downloads/<full version>/` **and**
+`<root>/cache/manifests/` to the same paths on the target, then install there.
+
+What it still needs: the first run must have had a network once, because that is when the
+manifest is cached. A machine that never saw NVIDIA needs the two directories copied, and
+`list --available` falls back to the built-in registry, as it always did.

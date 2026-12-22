@@ -1,0 +1,128 @@
+//! An install on a machine with no network, using what the machine already has.
+//!
+//! The point of `download` followed by `install` is a machine that cannot reach
+//! NVIDIA when it installs: a build box behind a proxy, an air-gapped runner, a
+//! laptop on a plane. The bytes were already on disk after 0.22.0, but the
+//! *manifest* was not, and the manifest is the map that names every artifact and
+//! its digest. Without it the install failed before it looked at a single file.
+//!
+//! These tests prove the plumbing without the network. `CUDAMGR_MIRROR` points at
+//! a closed port, so every fetch fails immediately and deterministically, and the
+//! only way a cached manifest can be used is the fallback being wired correctly.
+//! The full offline install (real archives, real digests) is measured in
+//! `docs/kb/install-pipeline.md` and cannot live here: it needs a 200 MB fixture.
+//!
+//! It also records a real bug: the first version of the fallback used `?` inside
+//! the fetch chain, so a connection error returned from the function before the
+//! cache was ever read. The unreachable-mirror case below failed exactly as it had
+//! before the feature existed, which is why this test uses an unreachable mirror
+//! rather than a unit test of the reader.
+
+#![cfg(unix)]
+
+use std::path::PathBuf;
+use std::process::{Command, Output};
+
+fn cudamgr() -> Command {
+    Command::new(env!("CARGO_BIN_EXE_cudamgr"))
+}
+
+struct Sandbox {
+    root: PathBuf,
+}
+
+impl Sandbox {
+    fn new(tag: &str) -> Self {
+        let root =
+            std::env::temp_dir().join(format!("cudamgr-offline-{}-{tag}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("cache/manifests")).expect("manifests");
+        std::fs::create_dir_all(root.join("downloads")).expect("downloads");
+        std::fs::write(
+            root.join("registry.json"),
+            r#"{"versions":[],"active_version":null}"#,
+        )
+        .expect("registry");
+        Self { root }
+    }
+
+    /// A manifest with no artifact for this host, so the install gets past the
+    /// fetch and stops at the honest "lists no artifacts" answer.
+    fn manifest_without_this_platform(&self, version: &str) {
+        let body = format!(
+            r#"{{"release_label":"{version}","cuda_cudart":{{"windows-x86_64":{{"relative_path":"cuda_cudart/windows-x86_64/x.zip","sha256":"00","size":1}}}}}}"#
+        );
+        std::fs::write(
+            self.root
+                .join(format!("cache/manifests/redistrib_{version}.json")),
+            body,
+        )
+        .expect("manifest");
+    }
+
+    fn run(&self, args: &[&str]) -> Output {
+        cudamgr()
+            .args(args)
+            .env("CUDAMGR_HOME", &self.root)
+            // A closed port: the fetch fails at the socket, not at DNS, so the
+            // test does not depend on how an unresolvable name behaves.
+            .env("CUDAMGR_MIRROR", "https://127.0.0.1:1")
+            .env_remove("CUDAMGR_JSON")
+            .output()
+            .expect("run cudamgr")
+    }
+}
+
+impl Drop for Sandbox {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+
+fn combined(output: &Output) -> String {
+    format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    )
+}
+
+#[test]
+fn a_cached_manifest_is_used_when_the_index_is_unreachable() {
+    let sandbox = Sandbox::new("cached");
+    sandbox.manifest_without_this_platform("11.8.0");
+
+    let output = sandbox.run(&["install", "11.8.0", "--minimal", "--yes"]);
+    let text = combined(&output);
+
+    assert!(
+        text.contains("using the cached manifest for 11.8.0"),
+        "the fallback must say it happened: {text}"
+    );
+    assert!(
+        text.contains("lists no artifacts"),
+        "the cached manifest was read and understood, which is the whole test: {text}"
+    );
+    assert!(
+        !text.contains("Fetch manifest"),
+        "a connection error means the fallback never ran: {text}"
+    );
+}
+
+#[test]
+fn with_no_cached_manifest_the_network_error_is_still_the_answer() {
+    let sandbox = Sandbox::new("uncached");
+
+    let output = sandbox.run(&["install", "11.8.0", "--minimal", "--yes"]);
+    let text = combined(&output);
+
+    assert!(!output.status.success(), "{text}");
+    assert!(
+        text.contains("Fetch manifest"),
+        "nothing was cached, so the real failure is the one to report: {text}"
+    );
+    assert!(
+        !text.contains("using the cached manifest"),
+        "and nothing may claim a cache that does not exist: {text}"
+    );
+}

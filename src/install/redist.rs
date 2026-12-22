@@ -8,6 +8,7 @@
 //! be authenticated end to end instead of trusting TLS alone.
 
 use crate::error::{CudaMgrError, CudaMgrResult, InstallError};
+use std::path::PathBuf;
 
 /// Base URL for NVIDIA CUDA redistributable artifacts.
 use super::mirror;
@@ -144,6 +145,34 @@ fn resolve_version_to_patch(version: &str) -> Vec<String> {
 }
 
 /// Fetch manifest JSON for a full version.
+/// Where the manifest for one release is cached, if there is a cache directory.
+///
+/// The manifest is the small file that names every artifact, its URL and its
+/// digest. Without it nothing can be installed, which is why a machine that
+/// downloaded a toolkit while it had a network could still not install it once
+/// the network was gone: the bytes were on disk and the map to them was not.
+pub fn manifest_cache_path(full_version: &str) -> Option<PathBuf> {
+    let config = crate::config::CudaMgrConfig::load().ok()?;
+    Some(
+        config
+            .cache_dir
+            .join("manifests")
+            .join(format!("redistrib_{full_version}.json")),
+    )
+}
+
+/// Announce the fallback once per process.
+///
+/// Resolution walks candidate patch versions, so the same note would otherwise
+/// print once per candidate, which reads like several different problems.
+static OFFLINE_NOTICE: std::sync::Once = std::sync::Once::new();
+
+/// Fetch the manifest for one full version, with the cached copy as a fallback.
+///
+/// A cached manifest that no longer matches NVIDIA's is safe to use: it names
+/// artifacts by URL and digest, so a stale entry either matches the published
+/// bytes or fails verification. What it cannot do is invent an artifact that was
+/// never downloaded.
 pub async fn get_redist_manifest(
     full_version: &str,
     client: &reqwest::Client,
@@ -153,16 +182,68 @@ pub async fn get_redist_manifest(
         mirror::cuda_redist_index()?,
         full_version
     );
-    let body = client
-        .get(&url)
-        .send()
-        .await
-        .map_err(|e| InstallError::Download(format!("Fetch manifest: {}", e)))?
-        .error_for_status()
-        .map_err(|e| InstallError::Download(format!("Manifest HTTP: {}", e)))?
-        .text()
-        .await
-        .map_err(|e| InstallError::Download(format!("Read manifest: {}", e)))?;
+
+    // Every step has to *produce* an error rather than return one. The first
+    // version of this used `?` inside the chain, so a connection failure left the
+    // function before the fallback could run, and the cache was never consulted:
+    // measured against an unreachable mirror, the install failed with the same
+    // "Fetch manifest" error as before the feature existed.
+    let fetched: Result<String, InstallError> = async {
+        let response = client
+            .get(&url)
+            .send()
+            .await
+            .map_err(|e| InstallError::Download(format!("Fetch manifest: {}", e)))?;
+        let response = response
+            .error_for_status()
+            .map_err(|e| InstallError::Download(format!("Manifest HTTP: {}", e)))?;
+        response
+            .text()
+            .await
+            .map_err(|e| InstallError::Download(format!("Read manifest: {}", e)))
+    }
+    .await;
+
+    let body = match fetched {
+        Ok(body) => {
+            // Best effort: a read-only cache must not fail an install that has
+            // the manifest in hand.
+            if let Some(path) = manifest_cache_path(full_version) {
+                if let Some(parent) = path.parent() {
+                    let _ = std::fs::create_dir_all(parent);
+                }
+                let _ = crate::fsutil::write_atomic(&path, &body);
+            }
+            body
+        }
+        Err(error) => {
+            let cached = manifest_cache_path(full_version)
+                .and_then(|path| std::fs::read_to_string(&path).ok())
+                .and_then(|body| serde_json::from_str::<serde_json::Value>(&body).ok());
+            match cached {
+                Some(value) => {
+                    OFFLINE_NOTICE.call_once(|| {
+                        eprintln!(
+                            "  NVIDIA's index is unreachable; using the cached manifest for {}. \
+                             Artifacts still have to match their published digests.",
+                            full_version
+                        );
+                    });
+                    // Debug, not warn: the eprintln above is the one line a user
+                    // needs, and a WARN here printed the same fact a second time on
+                    // every offline run.
+                    tracing::debug!(
+                        "using the cached manifest for {} because the fetch failed: {}",
+                        full_version,
+                        error
+                    );
+                    return Ok(value);
+                }
+                None => return Err(error.into()),
+            }
+        }
+    };
+
     serde_json::from_str(&body).map_err(|e| {
         CudaMgrError::Install(InstallError::Download(format!("Parse manifest: {}", e)))
     })
@@ -463,6 +544,19 @@ pub async fn resolve_version_to_redist_paths(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_manifest_cache_lives_under_the_cache_dir() {
+        // The root itself depends on CUDAMGR_HOME, XDG and the platform, so the
+        // test asserts the part that is a promise: one file per release, named
+        // after the release, in a `manifests` directory under the cache.
+        let path = manifest_cache_path("11.8.0").expect("a cache path");
+        assert!(
+            path.ends_with("cache/manifests/redistrib_11.8.0.json"),
+            "{}",
+            path.display()
+        );
+    }
 
     #[test]
     fn test_resolve_version_to_patch() {

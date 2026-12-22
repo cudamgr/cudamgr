@@ -6,6 +6,45 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-22
+
+**Objective:** Cache the one file that made an air-gapped install impossible, even with every byte already on disk.
+
+### Added
+
+- **The redist manifest is cached, and used when the index is unreachable.**
+  0.22.0 made an install read the archives a previous `download` left behind, which
+  was half the job: the manifest is the map that names every artifact, its URL and
+  its digest, so without it the install failed before it looked at a single file.
+  Each successful fetch is now written to
+  `<root>/cache/manifests/redistrib_<full version>.json`, and a failed fetch falls
+  back to that copy with one line on stderr saying so. A stale manifest is safe
+  because the digests still decide; what it cannot do is invent an artifact that
+  was never downloaded.
+
+### Fixed
+
+- **The fallback returned before it could run.** The first version of it used `?`
+  inside the fetch chain, so a connection error left the function instead of
+  producing an error for the cache check. Measured against a closed port, the
+  install failed with exactly the message it printed before the feature existed.
+  Every step now produces an error value, and the tests use an unreachable mirror
+  rather than a unit test of the reader, because that is the shape of the bug.
+
+### Verified
+
+- Air-gapped sandbox: `CUDAMGR_MIRROR=https://127.0.0.1:1` (a closed port), the
+  manifest cached, and 21 archives from an earlier `download 11.8`.
+  `install 11.8 --minimal --yes` exits 0, prints
+  `NVIDIA's index is unreachable; using the cached manifest for 11.8.0. Artifacts
+  still have to match their published digests.`, reuses all six archives, and
+  `verify 11.8` then reports `CUDA 11.8.0 works`.
+- `tests/offline_test.rs`: two cases over that closed port, one where a cached
+  manifest must be read (and the message must be `lists no artifacts`, not a
+  connection error) and one where nothing is cached and the network error must
+  still be the answer. No network, no fixture, runs anywhere.
+- One unit test on `manifest_cache_path`, asserting the part that is a promise.
+
 ## [0.22.0] - 2026-12-22
 
 **Objective:** Read the bytes that are already on disk instead of fetching them again.

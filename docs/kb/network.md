@@ -209,3 +209,17 @@ env HTTPS_PROXY=http://127.0.0.1:9 NO_PROXY='*' cudamgr list --available
 If a future change makes the first command print `NVIDIA release index`, then
 proxy variables stopped being honoured, and something in the client builder
 changed.
+
+## The one file that has to be cached to install offline
+
+`redistrib_<full version>.json` names every artifact, its URL and its digest. Every
+successful fetch is written to `<root>/cache/manifests/` (`manifest_cache_path` in
+`src/install/redist.rs`), and a failed fetch falls back to the cached copy with one line on
+stderr. A stale manifest is safe because the digests still decide; an absent one is the
+failure that used to make an air-gapped install impossible even with every archive on disk.
+The full recipe, and the measured run, are in
+[install-pipeline.md](install-pipeline.md#offline-and-what-it-still-needs).
+
+Note that `CUDAMGR_MIRROR` must be `https` before the client will talk to it, which is also
+how this path is tested: `https://127.0.0.1:1` is a closed port, so a fetch fails at the
+socket in a millisecond and the fallback is the only way the install can proceed.
