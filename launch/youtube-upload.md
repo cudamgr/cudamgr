@@ -4,22 +4,34 @@ Everything here is checked against the file and the repo. Upload this, then past
 the URL into the Product Hunt listing's `videoUrl` field (still editable while the
 launch is `scheduled`). Nothing else about the video needs deciding.
 
+Product Hunt does not accept a video file: `prepare_launch_asset` stages images
+only, and `update_launch.videoUrl` takes a public YouTube link
+(`youtube.com/watch?v=`, `youtu.be/`, `youtube.com/shorts/`) or a Loom share link.
+Every other host is refused, so the upload below is the step that has to happen on
+a machine signed in to that account, not through the API.
+
 ## The file, measured
 
 | Property | Value | Source |
 |---|---|---|
-| Path | `assets/video/cudamgr-launch.mp4` |, |
-| Size | 421,376 bytes (412 KB) | `ffprobe` |
-| Duration | 29.63 s | `ffprobe` |
-| Video | H.264, 1920×1080, 30 fps | `ffprobe` |
-| **Audio** | **none, the file has no audio stream** | `ffprobe` lists video only |
+| Path | `~/Desktop/cudamgr-launch-vedio/cudamgr-launch.mp4` | the 2026-12-22 render |
+| Size | 45,764,373 bytes (43.6 MiB) | `ffprobe` |
+| Duration | 55.000 s | `ffprobe` |
+| Video | H.264, 1920x1080, 60 fps, ~6.6 Mb/s | `ffprobe` |
+| Audio | **none, one stream and it is video** | `ffprobe -show_entries stream=codec_type` |
+| Container | MP4, `+faststart` | plays before the download finishes |
 
-It is silent on purpose. Every command and every result is burned into the frame,
-so it reads with the sound off, which is how Product Hunt autoplays it anyway,
-and why there are no chapters: a 30-second clip cannot carry three 10-second
-chapters. If you want sound on YouTube, add a licensed track you actually hold
-rights to; do not add music you cannot license, because a copyright claim mutes
-the video on the day it matters.
+It is silent, and the film carries every line on screen, so it reads with the
+sound off, which is how Product Hunt autoplays it anyway. Two things the film's
+own `README.md` says that this file does not: it claims 68 s and a 48 kHz stereo
+AAC track, and it lists a `soundtrack.wav` that is not in the folder. A 55 s, one
+stream render is what exists. If the soundtrack was meant to be muxed, that is the
+thing to redo before uploading, because a silent YouTube upload cannot be given
+audio afterwards without a new video ID.
+
+`assets/video/cudamgr-launch.mp4` in this repo is the older 412 KB / 29.63 s
+terminal capture from `build.py`, not this film. The 45 MB render stays out of git;
+this document is how it gets published.
 
 ## Title
 
@@ -41,8 +53,9 @@ cudamgr is a version manager for the CUDA toolkit: install, switch, and keep
 several CUDA versions side by side, per project, without root and without writing
 anything to /opt/cuda. Downloads are checksum-verified and land in ~/.cudamgr.
 
-This is 30 seconds of the real tool. No narration, every command and result is on
-screen, exactly as printed.
+Under a minute, silent, no narration: every command and every result is on screen.
+It opens on the install that breaks, shows the archive of people it broke for, and
+then the same three commands working, including a project switch timed at 0.01 s.
 
 Install:
   curl -fsSL https://raw.githubusercontent.com/cudamgr/cudamgr/main/install.sh | sh
@@ -103,13 +116,24 @@ gpu, jetson, machine learning, developer tools, command line, linux
 
 ## What the video shows, in order
 
-Real output, captured by `assets/video/capture.py` on this machine:
+Measured from the file at 1920x1080, frames at 3, 12, 24, 29, 34, 45 and 52 s:
 
-1. `cudamgr --version`, `cudamgr list`, two versions installed, one selected.
-2. `cudamgr doctor`, first twelve non-empty lines: Arch, the GTX 1650 at compute
-   7.5, driver 620.85.02 supporting up to CUDA 13.5, and the two genuine warnings
-   (glibc 2.44 cannot parse CUDA 12 headers; GCC 16 is past what CUDA 12 accepts).
-   The tail is elided with `… (warnings continue; run cudamgr doctor --verbose for
-   all)` rather than cut silently.
-3. `cudamgr install 12.6 --minimal -y`, six archives, checksums verified.
-4. `eval "$(cudamgr env)"` then `nvcc --version`, 12.6.85 on PATH.
+1. **0-6 s** `sudo apt install nvidia-cuda-toolkit` failing in a cascade (unmet
+   dependencies, driver mismatch, unsupported gcc, "Xorg: fatal server error"), with
+   the desktop's own context menu over it: *Undo CUDA Install*. Then
+   *18 YEARS. ONE PROBLEM.*
+2. **6-21 s** The complaint archive: a globe with complaint pins, real posts on the
+   frame, and a counter climbing to **17,886 COMPLAINTS** as the wall of screenshots
+   zooms out.
+3. **21-29 s** The receipt, then the diagonal tear into `cudamgr`, *nvm for CUDA*.
+4. **29-40 s** The tool: `cudamgr install 12.6 --minimal` at 82.5 MB and 3.9 s beside
+   `apt` at 5,240 MB and 21m 34s, user space against root.
+5. **40-50 s** Per-project switching: `cd ~/pytorch-old`, `.cuda-version` detected,
+   CUDA 12.1.1 activated in 0.01 s, `nvcc` reporting release 12.1, with four repos
+   pinned to four different CUDA lines on the same screen.
+6. **50-55 s** The CTA: the real install one-liner, `cudamgr.github.io`,
+   `github.com/cudamgr/cudamgr`, Apache-2.0, Linux and Windows.
+
+Every command in the film exists in this binary, and the finale's install line is
+the same string `install.sh` is published at, so the video cannot advertise a
+command that does not run.
