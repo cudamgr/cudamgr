@@ -48,11 +48,14 @@ pub struct PathShadow {
     pub active_on_path: bool,
 }
 
-/// The five answers worth distinguishing, decided without printing anything.
+/// The six answers worth distinguishing, decided without printing anything.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ShadowState {
     /// No toolkit is selected, so there is nothing to compare against.
     Unselected,
+    /// A toolkit is selected and its directory is not on disk, so there is
+    /// nothing to run and no `PATH` edit that would help.
+    Missing,
     /// A toolkit is selected but `PATH` has no `nvcc` at all.
     NoNvcc,
     /// The selected directory is the one `PATH` reaches first.
@@ -69,6 +72,13 @@ impl PathShadow {
         let Some(active) = &self.active_dir else {
             return ShadowState::Unselected;
         };
+        // A selection whose tree is gone is not a `PATH` question: no ordering of
+        // `PATH` makes a deleted directory runnable, and every sentence below would
+        // be advice that cannot work. `active` is `<tree>/bin`, so the tree is its
+        // parent; a bin directory that is not under a tree at all counts as gone.
+        if !active.parent().is_some_and(|tree| tree.is_dir()) {
+            return ShadowState::Missing;
+        }
         let Some(resolved) = &self.resolved else {
             return ShadowState::NoNvcc;
         };
@@ -114,6 +124,21 @@ impl PathShadow {
 
         match self.state() {
             ShadowState::Unselected | ShadowState::InSync => None,
+            ShadowState::Missing => {
+                // Name the toolkit directory, not its `bin`: the reader has to
+                // compare this against `cudamgr current` and against whatever they
+                // deleted, and `.../12.6.3/bin` is one level past the answer.
+                let path = active_dir
+                    .and_then(|dir| dir.parent())
+                    .map(|tree| tree.display().to_string())
+                    .unwrap_or_else(|| "its install directory".to_string());
+                Some(format!(
+                    "The selected {active} is not on disk ({path}), so there is nothing to \
+                     activate and no PATH change that would help. Reinstall it with \
+                     `cudamgr install {active} --force`, or drop it with \
+                     `cudamgr uninstall {active}`."
+                ))
+            }
             ShadowState::Shadowed => Some(format!(
                 "Your shell runs {} instead of the selected {}, so nvcc, its headers and \
                  its libraries come from two toolkits. Move `eval \"$(cudamgr env)\"` after \
@@ -259,6 +284,53 @@ pub fn inspect(active_dir: Option<&Path>, active_version: Option<&str>) -> PathS
 mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
+
+    /// A selection whose tree was deleted is not a `PATH` question.
+    ///
+    /// Measured on 0.27.0: `doctor` called this machine "Compatible with warnings"
+    /// and told the reader to add `eval "$(cudamgr env)"` to their profile, while
+    /// `env` itself refused with exit 1. Advice that cannot work is worse than no
+    /// advice, so the state is decided before any `PATH` comparison happens.
+    #[test]
+    fn a_deleted_toolkit_is_missing_not_misordered() {
+        let root = temp_dir("missing");
+        let tree = root.join("versions/12.6.3");
+        let bin = tree.join("bin");
+        let system = root.join("system/bin");
+        let system_nvcc = fake_nvcc(&system, "13.5");
+
+        // The tree is gone, but a stale PATH entry for it survives, which is the
+        // case that used to read as "active in this shell".
+        let shadow = PathShadow {
+            resolved: Some(system_nvcc),
+            resolved_version: Some("13.5".to_string()),
+            active_dir: Some(bin),
+            active_version: Some("12.6.3".to_string()),
+            active_on_path: true,
+        };
+        assert_eq!(shadow.state(), ShadowState::Missing);
+
+        let note = shadow.note().expect("a missing tree is worth a sentence");
+        assert!(
+            note.contains(tree.display().to_string().as_str()),
+            "names the toolkit directory, not its bin: {note}"
+        );
+        assert!(
+            !note.contains(&format!("{}/bin", tree.display())),
+            "the bin directory is one level past the answer: {note}"
+        );
+        assert!(note.contains("cudamgr install 12.6.3 --force"), "{note}");
+        assert!(note.contains("cudamgr uninstall 12.6.3"), "{note}");
+        assert!(
+            !note.contains("eval"),
+            "the snippet it used to recommend now refuses to run: {note}"
+        );
+        assert!(
+            note.contains("no PATH change that would help"),
+            "says why the usual advice is wrong here: {note}"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     fn temp_dir(tag: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("cudamgr-shadow-{}-{tag}", std::process::id()));

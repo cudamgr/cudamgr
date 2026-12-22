@@ -29,7 +29,11 @@ pub struct SystemReport {
 }
 
 /// Overall compatibility status
-#[derive(Debug, Clone, Serialize, Deserialize)]
+///
+/// `PartialEq` because the status is compared in tests and in
+/// `status_accounting_for_selection`, and a three-variant enum is cheaper to
+/// compare than to match on in five places.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum CompatibilityStatus {
     Compatible,
     CompatibleWithWarnings,

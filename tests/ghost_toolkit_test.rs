@@ -260,3 +260,75 @@ fn a_real_tree_without_nvcc_still_activates() {
         "present but incomplete is not missing: {document}"
     );
 }
+
+/// `doctor` used to call a machine with no selected toolkit "Compatible" and
+/// recommend the one command that now refuses. Both halves of that are the bug.
+#[test]
+fn doctor_does_not_recommend_a_command_that_refuses() {
+    let sandbox = Sandbox::new("doctor");
+    sandbox.registry_naming("12.6.3", &sandbox.versions().join("12.6.3"));
+
+    let output = sandbox.run(&["doctor"]);
+    let text = format!("{}{}", stdout_of(&output), stderr_of(&output));
+
+    assert!(
+        text.contains("is not on disk"),
+        "the selection is the problem and has to be named: {text}"
+    );
+    assert!(
+        text.contains("cudamgr install 12.6.3 --force"),
+        "and the repair: {text}"
+    );
+    assert!(
+        !text.contains("Add `eval \"$(cudamgr env)\"`"),
+        "the removed advice cannot work here, so it must not be printed: {text}"
+    );
+    assert!(
+        text.contains("no PATH change that would help"),
+        "say why the usual fix is wrong: {text}"
+    );
+
+    // The status promotion itself is unit-tested in commands.rs, because this
+    // sandbox already carries a glibc warning: asserting the status here would
+    // pass whether or not the selection counted, which is worth nothing.
+    let json = sandbox.run(&["doctor", "--json"]);
+    let document: serde_json::Value =
+        serde_json::from_str(&stdout_of(&json)).expect("one JSON document");
+    assert!(
+        document["data"]["path_shadow"]["active_version"] == "12.6.3",
+        "the document has to carry the selection the warning is about: {document}"
+    );
+}
+
+/// The stale PATH entry is the trap: `rm -rf` the tree and the variable still
+/// points at it, so membership answers "yes" for a directory that is not there.
+#[test]
+fn current_does_not_call_a_stale_path_entry_active() {
+    let sandbox = Sandbox::new("stale-path");
+    let missing = sandbox.versions().join("12.6.3");
+    sandbox.registry_naming("12.6.3", &missing);
+
+    let mut command = cudamgr();
+    command
+        .args(["current"])
+        .env("CUDAMGR_HOME", sandbox.home())
+        .env("HOME", sandbox.root.join("home"))
+        .env("XDG_DATA_HOME", sandbox.root.join("data"))
+        .env(
+            "PATH",
+            format!("{}:/usr/bin:/bin", missing.join("bin").display()),
+        )
+        .env_remove("CUDAMGR_JSON")
+        .current_dir(&sandbox.root);
+    let output = command.output().expect("run cudamgr");
+    let text = stdout_of(&output);
+
+    assert!(
+        text.contains("nothing to activate: the selected tree is not on disk"),
+        "the PATH answer for a deleted directory is not \"active\": {text}"
+    );
+    assert!(
+        !text.contains("active in this shell"),
+        "a stale entry is not an active toolkit: {text}"
+    );
+}

@@ -6,6 +6,49 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.28.0] - 2026-12-22
+
+**Objective:** Make `doctor` and `current` stop recommending a command that refuses, now that 0.27.0 made that command refuse.
+
+### Fixed
+
+- **`doctor` told you to run `eval "$(cudamgr env)"` on a machine where it cannot
+  run.** With a selection whose tree had been deleted, the summary said
+  `The selected 12.6.3 is not on your PATH... Add `eval "$(cudamgr env)"` to your
+  shell profile`, and that command exits 1 with "not on disk" (0.27.0). Advice that
+  cannot work is worse than no advice: it costs the reader a round trip and teaches
+  them the tool is guessing.
+- **A stale `PATH` entry read as an active toolkit.** `rm -rf` on a tree leaves the
+  profile's `export` behind, so `current` printed `active in this shell` for a
+  directory that was not there, and `doctor` compared the ordering of a path that no
+  longer existed. `PathShadow` now decides `Missing` before any `PATH` question, and
+  the note names the toolkit directory, says no `PATH` change would help, and gives
+  both repairs.
+- **`Compatible` was a verdict about the machine that ignored the selection.** A host
+  that can run CUDA with a selection pointing at nothing is not a clean bill of
+  health, so the status moves to `compatible with warnings` when the selection is the
+  only problem. It never moves a real verdict the other way.
+
+### Verified
+
+- A/B on the same registry fixture: the published 0.27.0 prints
+  `The selected 12.6.3 is not on your PATH, so a plain nvcc runs /opt/cuda/bin/nvcc
+  (13.5). Add `eval "$(cudamgr env)"` to your shell profile.` The working tree prints
+  the tree path, "there is nothing to activate and no PATH change that would help",
+  `cudamgr install 12.6.3 --force` and `cudamgr uninstall 12.6.3`.
+- `current` in the same state prints
+  `PATH      nothing to activate: the selected tree is not on disk` instead of
+  `active in this shell`, with `PATH` containing the deleted directory.
+- Both repairs the new message names were run end to end: `cudamgr uninstall 12.6.3
+  --yes` clears the registry entry, and `cudamgr install 11.8 --minimal --yes
+  --force` rebuilt a deleted tree from the archives already on disk, offline, exit 0,
+  after which `list` showed no warning and `env 11.8.0` printed the export block.
+- Two unit tests (`a_deleted_toolkit_is_missing_not_misordered`,
+  `only_a_missing_selection_promotes_a_clean_status`) and two integration tests in
+  `tests/ghost_toolkit_test.rs`. The status assertion lives in the unit test because
+  the sandbox on this host already carries a glibc warning, so asserting the status
+  in the integration test would have passed whether or not the selection counted.
+
 ## [0.27.0] - 2026-12-22
 
 **Objective:** Stop handing a shell a toolkit that the disk says is gone, and make the registry's claim checkable in the four places that act on it.

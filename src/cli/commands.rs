@@ -1344,6 +1344,14 @@ impl CommandHandler for DoctorHandler {
                 .map(|resolved| resolved.info.version.as_str()),
         );
 
+        // "Compatible" is a claim about the machine; the selection is the claim
+        // about what will actually be used. A machine that can run CUDA and a
+        // selection that points at nothing is not a clean bill of health, and
+        // `doctor` used to print one.
+        let selection_state = report.path_shadow.as_ref().map(|shadow| shadow.state());
+        report.compatibility_status =
+            status_accounting_for_selection(report.compatibility_status, selection_state);
+
         // Display the report
         if crate::cli::json::enabled() {
             // `SystemReport` is already `Serialize` for the cache on disk, so the
@@ -3025,6 +3033,26 @@ impl CommandHandler for EnvHandler {
     }
 }
 
+/// `Compatible` is a claim about the machine, and it used to ignore the selection.
+///
+/// A host that can run CUDA with a selection pointing at a deleted directory is
+/// not a clean bill of health: the question `doctor` exists to answer ("can I
+/// build here") is "not with the version you selected". The status moves one step,
+/// and never down: `Incompatible` stays `Incompatible`.
+fn status_accounting_for_selection(
+    status: crate::system::CompatibilityStatus,
+    selection: Option<crate::system::path_shadow::ShadowState>,
+) -> crate::system::CompatibilityStatus {
+    use crate::system::path_shadow::ShadowState;
+    use crate::system::CompatibilityStatus;
+
+    if selection == Some(ShadowState::Missing) && matches!(status, CompatibilityStatus::Compatible)
+    {
+        return CompatibilityStatus::CompatibleWithWarnings;
+    }
+    status
+}
+
 /// A registry entry is a claim about the disk, and the disk can disagree.
 ///
 /// `list` has flagged a broken tree as `[no nvcc - reinstall with --force]` for a
@@ -3160,6 +3188,12 @@ impl CommandHandler for CurrentHandler {
             match shadow.state() {
                 crate::system::path_shadow::ShadowState::Shadowed =>
                     "another nvcc comes first, see below".to_string(),
+                // A stale PATH entry survives `rm -rf` on the tree, so membership
+                // alone would answer "active in this shell" for a directory that
+                // is not there.
+                crate::system::path_shadow::ShadowState::Missing => {
+                    "nothing to activate: the selected tree is not on disk".to_string()
+                }
                 _ if on_path => "active in this shell".to_string(),
                 _ => format!(
                     "not active, run: eval \"$({} env)\"",
@@ -4914,6 +4948,47 @@ mod adopt_tests {
         assert!(pick_unregistered(&candidates, "12").is_ok());
         // But `1` must not match `12.6.3`: the separator is part of the prefix.
         assert!(pick_unregistered(&candidates, "1").is_err());
+    }
+}
+
+#[cfg(test)]
+mod selection_status_tests {
+    use super::status_accounting_for_selection;
+    use crate::system::path_shadow::ShadowState;
+    use crate::system::CompatibilityStatus;
+
+    /// Written as a unit test because the integration sandbox on this host already
+    /// carries a glibc warning: asserting the status there would pass whether or
+    /// not this function did anything, which is the kind of test worth nothing.
+    #[test]
+    fn only_a_missing_selection_promotes_a_clean_status() {
+        assert_eq!(
+            status_accounting_for_selection(
+                CompatibilityStatus::Compatible,
+                Some(ShadowState::Missing)
+            ),
+            CompatibilityStatus::CompatibleWithWarnings
+        );
+        for quiet in [
+            Some(ShadowState::InSync),
+            Some(ShadowState::Unselected),
+            Some(ShadowState::NotOnPath),
+            None,
+        ] {
+            assert_eq!(
+                status_accounting_for_selection(CompatibilityStatus::Compatible, quiet),
+                CompatibilityStatus::Compatible,
+                "{quiet:?} is not a reason to warn"
+            );
+        }
+        // Never moves a real verdict the wrong way.
+        assert_eq!(
+            status_accounting_for_selection(
+                CompatibilityStatus::Incompatible,
+                Some(ShadowState::Missing)
+            ),
+            CompatibilityStatus::Incompatible
+        );
     }
 }
 

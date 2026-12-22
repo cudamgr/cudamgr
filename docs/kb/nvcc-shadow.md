@@ -30,7 +30,7 @@ asked the way a shell asks it: walk `PATH` left to right and take the first
 `src/system/path_shadow.rs:176`). No sorting, no dedupe, no preference: the
 order is the whole answer.
 
-## The five answers
+## The six answers
 
 `ShadowState` (`src/system/path_shadow.rs:53`) has one variant per thing worth
 telling apart, because two of them want different sentences:
@@ -38,6 +38,7 @@ telling apart, because two of them want different sentences:
 | State | Meaning | What is printed |
 |---|---|---|
 | `Unselected` | No version selected | Nothing beyond the resolved line |
+| `Missing` | A version is selected and its directory is not on disk | The tree, why no `PATH` change helps, and both repairs |
 | `NoNvcc` | Selected, but no `nvcc` anywhere in `PATH` | Names the selected bin dir and says minimal installs ship no compiler |
 | `InSync` | The selected directory is the first winner | Nothing. A confirmation under every command trains people to skip the block |
 | `Shadowed` | Another directory wins, the selected one is later in `PATH` | Both sides, plus where to move `eval "$(cudamgr env)"` |
@@ -46,6 +47,22 @@ telling apart, because two of them want different sentences:
 `Shadowed` and `NotOnPath` are separate because the fix differs: the first is a
 placement problem in a profile that already has both lines, the second is a
 missing line.
+
+`Missing` (0.28.0) is decided *before* any `PATH` comparison, because none of the
+other sentences can work: `eval "$(cudamgr env)"` refuses when the tree is gone
+(0.27.0), so recommending it was advice that could not run. It was measured on this
+host: `doctor` said "The selected 12.6.3 is not on your PATH... Add
+`eval "$(cudamgr env)"` to your shell profile" while that exact command exited 1.
+Two things kept it hidden. `rm -rf` on a tree leaves the `PATH` entry behind, so
+membership still answered "yes" for a directory that was not there; and the state
+machine only asked which `nvcc` wins, never whether there was one to win.
+
+A stale entry is the normal shape of this bug, not an exotic one: the shell profile
+still exports the deleted directory, so `current` used to print "active in this
+shell" for it. The state now answers `Missing`, the note names the toolkit directory
+(not its `bin`), and `doctor` promotes its status to "compatible with warnings" when
+the only thing wrong is the selection, because "can I build here" has the answer
+"not with the version you selected".
 
 ## Where it surfaces
 
