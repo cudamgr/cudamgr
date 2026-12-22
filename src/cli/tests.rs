@@ -590,3 +590,33 @@ fn a_tensorrt_dry_run_without_an_install_is_a_usage_error() {
         .to_string();
     assert!(error.contains("Invalid version format"), "got: {error}");
 }
+
+/// `uninstall` removing the active version is the moment a user is most likely to
+/// be confused about what is still pointing where. The sentence that reports it
+/// served both platforms until 0.21.1 and was false off Windows: no process edits
+/// its parent shell's `PATH`, so the shell keeps a directory that no longer
+/// exists. A test on the wording, because the wording is the whole behaviour here.
+#[test]
+fn the_removal_note_does_not_claim_a_path_edit_it_cannot_make() {
+    let note = super::commands::active_removal_note();
+
+    #[cfg(not(windows))]
+    {
+        assert!(
+            !note.to_lowercase().contains("removed from your path"),
+            "off Windows nothing was removed from PATH: {note}"
+        );
+        assert!(
+            note.contains("still points at the deleted directory"),
+            "it says what is actually true: {note}"
+        );
+        assert!(note.contains("cudamgr env"), "and names the fix: {note}");
+    }
+    #[cfg(windows)]
+    {
+        assert!(
+            note.contains("user PATH"),
+            "on Windows the edit is real and the note says so: {note}"
+        );
+    }
+}

@@ -309,3 +309,33 @@ Rendering `PATH` is not the same as winning it. A shell takes the first `nvcc`
 it meets, so a system CUDA ahead of the selected directory keeps the compiler
 even when `use` and `env` did everything right. That case has its own page:
 [nvcc-shadow.md](nvcc-shadow.md).
+
+## Messages that must not lie about who edited what
+
+Only Windows gives this tool any right to touch a `PATH`: `use` writes
+`HKCU\Environment\Path` through `PathManager`, and `uninstall` removes the entry
+again. Off Windows nothing is written, because a child process cannot change its
+parent shell.
+
+That asymmetry is easy to forget in a string. `uninstall`, removing the active
+version, said `CUDA was removed from your PATH` on both platforms until 0.21.1,
+and on Linux it was simply false: the shell that had activated the toolkit kept a
+directory that no longer existed, and the message told its user the cleanup had
+already happened. Measured on an adopted 12.6.3 tree with the selection active:
+
+```console
+$ cudamgr uninstall 12.6.3 --yes          # before
+✅ Uninstalled CUDA 12.6.3.
+ℹ️  CUDA was removed from your PATH. Open a new terminal or run 'cudamgr use <version>' ...
+
+$ cudamgr uninstall 12.6.3 --yes          # after
+✅ Uninstalled CUDA 12.6.3.
+ℹ️  This shell's PATH still points at the deleted directory. Open a new terminal, or run
+   'cudamgr use <version>' and then 'eval "$(cudamgr env)"'.
+```
+
+`active_removal_note()` (`src/cli/commands.rs`) is the one sentence, split by
+`cfg`, and a unit test in `src/cli/tests.rs` asserts that the Unix wording does
+not claim an edit and does name the fix. The rule this belongs to: a message may
+describe state, and may name a command that changes it, but it must not claim an
+action this process did not take.

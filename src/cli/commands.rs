@@ -4263,9 +4263,28 @@ impl CommandHandler for UninstallHandler {
 
         OutputFormatter::success(&format!("Uninstalled CUDA {}.", version_str));
         if was_active {
-            OutputFormatter::info("CUDA was removed from your PATH. Open a new terminal or run 'cudamgr use <version>' to switch to another version.");
+            OutputFormatter::info(active_removal_note());
         }
         Ok(())
+    }
+}
+
+/// What `uninstall` says after it removes the active version.
+///
+/// One sentence served both platforms until 0.21.1 and it was false on Unix: no
+/// process can change its parent shell, so nothing was removed from `PATH`. The
+/// shell that already activated the toolkit keeps a directory that no longer
+/// exists, and telling its user the tool cleaned up after itself sends them
+/// looking for an edit that never happened. On Windows the edit is real, so the
+/// sentence is true there and only there.
+pub(crate) fn active_removal_note() -> &'static str {
+    #[cfg(windows)]
+    {
+        "Removed from your user PATH. Open a new terminal, or run 'cudamgr use <version>' and re-activate to switch to another version."
+    }
+    #[cfg(not(windows))]
+    {
+        "This shell's PATH still points at the deleted directory. Open a new terminal, or run 'cudamgr use <version>' and then 'eval \"$(cudamgr env)\"'."
     }
 }
 

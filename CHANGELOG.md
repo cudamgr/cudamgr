@@ -6,6 +6,31 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.21.1] - 2026-12-22
+
+**Objective:** Stop claiming a PATH edit that cannot happen off Windows.
+
+### Fixed
+
+- **`uninstall`, removing the active version, said `CUDA was removed from your
+  PATH` on Linux and macOS.** Nothing was removed, because no process can change
+  its parent shell, and the shell that had activated the toolkit kept a directory
+  that no longer existed. The sentence now differs by platform: on Windows the
+  edit is real and it says so; elsewhere it says the shell still points at the
+  deleted directory and names the two ways out. `active_removal_note()`
+  (`src/cli/commands.rs`) holds the one string, split by `cfg`.
+
+### Verified
+
+- An adopted 12.6.3 tree with the selection active, then
+  `cudamgr uninstall 12.6.3 --yes`: the new line is
+  `This shell's PATH still points at the deleted directory. Open a new terminal,
+  or run 'cudamgr use <version>' and then 'eval "$(cudamgr env)"'.`
+- A unit test in `src/cli/tests.rs` asserts the Unix wording claims no edit, says
+  what is true, and names the fix, and that the Windows wording keeps its claim.
+- `docs/kb/shell-activation.md` records the before and after, because the mistake
+  is a string that reads as helpful and is a lie about who did what.
+
 ## [0.21.0] - 2026-12-22
 
 **Objective:** Ask the runtime half of the same question, because a program that loads the wrong `libcudart` names neither toolkit.
