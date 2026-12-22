@@ -206,10 +206,13 @@ turns a real answer into a confident wrong one.
    **And the shipped binary is executed, not just compiled.** `cargo test` on `windows-latest`
    builds a test harness; it never runs the artifact a user downloads. `tests/windows-wine/run.sh`
    downloads the released `.exe`, checks its `SHA256SUMS` entry, and runs it under Wine in
-   `scottyhardy/docker-wine`. Six assertions cover the `cfg(windows)` branch of the real binary:
+   `scottyhardy/docker-wine`. Eight assertions cover the `cfg(windows)` branch of the real binary:
    `--version`, a `--json` envelope that must be exactly one document, the PowerShell hook from
-   `init`, `doctor` detecting a Windows host, and the two registry round-trips that keep a
-   `REG_EXPAND_SZ` PATH from being flattened to `REG_SZ` and the reverse. That is what caught 0.5.5 → 0.5.7 importing
+   `init`, `doctor` detecting a Windows host, the two registry round-trips that keep a
+   `REG_EXPAND_SZ` PATH from being flattened to `REG_SZ` and the reverse, and (0.21.0) the two
+   fields whose Windows answer is a decision: `current --json` carries `path_shadow` and must not
+   carry `lib_shadow`, and `list --available --json` serializes `runnable` as `null` with no
+   `nvidia-smi` rather than `true`. That is what caught 0.5.5 → 0.5.7 importing
    `VCRUNTIME140.dll`: the binary compiled fine on `windows-latest` and refused to start on a
    machine without the VC++ redistributable. It is `workflow_dispatch` plus a weekly cron
    (`windows-wine.yml`) rather than per-push, because the Wine image is a 400 MB pull and the
