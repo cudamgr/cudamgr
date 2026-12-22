@@ -6,6 +6,31 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.16.1] - 2026-12-22
+
+**Objective:** Accept the `.cuda-version` that a Windows editor actually writes, instead of a version that cannot exist.
+
+### Fixed
+
+- **A `.cuda-version` saved with a UTF-8 byte-order mark was rejected, with a message that
+  contradicted itself.** The file named `\u{feff}13.5.1`, that matched no installed version,
+  and the error read *"asks for CUDA 13.5.1, which is not installed. Installed: 12.6.3,
+  13.5.1"*, the same version in both halves of one sentence. Notepad writes UTF-8 with a
+  BOM and so does PowerShell 5.1's `Out-File -Encoding utf8`, which between them are how
+  this file gets created on Windows. The mark is stripped before parsing; the rest of the
+  file is untouched.
+
+### Verified
+
+- Reproduced on the published `0.16.0` binary with `printf '\xef\xbb\xbf13.5.1\n'` into a
+  `.cuda-version`, then confirmed the same fixture resolves after the fix.
+- Unit tests now pin every line ending a Windows editor produces (CRLF, lone CR, LF, no
+  trailing newline), the BOM case, and a BOM in front of a comment line so a file that
+  documents itself still works.
+- Re-probed the neighbouring cases on the same binary while there: a state root containing
+  spaces and non-ASCII (`/var/tmp/edge17/a b/ü`) resolves through `current` and `env`, and
+  an unreadable `versions/` still lets `list` report the registry.
+
 ## [0.16.0] - 2026-12-22
 
 **Objective:** Give a tree the registry lost a way back that does not cost a re-download, and prove it before believing it.

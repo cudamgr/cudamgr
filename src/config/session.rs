@@ -123,6 +123,13 @@ pub fn read_pinned_version(start: &Path) -> CudaMgrResult<Option<(String, PathBu
     };
 
     let contents = std::fs::read_to_string(&file)?;
+    // A byte-order mark is invisible and breaks the only thing this file is for.
+    // Notepad writes UTF-8 with a BOM, and so does PowerShell 5.1's
+    // `Out-File -Encoding utf8`, which is what "create a .cuda-version" looks like on
+    // Windows. Before this, the file named `\u{feff}13.5.1`, that matched nothing, and the
+    // tool answered "CUDA 13.5.1, which is not installed. Installed: 12.6.3, 13.5.1":
+    // the same version in both halves of one sentence.
+    let contents = contents.strip_prefix('\u{feff}').unwrap_or(&contents);
     let version = contents
         .lines()
         .map(str::trim)
@@ -454,6 +461,44 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("create temp dir");
         dir
+    }
+
+    /// Write `.cuda-version` with exactly these bytes and read it back the way `env` does.
+    fn pinned_from_bytes(tag: &str, bytes: &[u8]) -> CudaMgrResult<Option<String>> {
+        let dir = temp_dir(tag);
+        std::fs::write(dir.join(VERSION_FILE), bytes).expect("write");
+        read_pinned_version(&dir).map(|pinned| pinned.map(|(version, _)| version))
+    }
+
+    #[test]
+    fn a_byte_order_mark_is_not_part_of_the_version() {
+        // Notepad and PowerShell 5.1 `Out-File -Encoding utf8` both write this, and before
+        // 0.16.1 the file named a version that existed and the tool said it did not.
+        let pinned = pinned_from_bytes("bom", "\u{feff}13.5.1\n".as_bytes()).expect("read");
+        assert_eq!(pinned.as_deref(), Some("13.5.1"));
+    }
+
+    #[test]
+    fn every_line_ending_a_windows_editor_writes_is_accepted() {
+        for (tag, bytes) in [
+            ("crlf", "12.6.3\r\n".as_bytes()),
+            ("cr", "12.6.3\r".as_bytes()),
+            ("lf", "12.6.3\n".as_bytes()),
+            ("none", "12.6.3".as_bytes()),
+        ] {
+            let pinned = pinned_from_bytes(tag, bytes).expect("read");
+            assert_eq!(pinned.as_deref(), Some("12.6.3"), "{tag}");
+        }
+    }
+
+    #[test]
+    fn a_bom_before_a_comment_does_not_stop_the_version_being_found() {
+        let pinned = pinned_from_bytes(
+            "bom-comment",
+            "\u{feff}# pinned for this repo\n12.6.3\n".as_bytes(),
+        )
+        .expect("read");
+        assert_eq!(pinned.as_deref(), Some("12.6.3"));
     }
 
     #[test]

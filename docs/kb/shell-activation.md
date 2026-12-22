@@ -29,7 +29,14 @@ would switch the user to an arbitrary patch. `use` records the choice through
 `.cuda-version` is `VERSION_FILE` (`session.rs:14`); `find_version_file` (`:93-103`) walks to the
 root, and `read_pinned_version` (`:109-129`) takes the first line that is neither blank nor
 `#`-prefixed, so the file can document itself. A file with no version is an error, not a
-default (`:123-127`, `empty_version_file_is_an_error_not_a_silent_default` at `:413`). `pin`
+default (`:123-127`, `empty_version_file_is_an_error_not_a_silent_default` at `:413`).
+
+A leading UTF-8 byte-order mark is stripped before that, because the two ways a Windows
+user most often creates this file both write one: Notepad, and PowerShell 5.1's
+`Out-File -Encoding utf8`. Until 0.16.1 the file then named `\u{feff}13.5.1`, which matched
+nothing, and the answer was the self-contradicting *"CUDA 13.5.1, which is not installed.
+Installed: 12.6.3, 13.5.1"*. CRLF, lone CR and no trailing newline were already accepted,
+and are now tested rather than assumed. `pin`
 resolves through `pick_version` first (`commands.rs:1064-1066`): a pin naming an uninstalled
 version would break every `cd` into that tree. When resolution fails, `env` prints nothing and
 exits 1 (`commands.rs:967-972`), the hook's `eval` of an empty string leaves the previous
