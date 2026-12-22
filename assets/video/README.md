@@ -2,8 +2,12 @@
 
 `cudamgr-launch.mp4`, 1920×1080, 30 fps, 29.6 s, no audio, ~0.4 MB.
 
-Product Hunt's `videoUrl` wants a hosted link (YouTube or Vimeo), so this file
-gets uploaded, not embedded. The poster frame is `poster.png`.
+Product Hunt's `videoUrl` wants a hosted link, so this file gets uploaded, not
+embedded. Measured against the listing on 2026-12-22 with `update_launch` in
+preview mode, which changes nothing: a YouTube watch link is accepted, while
+Vimeo, a direct `.mp4` URL on any host, and a GitHub Pages path are all refused
+with "is not a video link the website can embed". YouTube is the host that works.
+The poster frame is `poster.png`.
 
 ## Rebuilding it
 

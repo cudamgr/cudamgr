@@ -10,6 +10,14 @@ only, and `update_launch.videoUrl` takes a public YouTube link
 Every other host is refused, so the upload below is the step that has to happen on
 a machine signed in to that account, not through the API.
 
+Measured, not assumed. `update_launch` in preview mode (nothing changes):
+`https://www.youtube.com/watch?v=...` is accepted, and these are refused with
+*"is not a video link the website can embed"*: `https://vimeo.com/...` (so the
+`assets/video/README.md` claim of YouTube-or-Vimeo was wrong), a direct
+`https://download.blender.org/.../BigBuckBunny_320x180.mp4`, and
+`https://cudamgr.github.io/cudamgr-launch.mp4`. A file hosted anywhere is not a
+video link Product Hunt will embed.
+
 ## The file, measured
 
 | Property | Value | Source |
