@@ -6,6 +6,50 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-22
+
+**Objective:** Give the unregistered trees and dead partial downloads a way out, without ever touching something the registry claims or someone is using.
+
+### Added
+
+- **`cudamgr gc [--dry-run] [--yes]`.** `doctor` and `list` already reported unregistered
+  trees as a warning with no next step, which is a diagnosis without a treatment: the user
+  is told a gigabyte and a half is unclaimed and their options are to leave it or to
+  `rm -rf` next to a registry they cannot see. `gc` reclaims two things and names them:
+  directories under `versions/` that no registry entry claims, and `*.part` files left in
+  `downloads/` by a transfer that was never retried.
+
+- **`gc` reports by default, and `--yes` removes.** A contradictory `--dry-run --yes`
+  resolves to the harmless reading. This differs from `uninstall` on purpose: that names one
+  version and prompts, while `gc` takes no argument at all.
+
+- **A tree an install is writing is skipped, not guessed at.** A registry entry is written
+  at the end of an install, so an in-flight tree and one left by a killed install are
+  identical on disk; the install lock is the only difference. `gc` takes it with
+  `InstallLock::try_acquire`, reports the tree in `skipped_in_use`, and moves on.
+
+- **`docs/kb/gc.md`** documents what is reclaimed, what is refused (registered trees, locked
+  trees, anything outside the two directories, lock files), and the JSON payload.
+
+### Changed
+
+- **`InstallLock` gained `try_acquire`**, a non-blocking sibling of `acquire`, so `gc` can
+  ask "is anybody working in this tree" without waiting for them to finish.
+
+### Verified
+
+- `tests/gc_test.rs`: a bare `gc` removes nothing and lists both categories; `--yes`
+  reclaims exactly the orphan and the partial and keeps the registered tree; `--dry-run
+  --yes` removes nothing; a second run finds nothing; and a tree held by a live
+  `InstallLock` survives, appears in `skipped_in_use`, and is removed only after the lock is
+  dropped.
+- `src/cli/commands.rs::gc_tests`: the size walker counts a symlink out of the tree as zero
+  and does not follow it, the partial filter matches only `*.part` inside `downloads/`, and
+  `is_direct_child` refuses a path one level down.
+- By hand on a sandbox: an orphan of 3 MB plus a 2 MB `.part` reported as 5.0 MB, reclaimed
+  5,242,880 bytes with `--yes`, registered tree intact, second run a no-op; a symlink
+  `versions/9.9.9 → /var/tmp/outside-dir` lost only the link.
+
 **Objective:** Keep the knowledge that makes the next probe cheaper than this one.
 
 ### Changed

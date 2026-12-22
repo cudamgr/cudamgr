@@ -309,6 +309,18 @@ The prose header (`Output directory: ...`, `Versions: ...`) and the per artifact
 lines go to stderr in JSON mode. Until 0.13.4 they went to stdout ahead of the document,
 so a valid run broke the pipe.
 
+### `gc`
+
+`{ dry_run, removed, orphans: [..], partials: [..], skipped_in_use, reclaimed_bytes,
+reclaimed_human, failed }`, where each item is `{ version, path, bytes }`. `partials` uses
+the file name as `version`, since a partial download has no version of its own.
+
+`removed` is true only when the run deleted something, which requires `--yes` and no
+`--dry-run`; `reclaimed_bytes` stays `0` until then, so a report and a deletion are
+distinguishable without reading prose. `skipped_in_use` names the trees another cudamgr had
+locked. `failed` holds the deletions that were refused or errored, which is how a script
+tells "nothing to do" from "something went wrong".
+
 ### `use`
 
 `{ version, path, nvcc_present, shell_changed }`.

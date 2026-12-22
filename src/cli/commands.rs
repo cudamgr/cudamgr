@@ -4,7 +4,6 @@ use crate::error::{CudaMgrError, CudaMgrResult, InstallError, VersionError};
 use crate::system::timestamp::Timestamp;
 use async_trait::async_trait;
 use clap::Subcommand;
-use std::path::PathBuf;
 
 use crate::config::path::PathManager;
 use crate::config::session::VersionSource;
@@ -19,6 +18,7 @@ use crate::system::cuda::CudaInstallation;
 use crate::version::registry::{version_key, VersionRegistry};
 use crate::version::VersionInfo;
 use std::io::{IsTerminal, Write};
+use std::path::{Path, PathBuf};
 
 #[derive(Subcommand)]
 pub enum Command {
@@ -54,6 +54,8 @@ pub enum Command {
     Completions(CompletionsArgs),
     /// Show the log file, which is what to paste in a bug report
     Logs(LogsArgs),
+    /// Reclaim disk from trees and partial downloads that no registry entry claims
+    Gc(GcArgs),
 }
 
 #[derive(clap::Args)]
@@ -595,6 +597,287 @@ impl InitArgs {
     }
 }
 
+#[derive(clap::Args)]
+pub struct GcArgs {
+    /// Report what would be removed and remove nothing
+    #[arg(long)]
+    pub dry_run: bool,
+
+    /// Remove without asking. Without it this command only reports.
+    #[arg(short, long)]
+    pub yes: bool,
+}
+
+pub struct GcHandler {
+    args: GcArgs,
+}
+
+impl GcHandler {
+    pub fn new(args: GcArgs) -> Self {
+        Self { args }
+    }
+}
+
+/// One thing `gc` can reclaim.
+#[derive(serde::Serialize)]
+struct Reclaimable {
+    version: String,
+    path: String,
+    bytes: u64,
+}
+
+/// Bytes a tree occupies, without following symlinks out of it.
+///
+/// A link is counted as nothing: the target is either inside the tree, where the walk
+/// already counted it, or outside, where it is not ours to reclaim.
+fn tree_bytes(path: &Path) -> u64 {
+    let Ok(entries) = std::fs::read_dir(path) else {
+        return 0;
+    };
+    let mut total = 0;
+    for entry in entries.filter_map(|entry| entry.ok()) {
+        let Ok(kind) = entry.file_type() else {
+            continue;
+        };
+        if kind.is_symlink() {
+            continue;
+        }
+        if kind.is_dir() {
+            total += tree_bytes(&entry.path());
+        } else if let Ok(metadata) = entry.metadata() {
+            total += metadata.len();
+        }
+    }
+    total
+}
+
+/// Partial downloads under the state root: a `.part` no live process is appending to.
+///
+/// Only files are reported, and only from inside the downloads directory, so a stray
+/// `.part` elsewhere on the machine is not this command's business.
+fn partial_downloads(root: &Path) -> Vec<(String, PathBuf)> {
+    let downloads = root.join("downloads");
+    let Ok(entries) = std::fs::read_dir(&downloads) else {
+        return Vec::new();
+    };
+    let mut out: Vec<(String, PathBuf)> = entries
+        .filter_map(|entry| entry.ok())
+        .map(|entry| entry.path())
+        .filter(|path| path.is_file())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "part"))
+        .map(|path| {
+            let name = path
+                .file_name()
+                .map(|name| name.to_string_lossy().to_string())
+                .unwrap_or_default();
+            (name, path)
+        })
+        .collect();
+    out.sort();
+    out
+}
+
+/// True when `path` sits directly inside `parent`, which is the only place `gc` deletes.
+///
+/// The registry never names an orphan, so nothing else checks these paths: this is the
+/// guard that stops a symlink pointing at `$HOME` from being walked as if it were a
+/// toolkit directory.
+fn is_direct_child(path: &Path, parent: &Path) -> bool {
+    match (path.parent(), std::fs::canonicalize(parent)) {
+        (Some(actual), Ok(expected)) => std::fs::canonicalize(actual)
+            .map(|actual| actual == expected)
+            .unwrap_or(false),
+        _ => false,
+    }
+}
+
+/// Delete one reclaimable, holding the tree's install lock when it has one.
+///
+/// Returns `Err` with the reason instead of a silent skip, so the document can say what
+/// happened rather than reporting a total that does not add up.
+fn remove_reclaimable(path: &Path, is_dir: bool, guarded_parent: &Path) -> Result<(), String> {
+    if !is_direct_child(path, guarded_parent) {
+        return Err(format!(
+            "{} is not directly inside {}, refusing",
+            path.display(),
+            guarded_parent.display()
+        ));
+    }
+    let result = if is_dir {
+        std::fs::remove_dir_all(path)
+    } else {
+        std::fs::remove_file(path)
+    };
+    result.map_err(|e| format!("{}: {}", path.display(), e))
+}
+
+#[async_trait]
+impl CommandHandler for GcHandler {
+    async fn execute(&self) -> CudaMgrResult<()> {
+        let root = crate::config::cudamgr_root()?;
+        let versions = root.join("versions");
+
+        let registry = VersionRegistry::load_or_create().await?;
+        let registered: Vec<PathBuf> = registry
+            .versions
+            .iter()
+            .map(|version| version.install_path.clone())
+            .collect();
+
+        let orphans = ListHandler::unregistered_toolkit_dirs(
+            ListHandler::toolkit_dirs_on_disk(),
+            &registered,
+        );
+        let partials = partial_downloads(&root);
+
+        // `--yes` is what removes. Anything else reports, including a bare `gc` on a
+        // terminal: deleting gigabytes from a command whose whole input is "gc" would
+        // be the least forgiving interface in this tool.
+        let removing = self.args.yes && !self.args.dry_run;
+
+        let mut orphan_items = Vec::new();
+        let mut partial_items = Vec::new();
+        let mut skipped_in_use = Vec::new();
+        let mut failed = Vec::new();
+        let mut reclaimed: u64 = 0;
+
+        for (version, path) in orphans {
+            let bytes = tree_bytes(&path);
+            // The lock is the only thing that separates "left behind by something that
+            // died" from "an install is writing here right now": the registry entry is
+            // written at the end, so both look unregistered.
+            let lock = match crate::install::lock::InstallLock::try_acquire(&path) {
+                Ok(lock) => lock,
+                Err(error) => {
+                    skipped_in_use.push(format!("{} ({})", version, error));
+                    continue;
+                }
+            };
+            if lock.is_none() {
+                skipped_in_use.push(version.clone());
+                continue;
+            }
+            if removing && remove_reclaimable(&path, true, &versions).is_err() {
+                failed
+                    .push(remove_reclaimable(&path, true, &versions).expect_err("reported above"));
+                continue;
+            }
+            if removing {
+                reclaimed += bytes;
+            }
+            orphan_items.push(Reclaimable {
+                version,
+                path: path.display().to_string(),
+                bytes,
+            });
+        }
+
+        for (name, path) in partials {
+            let bytes = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+            if removing {
+                if let Err(error) = remove_reclaimable(&path, false, &root.join("downloads")) {
+                    failed.push(error);
+                    continue;
+                }
+                reclaimed += bytes;
+            }
+            partial_items.push(Reclaimable {
+                version: name,
+                path: path.display().to_string(),
+                bytes,
+            });
+        }
+
+        let total_bytes = orphan_items.iter().map(|item| item.bytes).sum::<u64>()
+            + partial_items.iter().map(|item| item.bytes).sum::<u64>();
+
+        if crate::cli::json::enabled() {
+            #[derive(serde::Serialize)]
+            struct GcData {
+                dry_run: bool,
+                removed: bool,
+                orphans: Vec<Reclaimable>,
+                partials: Vec<Reclaimable>,
+                skipped_in_use: Vec<String>,
+                reclaimed_bytes: u64,
+                reclaimed_human: String,
+                failed: Vec<String>,
+            }
+
+            crate::cli::json::emit(
+                "gc",
+                GcData {
+                    dry_run: !removing,
+                    removed: removing,
+                    orphans: orphan_items,
+                    partials: partial_items,
+                    skipped_in_use,
+                    reclaimed_bytes: reclaimed,
+                    reclaimed_human: crate::install::downloader::format_bytes(reclaimed),
+                    failed,
+                },
+            )?;
+            return Ok(());
+        }
+
+        OutputFormatter::section("Reclaimable");
+        for item in &orphan_items {
+            OutputFormatter::indent(
+                1,
+                &format!(
+                    "{}  {}  (unregistered tree, {})",
+                    item.version,
+                    item.path,
+                    crate::install::downloader::format_bytes(item.bytes)
+                ),
+            );
+        }
+        for item in &partial_items {
+            OutputFormatter::indent(
+                1,
+                &format!(
+                    "{}  {}  (partial download, {})",
+                    item.version,
+                    item.path,
+                    crate::install::downloader::format_bytes(item.bytes)
+                ),
+            );
+        }
+        if orphan_items.is_empty() && partial_items.is_empty() {
+            OutputFormatter::indent(1, "nothing to reclaim");
+        } else {
+            OutputFormatter::indent(
+                1,
+                &format!(
+                    "{} in total{}",
+                    crate::install::downloader::format_bytes(total_bytes),
+                    if removing {
+                        format!(
+                            ", {} reclaimed",
+                            crate::install::downloader::format_bytes(reclaimed)
+                        )
+                    } else {
+                        String::new()
+                    }
+                ),
+            );
+        }
+        for skipped in &skipped_in_use {
+            OutputFormatter::warning(&format!(
+                "{} is being written by another cudamgr, left alone",
+                skipped
+            ));
+        }
+        for error in &failed {
+            OutputFormatter::warning(&format!("could not remove {}", error));
+        }
+        if !removing && (!orphan_items.is_empty() || !partial_items.is_empty()) {
+            OutputFormatter::indent(1, "nothing was removed; add --yes to remove these");
+        }
+        Ok(())
+    }
+}
+
 /// Trait for command handlers that can be executed
 #[async_trait]
 pub trait CommandHandler {
@@ -630,6 +913,7 @@ impl CommandRouter {
             Command::Init(args) => InitHandler::new(args).execute().await,
             Command::Completions(args) => CompletionsHandler::new(args).execute().await,
             Command::Logs(args) => LogsHandler::new(args).execute().await,
+            Command::Gc(args) => GcHandler::new(args).execute().await,
         }
     }
 }
@@ -660,6 +944,7 @@ impl Command {
             Command::Init(_) => "init",
             Command::Completions(_) => "completions",
             Command::Logs(_) => "logs",
+            Command::Gc(_) => "gc",
         }
     }
 
@@ -684,6 +969,7 @@ impl Command {
             Command::Init(args) => args.validate(),
             Command::Completions(args) => args.validate(),
             Command::Logs(args) => args.validate(),
+            Command::Gc(_) => Ok(()),
         }
     }
 }
@@ -3974,5 +4260,87 @@ mod tests {
     #[test]
     fn no_record_means_nothing_to_warn_about() {
         assert!(replaced_addon(None).is_none());
+    }
+}
+
+#[cfg(test)]
+mod gc_tests {
+    use super::*;
+
+    fn scratch(name: &str) -> PathBuf {
+        let path = std::env::temp_dir().join(format!("cudamgr-gc-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&path);
+        std::fs::create_dir_all(&path).expect("scratch");
+        path
+    }
+
+    #[test]
+    fn tree_bytes_counts_files_and_skips_links_out() {
+        let root = scratch("bytes");
+        std::fs::create_dir_all(root.join("a/b")).expect("dirs");
+        std::fs::write(root.join("a/one.bin"), vec![0u8; 10]).expect("file");
+        std::fs::write(root.join("a/b/two.bin"), vec![0u8; 5]).expect("file");
+
+        // A link out of the tree must not be counted: the target is not ours to reclaim,
+        // and following it could walk a whole home directory.
+        let outside = scratch("bytes-outside");
+        std::fs::write(outside.join("huge.bin"), vec![0u8; 4096]).expect("file");
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&outside, root.join("a/link")).expect("symlink");
+
+        assert_eq!(tree_bytes(&root), 15);
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&outside);
+    }
+
+    #[test]
+    fn only_part_files_in_the_downloads_directory_are_reported() {
+        let root = scratch("partials");
+        std::fs::create_dir_all(root.join("downloads")).expect("downloads");
+        std::fs::write(root.join("downloads/a.tar.xz.part"), b"x").expect("part");
+        std::fs::write(root.join("downloads/b.tar.xz"), b"x").expect("complete");
+        std::fs::write(root.join("c.part"), b"x").expect("outside downloads");
+
+        let found: Vec<String> = partial_downloads(&root)
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect();
+        assert_eq!(found, vec!["a.tar.xz.part".to_string()]);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_direct_child_check_rejects_a_path_one_level_down() {
+        let root = scratch("child");
+        std::fs::create_dir_all(root.join("versions/12.6.3/bin")).expect("dirs");
+        assert!(is_direct_child(
+            &root.join("versions/12.6.3"),
+            &root.join("versions")
+        ));
+        assert!(
+            !is_direct_child(&root.join("versions/12.6.3/bin"), &root.join("versions")),
+            "a nested path is not a toolkit directory"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn removal_refuses_anything_outside_the_guarded_directory() {
+        let root = scratch("guard");
+        std::fs::create_dir_all(root.join("versions/13.5.1")).expect("dirs");
+        std::fs::create_dir_all(root.join("elsewhere/keep")).expect("dirs");
+
+        // The guard is a second pair of eyes on a path nothing else validated: the
+        // registry never names an orphan.
+        let refused =
+            remove_reclaimable(&root.join("elsewhere/keep"), true, &root.join("versions"));
+        assert!(refused.is_err(), "deleted outside versions/: {refused:?}");
+        assert!(root.join("elsewhere/keep").is_dir());
+
+        let allowed =
+            remove_reclaimable(&root.join("versions/13.5.1"), true, &root.join("versions"));
+        assert!(allowed.is_ok(), "{allowed:?}");
+        assert!(!root.join("versions/13.5.1").exists());
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

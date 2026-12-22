@@ -52,6 +52,46 @@ impl InstallLock {
         Self::acquire_path(&path, install_path).await
     }
 
+    /// Lock the tree only if nobody else is working in it.
+    ///
+    /// `None` means another cudamgr holds it, which is the distinction `gc` needs: the
+    /// registry entry is written at the end of an install, so a tree that is being
+    /// written right now looks exactly like one left behind by a killed install. The
+    /// lock is the only thing that tells them apart, and guessing wrong means deleting
+    /// a toolkit out from under a running download.
+    pub fn try_acquire(install_path: &Path) -> CudaMgrResult<Option<Self>> {
+        let path = Self::path_for(install_path)?;
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| {
+                CudaMgrError::Install(InstallError::Installation(format!(
+                    "Failed to create lock directory {}: {}",
+                    dir.display(),
+                    e
+                )))
+            })?;
+        }
+        let file = OpenOptions::new()
+            .create(true)
+            .read(true)
+            .write(true)
+            .truncate(false)
+            .open(&path)
+            .map_err(|e| {
+                CudaMgrError::Install(InstallError::Installation(format!(
+                    "Failed to open lock file {}: {}",
+                    path.display(),
+                    e
+                )))
+            })?;
+        match file.try_lock() {
+            Ok(()) => Ok(Some(Self { file, path })),
+            Err(std::fs::TryLockError::WouldBlock) => Ok(None),
+            Err(std::fs::TryLockError::Error(e)) => Err(CudaMgrError::Install(
+                InstallError::Installation(format!("Failed to lock {}: {}", path.display(), e)),
+            )),
+        }
+    }
+
     /// `<parent of install path>/.locks/<version>.lock`.
     fn path_for(install_path: &Path) -> CudaMgrResult<PathBuf> {
         let parent = install_path.parent().ok_or_else(|| {
