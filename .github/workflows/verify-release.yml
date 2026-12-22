@@ -33,4 +33,9 @@ jobs:
       - name: Signed, checksummed, and the binary runs
         env:
           TAG: ${{ inputs.tag }}
+          # The first dispatch of this workflow failed with "could not read the
+          # latest release tag" and nothing else: an unauthenticated request from
+          # a shared runner address is how GitHub answers a rate limit. The token
+          # is for the API calls the script makes, not for anything writable.
+          GITHUB_TOKEN: ${{ github.token }}
         run: ./scripts/verify-release.sh ${TAG:+"$TAG"}

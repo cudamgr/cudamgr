@@ -47,10 +47,29 @@ command -v openssl >/dev/null 2>&1 || die "openssl is required"
 command -v sha256sum >/dev/null 2>&1 || die "sha256sum is required"
 [ -f "$public_key" ] || die "no release public key at $public_key"
 
+# The API answers with a rate limit when it feels like it, and CI runners share
+# their egress address with everybody else. So: the token when there is one, and
+# the `/releases/latest` redirect for the tag, which needs no API at all and is
+# the same answer `install.sh` uses. The first CI dispatch of this script failed
+# with "could not read the latest release tag" and no other diagnosis, which is
+# what an unauthenticated request from a shared address looks like.
+auth=()
+if [ -n "${GITHUB_TOKEN:-}" ]; then
+    auth=(-H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json")
+fi
+api_get() { curl -fsSL "${auth[@]}" "$1" 2>/dev/null; }
+latest_tag() {
+    curl -fsSI "https://github.com/$repo/releases/latest" 2>/dev/null |
+        sed -n 's/^[Ll]ocation: .*\/tag\/\(.*\)\r$/\1/p' | head -1
+}
+
 tag="${1:-}"
 if [ -z "$tag" ]; then
-    tag="$(curl -fsSL "https://api.github.com/repos/$repo/releases/latest" 2>/dev/null |
-        sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -1)"
+    tag="$(latest_tag)"
+    if [ -z "$tag" ]; then
+        tag="$(api_get "https://api.github.com/repos/$repo/releases/latest" |
+            sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -1)"
+    fi
     [ -n "$tag" ] || die "could not read the latest release tag; pass one explicitly"
 fi
 case "$tag" in
@@ -72,7 +91,7 @@ download() { # asset-name, destination
 # A draft is not a release. `check-launch.sh` catches the mismatch between a tag
 # and the API's idea of latest, but it reads a redirect; a claim of existence is
 # cheap to check directly.
-state="$(curl -fsSL "https://api.github.com/repos/$repo/releases/tags/$tag" 2>/dev/null |
+state="$(api_get "https://api.github.com/repos/$repo/releases/tags/$tag" |
     sed -n 's/.*"draft": *\([a-z]*\).*/\1/p' | head -1)"
 case "$state" in
 false) say "release state" "published" ;;
@@ -82,7 +101,7 @@ esac
 
 # --- the assets --------------------------------------------------------------
 
-listed="$(curl -fsSL "https://api.github.com/repos/$repo/releases/tags/$tag" 2>/dev/null |
+listed="$(api_get "https://api.github.com/repos/$repo/releases/tags/$tag" |
     sed -n 's/.*"name": *"\(cudamgr[^"]*\|SHA256SUMS[^"]*\)".*/\1/p' | sort -u)"
 want="$(printf '%s\n' "${expected_assets[@]}" | sort -u)"
 if [ "$listed" = "$want" ]; then
@@ -191,12 +210,11 @@ fi
 # --- the shell installer agrees with the tag ---------------------------------
 
 if [ "$fail" -eq 0 ] && [ -f "$repo_dir/install.sh" ]; then
-    resolved="$(curl -fsSI "https://github.com/$repo/releases/latest" 2>/dev/null |
-        sed -n 's/^[Ll]ocation: .*\/tag\/\(.*\)\r$/\1/p' | head -1)"
+    resolved="$(latest_tag)"
     # Only meaningful for the newest release: an older tag is correctly not what
     # install.sh resolves, and asserting otherwise would make this gate useless
     # for the one release it is most often pointed at.
-    newest="$(curl -fsSL "https://api.github.com/repos/$repo/releases/latest" 2>/dev/null |
+    newest="$(api_get "https://api.github.com/repos/$repo/releases/latest" |
         sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -1)"
     if [ "$tag" = "$newest" ]; then
         if [ "$resolved" = "$tag" ]; then

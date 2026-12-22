@@ -209,7 +209,14 @@ error: tag must look like v1.2.3, got: not-a-tag
 CI also runs `bash -n` over `scripts/*.sh`, so a syntax error in any of them
 fails a push rather than the one scheduled run that needed the script. The real
 check runs weekly and on demand: `.github/workflows/verify-release.yml`, against
-whatever `/releases/latest` points at. It is not part of `CI` for the same reason
+whatever `/releases/latest` points at.
+
+One trap, from the first dispatch of that workflow. It failed with `could not
+read the latest release tag` and no other line, which is what GitHub returns when
+an unauthenticated request from a shared runner address hits a rate limit. The
+script now reads the tag from the `/releases/latest` redirect, which needs no API
+and is the same answer `install.sh` resolves, and takes the token when there is
+one for the asset list and the draft state. It is not part of `CI` for the same reason
 `windows-binary` is not: it verifies a release, releases are immutable, and a red
 run there means a published release is wrong, which is worth a notification
 rather than a blocked pull request.
