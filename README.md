@@ -140,7 +140,8 @@ write, it says so and points at `install.sh`.
 | `cudamgr env --shell github` | `KEY=value` lines for `$GITHUB_ENV` instead of shell code |
 | `cudamgr current` | Which version is active, where it came from, and which `nvcc` wins in `PATH` |
 | `cudamgr init [shell]` | Print the shell hook for bash, zsh, fish or PowerShell (`--shell bash` works too) |
-| `cudamgr bugreport` | One redacted document to paste in an issue: version, `doctor`/`list`/`current` JSON, log tail. Nothing is uploaded |
+| `cudamgr bugreport` | One redacted document to paste in an issue: version, an "At a glance" block, `doctor`/`list`/`current` JSON, log tail. Nothing is uploaded |
+| `cudamgr explain "<nvcc error>"` | What a compiler error means and what to do about it, from the same classification `verify` uses. Reads a file or stdin too |
 | `cudamgr list` | Installed versions (including system-detected ones) |
 | `cudamgr list --available` | Versions available to install, with the driver ceiling and a note on any version this driver cannot run |
 | `cudamgr verify <version>` | Prove an installed tree works: `nvcc`, header, runtime, whether this toolkit can build for this card, whether this driver can run it, and `--compile` to build a kernel. `--all` does the same for every installed toolkit |

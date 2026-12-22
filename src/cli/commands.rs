@@ -60,6 +60,8 @@ pub enum Command {
     Adopt(AdoptArgs),
     /// Print one redacted document to paste into a bug report
     Bugreport(BugreportArgs),
+    /// Explain an nvcc error: what it means and what to do about it
+    Explain(ExplainArgs),
 }
 
 #[derive(clap::Args)]
@@ -667,6 +669,17 @@ pub struct BugreportArgs {
     pub output: Option<PathBuf>,
 }
 
+#[derive(clap::Args)]
+pub struct ExplainArgs {
+    /// The error text, quoted. Omit it to read from stdin, or pass --file.
+    #[arg(value_name = "MESSAGE")]
+    pub message: Option<String>,
+
+    /// Read the error from a file instead of the argument
+    #[arg(short, long, value_name = "PATH", conflicts_with = "message")]
+    pub file: Option<PathBuf>,
+}
+
 pub struct GcHandler {
     args: GcArgs,
 }
@@ -1243,6 +1256,7 @@ impl CommandRouter {
             Command::Gc(args) => GcHandler::new(args).execute().await,
             Command::Adopt(args) => AdoptHandler::new(args).execute().await,
             Command::Bugreport(args) => BugreportHandler::new(args).execute().await,
+            Command::Explain(args) => ExplainHandler::new(args).execute().await,
         }
     }
 }
@@ -1276,6 +1290,7 @@ impl Command {
             Command::Gc(_) => "gc",
             Command::Adopt(_) => "adopt",
             Command::Bugreport(_) => "bugreport",
+            Command::Explain(_) => "explain",
         }
     }
 
@@ -1308,6 +1323,7 @@ impl Command {
                 Ok(())
             }
             Command::Bugreport(_) => Ok(()),
+            Command::Explain(_) => Ok(()),
         }
     }
 }
@@ -3191,6 +3207,85 @@ impl CommandHandler for BugreportHandler {
         }
 
         print!("{body}");
+        Ok(())
+    }
+}
+
+pub struct ExplainHandler {
+    args: ExplainArgs,
+}
+
+impl ExplainHandler {
+    pub fn new(args: ExplainArgs) -> Self {
+        Self { args }
+    }
+
+    /// The text to explain, from the argument, a file, or stdin when it is piped.
+    fn text(&self) -> CudaMgrResult<String> {
+        use std::io::Read;
+        let text = match (&self.args.message, &self.args.file) {
+            (Some(message), _) => message.clone(),
+            (None, Some(path)) => std::fs::read_to_string(path).map_err(|error| {
+                CudaMgrError::Cli(format!("Cannot read {}: {error}", path.display()))
+            })?,
+            (None, None) => {
+                let mut buffer = String::new();
+                std::io::stdin()
+                    .read_to_string(&mut buffer)
+                    .map_err(|error| CudaMgrError::Cli(format!("Cannot read stdin: {error}")))?;
+                buffer
+            }
+        };
+        // An empty explanation would be a confident answer about nothing, which is the one
+        // thing a diagnostic command must not print.
+        if text.trim().is_empty() {
+            return Err(CudaMgrError::Cli(
+                "Nothing to explain. Pass the error text, `--file <path>`, or pipe it in."
+                    .to_string(),
+            ));
+        }
+        Ok(text)
+    }
+}
+
+#[async_trait]
+impl CommandHandler for ExplainHandler {
+    async fn execute(&self) -> CudaMgrResult<()> {
+        let text = self.text()?;
+        let explanation = crate::install::verify::explain_compile_error(&text);
+        let kind = explanation.kind.tag();
+        let matched = explanation.kind != crate::install::verify::CompileFailure::Other;
+
+        if crate::cli::json::enabled() {
+            crate::cli::json::emit(
+                "explain",
+                serde_json::json!({
+                    "kind": kind,
+                    "matched": matched,
+                    "cause": explanation.cause,
+                    "fix": explanation.fix,
+                }),
+            )?;
+            // A message this version does not know is not a failure of the command: the
+            // answer is "here is the text, and here is where to take it". Exit stays 0 so
+            // a script can call this on every line of a build log.
+            return Ok(());
+        }
+
+        OutputFormatter::section("What nvcc said");
+        for line in text.lines().filter(|line| !line.trim().is_empty()).take(6) {
+            println!("  {line}");
+        }
+        println!();
+        println!("  cause: {}", explanation.cause);
+        println!("  fix:   {}", explanation.fix);
+        if matched {
+            OutputFormatter::info(&format!("classified as {kind}"));
+        } else {
+            OutputFormatter::warning(
+                "Nothing here recognises that message, so it is quoted rather than diagnosed.",
+            );
+        }
         Ok(())
     }
 }

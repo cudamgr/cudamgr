@@ -108,6 +108,57 @@ pub fn target_from(
     }
 }
 
+/// A cause and a fix for an `nvcc` failure, with no version to name.
+///
+/// `verify` has a report and can say "reinstalling 12.6.3 will not help". A person pasting
+/// an error into `cudamgr explain` has neither, so the sentences here are the general
+/// ones: what the message means, and what to do about it.
+pub struct Explanation {
+    pub kind: CompileFailure,
+    pub cause: &'static str,
+    pub fix: &'static str,
+}
+
+/// Turn an `nvcc` failure into a cause and a fix, using the same classification `verify`
+/// uses so the two cannot disagree about what a message means.
+pub fn explain_compile_error(message: &str) -> Explanation {
+    let kind = classify_compile_failure(message);
+    match kind {
+        CompileFailure::Architecture => Explanation {
+            kind,
+            cause: "nvcc does not know that architecture: the toolkit was released before \
+                    the card it was asked for.",
+            fix: "Install a newer CUDA, or drop --arch and let cudamgr read the GPU with \
+                  `cudamgr verify <version> --compile`. `nvcc --list-gpu-arch` prints what \
+                  this toolkit does know.",
+        },
+        CompileFailure::HostCompiler => Explanation {
+            kind,
+            cause: "nvcc reached the host compiler and refused it: it is outside the \
+                    versions this toolkit accepts.",
+            fix: "Select an older compiler, or install a newer CUDA. \
+                  `-allow-unsupported-compiler` overrides nvcc's check at your own risk.",
+        },
+        CompileFailure::NoHostCompiler => Explanation {
+            kind,
+            cause: "nvcc found no host compiler to run, so nothing was compiled and the \
+                    toolkit is not implicated.",
+            fix: if cfg!(windows) {
+                "Open a Developer Command Prompt, or run vcvars64.bat, and try again."
+            } else {
+                "Install gcc or g++, or put the compiler you want on PATH."
+            },
+        },
+        CompileFailure::Other => Explanation {
+            kind,
+            cause: "this does not match a failure this version knows, so it is quoted \
+                    rather than diagnosed.",
+            fix: "`cudamgr verify <version> --compile` reproduces it with the machine \
+                  attached, and `cudamgr bugreport` collects what a maintainer needs.",
+        },
+    }
+}
+
 /// Everything the command found.
 #[derive(Debug, Clone)]
 pub struct VerifyReport {

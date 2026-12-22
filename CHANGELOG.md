@@ -6,6 +6,30 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.39.0] - 2026-12-22
+
+**Objective:** Turn a pasted `nvcc` error into a cause and a fix, so a support thread does not start with a trip through the knowledge base.
+
+### Added
+
+- **`cudamgr explain "<error>"`.** The classification that `verify` uses to choose a
+  remedy, exposed on its own: one cause and one fix, in the same four kinds (`architecture`,
+  `host_compiler`, `no_host_compiler`, `other`), so a pasted error and a real verification
+  cannot be told different stories. It reads the argument, `--file`, or stdin, which are the
+  three shapes an error arrives in.
+- **A message it does not know is quoted, not diagnosed, and the exit code stays 0.** A
+  script can run it on every line of a build log; an empty message is the only refusal,
+  because a confident answer about nothing is worse than no answer.
+- **`{ kind, matched, cause, fix }` in `--json`**, with the same `kind` names as `verify`
+  so one case statement handles both.
+
+### Changed
+
+- **The remedy sentences moved next to the classification.** `verify` still names the
+  version it is talking about ("reinstalling 12.6.3 will not help"), and `explain` uses the
+  general form of the same sentence; both are built from `explain_compile_error`, which is
+  what keeps a fifth kind from ending up in one place and not the other.
+
 ## [0.38.0] - 2026-12-22
 
 **Objective:** Answer a Windows first run with the prompt that has a compiler, instead of calling a healthy toolkit damaged.

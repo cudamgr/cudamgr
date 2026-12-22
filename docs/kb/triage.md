@@ -90,6 +90,21 @@ Does `cudamgr install` exit 0?
                                         program itself                        (F)
 ```
 
+A compiler error is a different shape of report, and the fastest way to classify one is
+the tool itself:
+
+```console
+$ cudamgr explain "nvcc fatal   : Cannot find compiler 'cl.exe' in PATH"
+  cause: nvcc found no host compiler to run, so nothing was compiled and the toolkit is not
+         implicated.
+  fix:   Install gcc or g++, or put the compiler you want on PATH.
+```
+
+It reads the same classification `verify` uses, so a pasted error and a real run cannot be
+told different stories. `--file` and stdin are there for the shape a report usually
+arrives in, and a message it does not recognise is quoted rather than diagnosed, which is
+the honest answer and the one that tells you to ask for `cudamgr bugreport`.
+
 | Class | Signature | Where it comes from |
 |---|---|---|
 | A resolution/network | fails before any `[1/6] Downloading` line; error names the candidates it tried | `redist.rs:388-394` |

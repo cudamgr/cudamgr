@@ -422,6 +422,17 @@ The three optional fields are about the compile check, and all three are **absen
   because JSON mode is read by people in CI logs, and the prose branch that prints it is
   the branch that does not run there.
 
+### `explain`
+
+`{ kind, matched, cause, fix }`. `kind` is one of `architecture`, `host_compiler`,
+`no_host_compiler`, `other`, the same names `verify` uses, so a script can treat a pasted
+error and a real verification the same way. `matched` is false for `other`: the command
+then quotes the text and points at `bugreport`, rather than inventing a cause.
+
+A message this version does not know is **not** a failure: the exit code stays 0 so the
+command can be called on every line of a build log. Only an empty message is refused,
+because a confident answer about nothing is worse than no answer.
+
 ### `verify --all`
 
 `{ ok, count, failed, toolkits: [<the document above>] }`. The summary comes first because

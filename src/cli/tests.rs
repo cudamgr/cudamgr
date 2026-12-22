@@ -378,6 +378,7 @@ mod json_contract {
         (&["cudamgr", "verify", "12.6.3"], "verify"),
         (&["cudamgr", "update", "--check"], "update"),
         (&["cudamgr", "bugreport"], "bugreport"),
+        (&["cudamgr", "explain", "nvcc fatal : boom"], "explain"),
     ];
 
     #[test]
