@@ -6,6 +6,44 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-22
+
+**Objective:** Ask the runtime half of the same question, because a program that loads the wrong `libcudart` names neither toolkit.
+
+### Added
+
+- **`cudamgr doctor` reports which `libcudart` the loader would pick.** 0.18.0
+  taught it to name the `nvcc` your shell runs; this is the same bug one level
+  down. `cudamgr env` prepends the selected `lib64` to `LD_LIBRARY_PATH`, a shell
+  that already has a system CUDA earlier keeps it, and the loader takes the first
+  directory with the soname the binary wants. A program linked against 12.6 then
+  runs against 13.x and fails with a symbol or driver complaint that names
+  neither. `doctor` now prints `libcudart on LD_LIBRARY_PATH: <path> (<major>)`
+  and warns when it is not the selected runtime.
+
+- **`lib_shadow` in the `doctor --json` document**, the same shape as
+  `path_shadow` with the soname's major as its version. Absent on Windows, where
+  the loader does not read that variable; the check declines to guess rather than
+  reproduce a search order it cannot verify.
+
+### Notes
+
+- The check reads `LD_LIBRARY_PATH`, the variable this tool owns. The system
+  linker cache is out of scope and is already covered by the installation
+  detector. Stated in the KB because the boundary is not obvious.
+
+### Verified
+
+- Sandbox with an adopted 12.6.3 tree and a stand-in system library directory
+  holding `libcudart.so.13`: the warning names both sides and `LD_LIBRARY_PATH`.
+- In sync (selected `lib64` first): no block at all. Absent from the variable:
+  the note says which runtime loads instead. No `LD_LIBRARY_PATH`: `none`.
+- `tests/shadow_test.rs` grew three cases over those orders, and now covers nine
+  end to end across the compiler and the runtime question.
+- Eight unit tests over the pure parts: first entry wins, the highest soname in a
+  directory stands for it, a directory without the runtime is skipped, a
+  development symlink has no version, and the wording carries no dash.
+
 ## [0.20.0] - 2026-12-22
 
 **Objective:** Answer the driver question at the moment a version is chosen, not after the download.

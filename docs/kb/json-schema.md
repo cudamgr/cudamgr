@@ -118,6 +118,24 @@ when no version is selected, because there is nothing to compare against. It is
 filled in by the handler rather than by the report generator: the generator
 knows about GPUs and drivers, and nothing about which version this user picked.
 
+`data.lib_shadow` (0.21.0) is the runtime half, the same shape with one addition
+of meaning:
+
+```json
+"lib_shadow": {
+  "resolved": "/opt/cuda/lib64/libcudart.so.13",
+  "resolved_version": "13",
+  "active_dir": "/home/you/.cudamgr/versions/12.6.3/lib64",
+  "active_version": "12.6.3",
+  "active_on_load_path": true
+}
+```
+
+`resolved_version` here is the soname's major, not a three-part release, because
+that is all a soname carries. The field is absent on Windows: the dynamic loader
+does not read `LD_LIBRARY_PATH` there, and the check declines to guess at its own
+search order.
+
 ```
 schema_version, tool, tool_version, command: "doctor", ok, data:
   system_info{ gpu, driver, compiler, distro, storage, security, wsl, visual_studio }

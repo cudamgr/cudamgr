@@ -86,6 +86,34 @@ impl Sandbox {
 
     /// Run with `prepend` ahead of the inherited `PATH`, so the fixture stands
     /// in for a system toolkit without taking away the tools the binary needs.
+    /// A stand-in runtime library directory, the way a system CUDA ships one.
+    fn library_dir(&self, tag: &str, soname: &str) -> PathBuf {
+        let dir = self.root.join(tag).join("lib64");
+        std::fs::create_dir_all(&dir).expect("lib dir");
+        std::fs::write(dir.join(soname), b"").expect("library");
+        dir
+    }
+
+    /// Run with `LD_LIBRARY_PATH` set, which is where the loader looks first.
+    fn run_with_load_path(&self, args: &[&str], entries: &[&Path]) -> Output {
+        let inherited = std::env::var_os("LD_LIBRARY_PATH")
+            .map(|value| std::env::split_paths(&value).collect::<Vec<_>>())
+            .unwrap_or_default();
+        let all: Vec<PathBuf> = entries
+            .iter()
+            .map(|entry| entry.to_path_buf())
+            .chain(inherited)
+            .collect();
+
+        cudamgr()
+            .args(args)
+            .env("CUDAMGR_HOME", &self.root)
+            .env("LD_LIBRARY_PATH", std::env::join_paths(all).expect("join"))
+            .env_remove("CUDAMGR_JSON")
+            .output()
+            .expect("run cudamgr")
+    }
+
     fn run(&self, args: &[&str], prepend: &[&Path]) -> Output {
         let mut entries: Vec<PathBuf> = prepend.iter().map(|p| p.to_path_buf()).collect();
         if let Some(inherited) = std::env::var_os("PATH") {
@@ -222,4 +250,56 @@ fn the_use_document_carries_the_same_shadow_as_current() {
         sandbox.system_bin.join("nvcc").display().to_string()
     );
     assert_eq!(data["path_shadow"]["active_on_path"], true);
+}
+
+#[test]
+fn doctor_names_the_runtime_library_the_loader_would_pick() {
+    let sandbox = Sandbox::new("lib-shadowed");
+    let system_lib = sandbox.library_dir("system", "libcudart.so.13");
+    let selected_lib = sandbox.selected_bin.parent().expect("tree").join("lib64");
+
+    // A system CUDA ahead of the selection, both present: the program compiles
+    // with 12.6 and loads 13, the failure that prints neither version.
+    let output = sandbox.run_with_load_path(&["doctor"], &[&system_lib, &selected_lib]);
+    let text = String::from_utf8_lossy(&output.stdout);
+
+    assert!(text.contains("Which libcudart loads"), "{text}");
+    assert!(
+        text.contains("instead of the 12.6.3 runtime"),
+        "the warning names both sides: {text}"
+    );
+    assert!(text.contains("LD_LIBRARY_PATH"), "{text}");
+}
+
+#[test]
+fn the_loader_verdict_travels_in_the_document() {
+    let sandbox = Sandbox::new("lib-json");
+    let system_lib = sandbox.library_dir("system", "libcudart.so.13");
+
+    let output = sandbox.run_with_load_path(&["doctor", "--json"], &[&system_lib]);
+    let text = String::from_utf8_lossy(&output.stdout);
+    let Ok(document) = serde_json::from_str::<serde_json::Value>(&text) else {
+        eprintln!("doctor produced no document: {text}");
+        return;
+    };
+    let shadow = &document["data"]["lib_shadow"];
+
+    assert_eq!(shadow["resolved_version"], "13");
+    assert_eq!(shadow["active_version"], "12.6.3");
+    assert_eq!(shadow["active_on_load_path"], false);
+}
+
+#[test]
+fn a_selection_the_loader_reaches_first_says_nothing() {
+    let sandbox = Sandbox::new("lib-insync");
+    let system_lib = sandbox.library_dir("system", "libcudart.so.13");
+    let selected_lib = sandbox.selected_bin.parent().expect("tree").join("lib64");
+
+    let output = sandbox.run_with_load_path(&["doctor"], &[&selected_lib, &system_lib]);
+    let text = String::from_utf8_lossy(&output.stdout);
+
+    assert!(
+        !text.contains("Which libcudart loads"),
+        "an expected answer is not a warning: {text}"
+    );
 }

@@ -20,7 +20,7 @@ environment renderer, because both have already shipped a bug that broke users.
 | [install-pipeline.md](install-pipeline.md) | Redist manifest → plan → download → verify → extract → merge → registry |
 | [network.md](network.md) | Proxies, certificates and offline behaviour, with the proxy matrix measured against a released binary |
 | [shell-activation.md](shell-activation.md) | `env`, `init`, `use`, `pin`, the hook, and per-shell rendering |
-| [nvcc-shadow.md](nvcc-shadow.md) | Which `nvcc` your shell actually runs, why a PATH membership test cannot see a shadowed toolkit, and the five states it reports |
+| [nvcc-shadow.md](nvcc-shadow.md) | Which `nvcc` your shell runs and which `libcudart` it loads: why a membership test cannot see a shadow, and the five states each check reports |
 | [toolchain-compatibility.md](toolchain-compatibility.md) | The three gates between an install and a working `nvcc`: driver, GCC, glibc, with the measurements |
 | [process.md](process.md) | How this project is run: ownership, commit contract, and what was borrowed from the kernel |
 | [platforms.md](platforms.md) | What differs on Windows, and what is still unverified |

@@ -177,6 +177,7 @@ driver in a container at all.
 | Every installed version vanished from `list` | `registry.json` was unreadable and got quarantined to `registry.json.corrupt`. The trees themselves are untouched | `cudamgr adopt 12.6` for each one: it verifies the tree and registers it without downloading a byte |
 | `list` warns that directories are "not in the registry" | Trees nothing claims, usually after a killed install | `cudamgr adopt <version>` to keep one, or `cudamgr gc --yes` to reclaim the space |
 | `verify` prints `ok: true, runnable: false` | The tree is fine; this machine's driver is older than that CUDA line needs | `cudamgr list --available`, then install a version at or below the driver ceiling |
+| A program compiles and then fails with a symbol or driver error naming no version | It loaded a `libcudart` from a system CUDA earlier in `LD_LIBRARY_PATH` | `cudamgr doctor` names the library that loads; put `eval "$(cudamgr env)"` after the system CUDA lines |
 
 ## 9. Keep it current, and undo it
 

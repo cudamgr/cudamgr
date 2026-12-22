@@ -1214,13 +1214,24 @@ impl CommandHandler for DoctorHandler {
         // wrong one" gets diagnosed, so the selection is attached here.
         // A registry that cannot resolve is not fatal: `doctor` gets run when
         // things are broken, so it must still report.
-        report.path_shadow = Some(match resolve_active_version(None).await.ok().flatten() {
+        let selected = resolve_active_version(None).await.ok().flatten();
+        report.path_shadow = Some(match &selected {
             Some(resolved) => crate::system::path_shadow::inspect(
                 Some(&resolved.info.install_path.join("bin")),
                 Some(&resolved.info.version),
             ),
             None => crate::system::path_shadow::inspect(None, None),
         });
+        // The runtime half. Same selection, a different variable, and a failure
+        // that surfaces in a program that compiled without complaint.
+        report.lib_shadow = crate::system::lib_shadow::inspect(
+            selected
+                .as_ref()
+                .map(|resolved| resolved.info.install_path.as_path()),
+            selected
+                .as_ref()
+                .map(|resolved| resolved.info.version.as_str()),
+        );
 
         // Display the report
         if crate::cli::json::enabled() {
@@ -1385,6 +1396,17 @@ impl DoctorHandler {
             println!("\nWhich nvcc runs:");
             println!("  {}", shadow.runs_line());
             if let Some(note) = shadow.note() {
+                println!("\n⚠️  {note}");
+            }
+        }
+
+        // The runtime library, one level down. Printed only when there is
+        // something to fix: `doctor` already tells a healthy machine a lot, and
+        // this line cannot be acted on when it is already right.
+        if let Some(shadow) = &report.lib_shadow {
+            if let Some(note) = shadow.note() {
+                println!("\nWhich libcudart loads:");
+                println!("  {}", shadow.loads_line());
                 println!("\n⚠️  {note}");
             }
         }

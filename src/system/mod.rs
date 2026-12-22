@@ -6,6 +6,7 @@ pub mod driver;
 pub mod executable;
 pub mod glibc;
 pub mod gpu;
+pub mod lib_shadow;
 pub mod path_shadow;
 pub mod report;
 pub mod security;
@@ -22,6 +23,9 @@ pub use driver::*;
 pub use glibc::*;
 pub use gpu::*;
 pub use path_shadow::*;
+// `lib_shadow` is deliberately not glob re-exported: it exports `resolve_first`
+// and `inspect` too, and the two answers must not be one name that depends on
+// which glob ran last.
 pub use report::*;
 pub use security::*;
 pub use storage::*;

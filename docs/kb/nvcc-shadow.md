@@ -1,4 +1,10 @@
-# Which `nvcc` a shell runs
+# Which tool the shell actually runs
+
+Two things decide whether a selection is in effect, and both are ordered lists a
+shell reads front to back: `PATH` for `nvcc`, and `LD_LIBRARY_PATH` for
+`libcudart`. A selection can win the first and lose the second, or the reverse.
+
+## The compiler: `nvcc` on `PATH`
 
 `cudamgr use 12.6` changes what `cudamgr env` prints. It cannot change a shell that
 already has another CUDA earlier in `PATH`. A shell resolves the first `nvcc` it
@@ -102,6 +108,46 @@ explains why it does not settle the question:
 
 `tests/shadow_test.rs` pins the three orders end to end, and asserts that the
 warning appears and that "active in this shell" does not.
+
+## The runtime half: `libcudart` on `LD_LIBRARY_PATH`
+
+The same failure one level down, with a worse error message. `cudamgr env`
+prepends the selected `lib64` to `LD_LIBRARY_PATH`, but a shell that already has
+a system CUDA earlier in that variable keeps it, and the dynamic loader takes the
+first directory holding the soname the binary asks for. A program linked against
+12.6 then loads a 13.x runtime and fails with a symbol or driver complaint that
+names neither toolkit. At least a wrong `nvcc` prints its own release number.
+
+`lib_shadow` (`src/system/lib_shadow.rs`) asks the ordered question, and the five
+states, the silence when in sync, and the wording follow `path_shadow` so the two
+answers read the same way. Version comes from the soname: `libcudart.so.12` is
+line 12, and a bare `libcudart.so` is a development symlink with no version.
+
+Scope, because the boundary is not obvious: this inspects `LD_LIBRARY_PATH`, the
+variable this tool owns and rewrites. The system linker cache (`/etc/ld.so.cache`)
+is a system install's business and is skipped; the installation detector already
+reports system toolkits, and `doctor --verbose` prints what it found. On Windows
+the check is absent rather than guessed: DLL search order is application
+directory, system directories, then `PATH`, and a second approximation of it
+would be worse than saying nothing.
+
+Measured in a sandbox with an adopted 12.6.3 tree and a stand-in system library
+directory holding `libcudart.so.13`:
+
+```text
+$ LD_LIBRARY_PATH=/var/tmp/lib21sys/lib64:$CUDAMGR_HOME/versions/12.6.3/lib64 cudamgr doctor
+Which libcudart loads:
+  libcudart on LD_LIBRARY_PATH: /var/tmp/lib21sys/lib64/libcudart.so.13 (13)
+
+⚠️  Your shell loads /var/tmp/lib21sys/lib64/libcudart.so.13 (13) instead of the 12.6.3
+runtime, so a program built against 12.6.3 runs against a different CUDA. Move
+`eval "$(cudamgr env)"` after your system CUDA lines in the shell profile, or take them
+off LD_LIBRARY_PATH.
+```
+
+Three cases are pinned in `tests/shadow_test.rs`: shadowed (both directories
+present, the system one first), in sync (silent), and absent from the variable
+(the note says which runtime loads instead).
 
 ## Traps
 

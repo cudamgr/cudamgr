@@ -158,7 +158,10 @@ fn describe(path: Option<&Path>, version: Option<&str>) -> String {
 }
 
 /// Same directory, comparing resolved spellings so a symlinked toolkit counts.
-fn same_dir(a: Option<&Path>, b: Option<&Path>) -> bool {
+///
+/// `pub(crate)` because the library shadow check asks the same question about
+/// `libcudart` that this one asks about `nvcc`; a second copy would drift.
+pub(crate) fn same_dir(a: Option<&Path>, b: Option<&Path>) -> bool {
     let (Some(a), Some(b)) = (a, b) else {
         return false;
     };

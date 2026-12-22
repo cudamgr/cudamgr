@@ -19,6 +19,12 @@ pub struct SystemReport {
     /// command that needs it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path_shadow: Option<super::path_shadow::PathShadow>,
+    /// Which `libcudart` a process loads, next to the selected one. Same shape
+    /// of answer as `path_shadow`, one level down: the compiler is not the only
+    /// thing a stale system CUDA keeps. `None` on Windows, where this check has
+    /// no meaning.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lib_shadow: Option<super::lib_shadow::LibShadow>,
 }
 
 /// Overall compatibility status
@@ -115,6 +121,7 @@ impl SystemReportGenerator {
             warnings,
             errors,
             path_shadow: None,
+            lib_shadow: None,
         })
     }
 
@@ -496,6 +503,16 @@ impl fmt::Display for SystemReport {
             } else if shadow.active_version.is_some() {
                 let version = shadow.active_version.as_deref().unwrap_or_default();
                 writeln!(f, "The selected {version} is the one your shell runs.")?;
+            }
+        }
+
+        // The runtime half of the same question. A wrong `nvcc` prints its own
+        // version and can be compared by hand; a wrong `libcudart` shows up as a
+        // symbol error or a driver complaint from a program that compiled fine.
+        if let Some(shadow) = &self.lib_shadow {
+            writeln!(f, "{}", shadow.loads_line())?;
+            if let Some(note) = shadow.note() {
+                writeln!(f, "WARNING: {note}")?;
             }
         }
 
@@ -928,6 +945,7 @@ mod tests {
             warnings,
             errors,
             path_shadow: None,
+            lib_shadow: None,
         };
         let rendered = report.to_string();
 
@@ -956,6 +974,7 @@ mod tests {
             warnings: Vec::new(),
             errors: Vec::new(),
             path_shadow: None,
+            lib_shadow: None,
         };
         let rendered = report.to_string();
 
