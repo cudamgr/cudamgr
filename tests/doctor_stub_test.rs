@@ -85,7 +85,13 @@ fn stub(name: &str, source: &str) -> &'static Path {
 
 struct Sandbox {
     root: PathBuf,
-    entries: Vec<String>,
+    /// Entries as JSON values, not as formatted strings: a Windows install path is full
+    /// of backslashes, and a template that drops one into a JSON string unescaped is not
+    /// a registry at all. `C:\Users\...` reads as the escape `\U`, the loader rightly
+    /// quarantines the file as corrupt, and the test then measures an empty registry
+    /// instead of the thing it meant to measure. It cost one red Windows job on 22
+    /// December 2026 to learn that.
+    entries: Vec<serde_json::Value>,
 }
 
 impl Sandbox {
@@ -118,19 +124,22 @@ impl Sandbox {
         std::fs::copy(stub("nvcc", NVCC_STUB), tree.join("bin").join(exe("nvcc")))
             .expect("copy the nvcc stub into the tree");
 
-        self.entries.push(format!(
-            r#"{{"version":"{version}","install_path":"{}","is_active":false,"install_date":"2026-01-01T00:00:00Z","size_bytes":1}}"#,
-            tree.display()
-        ));
+        self.entries.push(serde_json::json!({
+            "version": version,
+            "install_path": tree.to_string_lossy(),
+            "is_active": false,
+            "install_date": "2026-01-01T00:00:00Z",
+            "size_bytes": 1
+        }));
         self.write_registry();
     }
 
     fn write_registry(&self) {
-        let body = format!(
-            r#"{{"versions":[{}],"active_version":null}}"#,
-            self.entries.join(",")
-        );
-        std::fs::write(self.root.join("home/registry.json"), body).expect("registry");
+        let body = serde_json::json!({
+            "versions": self.entries,
+            "active_version": null
+        });
+        std::fs::write(self.root.join("home/registry.json"), body.to_string()).expect("registry");
     }
 
     fn run(&self, args: &[&str]) -> (String, String, bool) {

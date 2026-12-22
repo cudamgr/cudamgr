@@ -203,6 +203,18 @@ a belief instead of testing it. The only thing that found this was running a rea
 (`src/fsutil.rs`). A truncated registry loses every installed version at once,
 and it is a single small JSON file that is cheap to replace safely.
 
+**A registry that cannot be read is announced, not swallowed.** The file is moved
+aside to `registry.json.corrupt` and every command carries on from an empty list,
+which is the right behaviour and was the wrong silence: the notice went only to
+`tracing::warn!`, so `cudamgr list` said "no versions found" about a machine whose
+registry had just been quarantined and never mentioned the file that moved. A reader
+with eight toolkits on disk has every reason to reinstall all of them. The warning
+goes to stderr from `VersionRegistry::load`, which also keeps `--json` to exactly one
+document on stdout, and it ends with the command that gets the trees back
+(`cudamgr adopt`). Anything the tool does to a user's file on disk has to be visible
+without an environment variable. Pinned by
+`a_registry_that_cannot_be_read_is_named_not_silently_dropped`.
+
 **Atomic is not the same as serialised.** `save` guarantees no half written file,
 not that a write is based on current data. `install` used to load the registry once,
 download for a minute, then write its copy back, so a second install that had

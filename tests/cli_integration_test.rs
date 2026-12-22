@@ -810,3 +810,94 @@ fn init_rejects_the_github_dialect_by_name() {
         "says why, not just that: {text}"
     );
 }
+
+/// A registry that cannot be read is moved aside and named, in the same run.
+///
+/// The notice went only to `tracing::warn!`, which nobody sees without `RUST_LOG`, so
+/// `cudamgr list` answered "no versions installed" about a machine whose `registry.json`
+/// had just been quarantined and never said that a file had moved. The reader then has
+/// every reason to reinstall gigabytes that are still on disk.
+///
+/// The document below is a hand-built registry with an unescaped Windows path in it,
+/// which is how a real one gets broken: a person with a text editor, or a template that
+/// forgets that a backslash is a JSON escape. It is not JSON, which is the point.
+#[test]
+fn a_registry_that_cannot_be_read_is_named_not_silently_dropped() {
+    let root = std::env::temp_dir().join(format!("cudamgr-corrupt-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("versions/12.6.3")).expect("tree");
+    std::fs::write(
+        root.join("registry.json"),
+        r#"{"versions":[{"version":"12.6.3","install_path":"C:\Users\Runner"}, "active_version":null}"#,
+    )
+    .expect("registry");
+
+    let output = cudamgr()
+        .args(["list"])
+        .env("CUDAMGR_HOME", &root)
+        .output()
+        .expect("run list");
+    let text = format!("{}{}", stdout_of(&output), stderr_of(&output));
+    let stderr = stderr_of(&output);
+
+    assert!(
+        output.status.success(),
+        "an unreadable registry must not fail the command: {text}"
+    );
+    assert!(
+        stderr.contains("Could not read"),
+        "the run has to say that it could not read the file: {text}"
+    );
+    assert!(stderr.contains("registry.json"), "and name it: {text}");
+    assert!(
+        stderr.contains("cudamgr adopt"),
+        "a warning without a next step is half a message: {text}"
+    );
+    assert!(
+        root.join("registry.json.corrupt").is_file(),
+        "the unreadable file is kept beside the new one, never deleted: {text}"
+    );
+    assert!(
+        !root.join("registry.json").exists(),
+        "and the run must not leave it where the next run reads it again: {text}"
+    );
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A toolbox lost its registry, and `list` answers with the command that gets it back
+/// without downloading anything.
+///
+/// The hint said `cudamgr install 12.6.3 --force`, which re-downloads two gigabytes to
+/// reclaim a tree that is still on disk, and it went on saying it after `adopt` shipped
+/// for that exact case. `docs/first-run.md` was already right, so the program was the
+/// only thing disagreeing with the manual.
+#[test]
+fn an_orphaned_tree_is_offered_adopt_not_a_reinstall() {
+    let root = std::env::temp_dir().join(format!("cudamgr-orphan-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("versions/12.6.3")).expect("orphan tree");
+
+    let output = cudamgr()
+        .args(["list"])
+        .env("CUDAMGR_HOME", &root)
+        .output()
+        .expect("run list");
+    let text = stdout_of(&output);
+
+    assert!(output.status.success(), "{text}");
+    assert!(
+        text.contains("cudamgr adopt 12.6.3"),
+        "the orphan has to come with the command that claims it: {text}"
+    );
+    assert!(
+        text.contains("cudamgr gc"),
+        "and with the one that reclaims it: {text}"
+    );
+    assert!(
+        !text.contains("install 12.6.3 --force"),
+        "a reinstall is the answer only when the tree is broken, and adopt says so itself: {text}"
+    );
+
+    let _ = std::fs::remove_dir_all(&root);
+}

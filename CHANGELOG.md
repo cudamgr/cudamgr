@@ -29,6 +29,25 @@ All notable changes to this project are documented here. The format follows
   the next Windows-shaped gap should not need the same discovery twice: a `.bat` renamed to
   `.exe` is not a program, and compiling a stub is portable by construction.
 
+### Fixed
+
+- **A registry that cannot be read is named in the run that moves it.** The notice only
+  went to `tracing::warn!`, which nobody sees without `RUST_LOG`, so `cudamgr list`
+  answered "no versions installed" about a machine whose `registry.json` had just been
+  quarantined, and a reader had every reason to reinstall gigabytes that were still on
+  disk. The warning now goes to stderr, which keeps `--json` to one document on stdout,
+  names the file, says where it was moved, and points at `cudamgr adopt`.
+- **`list` stops recommending a reinstall for a tree that is still on disk.** The orphan
+  hint said `cudamgr install 12.6.3 --force`, two gigabytes of download to reclaim a
+  directory that is sitting there, and it said it long after `adopt` shipped for exactly
+  that case. It now offers `cudamgr adopt`, whose own refusal names the reinstall when the
+  tree is genuinely broken, and `cudamgr gc` for the ones you do not want.
+- **The sandbox registry in `tests/doctor_stub_test.rs` is built with `serde_json`.** It
+  was a format string, and a Windows install path dropped into it unescaped is not JSON:
+  `C:\Users\...` reads as the escape `\U`, the loader did the right thing and quarantined
+  it, and the test then measured an empty registry. The red Windows job on 22 December
+  2026 was the test lying about the product, not the product failing.
+
 ## [0.41.0] - 2026-12-22
 
 **Objective:** Answer the card-versus-toolkit question on a machine where toolkits are installed and nothing is selected.

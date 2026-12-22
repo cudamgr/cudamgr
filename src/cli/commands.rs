@@ -4184,16 +4184,22 @@ impl ListHandler {
             // Advice that names the right lever and the command that acts on it. It used
             // to say "re-run with the same XDG_DATA_HOME you installed under", which has
             // not moved the registry since 0.13.5 and left the user chasing a variable the
-            // line above it never mentions. A tree is never adopted silently, so the two
-            // honest options are to register it again or to reclaim it.
+            // line above it never mentions. It then said `cudamgr install {example}
+            // --force`, which downloads gigabytes to reclaim a tree that is sitting right
+            // there, and said it long after `adopt` existed for exactly that reason: on 22
+            // December 2026 this hint still answered a lost registry with a reinstall while
+            // `docs/first-run.md` answered it with `adopt`. A tree is never adopted
+            // silently, so the honest options are to claim it or to reclaim it.
             let example = orphans
                 .first()
                 .map(|(version, _)| version.as_str())
                 .unwrap_or("<version>");
             println!(
-                "      A tree is never adopted silently. Re-register one with: cudamgr install {example} --force"
+                "      A tree is never adopted silently. Claim one with: cudamgr adopt {example}"
             );
-            println!("      Or reclaim them: cudamgr gc");
+            println!(
+                "      adopt verifies it first and names the check that failed. cudamgr gc reclaims the ones you do not want."
+            );
         }
 
         if !has_registry && !has_detected {

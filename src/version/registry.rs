@@ -158,15 +158,26 @@ impl VersionRegistry {
         let file: VersionRegistryFile = match serde_json::from_str(&content) {
             Ok(file) => file,
             Err(e) => {
-                // A corrupt registry must not brick every command. Move it
-                // aside, start clean, and tell the user what happened.
+                // A corrupt registry must not brick every command. Move it aside, start
+                // clean, and tell the user what happened.
+                //
+                // The telling is the part that was missing until 22 December 2026. The
+                // notice went to `tracing::warn!`, which is off unless the user sets
+                // `RUST_LOG`, so `cudamgr list` said "no versions installed" about a
+                // machine with eight toolkits under `versions/` and never mentioned that
+                // a file had been moved. The warning goes to stderr for everyone now,
+                // which also keeps `--json` to one document on stdout.
                 let moved = crate::fsutil::quarantine(path);
-                tracing::warn!(
-                    "registry.json was unreadable ({}); {}",
-                    e,
-                    moved
-                        .map(|m| format!("moved to {}", m.display()))
-                        .unwrap_or_else(|| "could not move it aside".to_string())
+                let what_happened = match &moved {
+                    Some(target) => format!("it has been moved to {}", target.display()),
+                    None => "it could not be moved aside".to_string(),
+                };
+                tracing::warn!("registry.json was unreadable ({}); {what_happened}", e);
+                eprintln!(
+                    "⚠️  Could not read {}: {what_happened}, so this run starts from an empty \
+                     list. `cudamgr adopt <version>` claims a toolkit that is still on disk. \
+                     ({e})",
+                    path.display()
                 );
                 return Ok(());
             }

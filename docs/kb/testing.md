@@ -168,6 +168,23 @@ nothing but the toolchain that is already running the tests.
 The general rule: when a fixture has to be an executable, compile one instead of writing a
 script, and the test becomes portable by construction.
 
+The first version of that file still went red on Windows, and the reason is worth keeping:
+it built its sandbox `registry.json` with `format!`, dropping `tree.display()` into a JSON
+string. On Unix that is `/tmp/x/home/versions/11.8.0` and it parses. On Windows it is
+`C:\Users\RUNNER~1\...`, where `\U` is an escape sequence, so the document is not JSON, the
+loader correctly quarantined the file as corrupt, and the test then asserted against the
+answer for an empty registry. Nothing was wrong with the product: the fixture had quietly
+become a different fixture on the platform that needed it. Build fixture JSON with
+`serde_json::json!` and let the serializer escape, or escape by hand as
+`tests/state_layout_test.rs` does. A hand-written JSON string in a test is a Unix-shaped
+assumption.
+
+The other half of the lesson is about the product, and it is the reason the failure was
+silent rather than obvious: a quarantined registry used to say so only through
+`tracing::warn!`, so the run that moved a user's registry printed nothing about it. It
+prints on stderr now, which is also what makes a test like this able to tell "the fixture
+was rejected" from "the answer is empty".
+
 ## Three ways a passing check still lied
 
 All three were found while shipping 0.30.0, and all three passed their tests first.
