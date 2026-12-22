@@ -1405,39 +1405,13 @@ impl CommandHandler for DoctorHandler {
             .gpu
             .as_ref()
             .and_then(|gpu| gpu.compute_capability);
-        report.toolkit_arch = selected.as_ref().and_then(|resolved| {
-            let mut support = crate::system::toolkit_arch::CardSupport::inspect(
-                &resolved.info.version,
-                &resolved.info.install_path.join("bin").join(nvcc_name()),
-                card,
-            )?;
-            // A warning is only worth printing if the reader can act on it, and the fix
-            // is often already on disk: another installed toolkit that knows this card.
-            // Reading its list costs one `nvcc --list-gpu-arch`, and only when the
-            // selected one cannot do the job.
-            if support.card_supported == Some(false) {
-                if let (Some(capability), Some(installed)) = (card, installed.as_ref()) {
-                    let mut others: Vec<_> = installed
-                        .versions
-                        .iter()
-                        .filter(|info| info.version != support.toolkit)
-                        .collect();
-                    others.sort_by_key(|info| std::cmp::Reverse(version_key(&info.version)));
-                    for other in others {
-                        let candidate = crate::system::toolkit_arch::CardSupport::inspect(
-                            &other.version,
-                            &other.install_path.join("bin").join(nvcc_name()),
-                            Some(capability),
-                        );
-                        if candidate.and_then(|c| c.card_supported) == Some(true) {
-                            support.suggestion = Some(other.version.clone());
-                            break;
-                        }
-                    }
-                }
-            }
-            Some(support)
-        });
+        report.toolkit_arch = match selected.as_ref() {
+            Some(resolved) => Self::selected_card_support(resolved, card, installed.as_ref()),
+            // Nothing selected is a state `doctor` is run in, usually right after an
+            // install. The card is here and a working toolkit may be here too, so the
+            // question is answerable even though nothing is in use.
+            None => Self::installed_card_support(card, installed.as_ref()),
+        };
 
         // The runtime half. Same selection, a different variable, and a failure
         // that surfaces in a program that compiled without complaint.
@@ -1505,6 +1479,87 @@ impl CommandHandler for DoctorHandler {
 }
 
 impl DoctorHandler {
+    /// The newest installed toolkit whose `nvcc` lists the card.
+    ///
+    /// Newest first, and it stops at the first answer: reading every list on a machine
+    /// with eight toolkits would cost eight processes to answer one question.
+    fn newest_supported(installed: &VersionRegistry, card: (u32, u32)) -> Option<String> {
+        let mut versions: Vec<_> = installed.versions.iter().collect();
+        versions.sort_by_key(|info| std::cmp::Reverse(version_key(&info.version)));
+        for info in versions {
+            let candidate = crate::system::toolkit_arch::CardSupport::inspect(
+                &info.version,
+                &info.install_path.join("bin").join(nvcc_name()),
+                Some(card),
+            );
+            if candidate.and_then(|c| c.card_supported) == Some(true) {
+                return Some(info.version.clone());
+            }
+        }
+        None
+    }
+
+    /// The answer for the selected toolkit, with a fix attached when it cannot do the job.
+    fn selected_card_support(
+        resolved: &ResolvedVersion,
+        card: Option<(u32, u32)>,
+        installed: Option<&VersionRegistry>,
+    ) -> Option<crate::system::toolkit_arch::CardSupport> {
+        let mut support = crate::system::toolkit_arch::CardSupport::inspect(
+            &resolved.info.version,
+            &resolved.info.install_path.join("bin").join(nvcc_name()),
+            card,
+        )?;
+        if support.card_supported == Some(false) {
+            if let (Some(capability), Some(installed)) = (card, installed) {
+                support.suggestion = Self::newest_supported(installed, capability)
+                    .filter(|version| version != &support.toolkit);
+            }
+        }
+        Some(support)
+    }
+
+    /// The answer when nothing is selected: the best installed candidate, and the command
+    /// that would select it.
+    fn installed_card_support(
+        card: Option<(u32, u32)>,
+        installed: Option<&VersionRegistry>,
+    ) -> Option<crate::system::toolkit_arch::CardSupport> {
+        let (capability, installed) = (card?, installed?);
+        let mut versions: Vec<_> = installed.versions.iter().collect();
+        versions.sort_by_key(|info| std::cmp::Reverse(version_key(&info.version)));
+
+        // The newest one that can build for the card is the useful answer, because it is
+        // the one worth selecting.
+        let candidate = versions.iter().find_map(|info| {
+            let support = crate::system::toolkit_arch::CardSupport::inspect(
+                &info.version,
+                &info.install_path.join("bin").join(nvcc_name()),
+                Some(capability),
+            )?;
+            (support.card_supported == Some(true)).then_some(support)
+        });
+        match candidate {
+            Some(mut support) => {
+                support.selected = false;
+                support.suggestion = Some(support.toolkit.clone());
+                Some(support)
+            }
+            // Nothing installed can build for this card, so say that about the newest
+            // toolkit there is: an empty line would leave the reader without the reason.
+            None => {
+                let newest = versions.first()?;
+                let mut support = crate::system::toolkit_arch::CardSupport::inspect(
+                    &newest.version,
+                    &newest.install_path.join("bin").join(nvcc_name()),
+                    Some(capability),
+                )?;
+                support.selected = false;
+                Some(support)
+            }
+        }
+    }
+
     /// Display a summary of the system report
     fn display_summary(report: &crate::system::SystemReport) {
         println!("=== CUDA System Compatibility Summary ===\n");

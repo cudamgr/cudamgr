@@ -79,6 +79,18 @@ impl Sandbox {
         self.write_registry();
     }
 
+    /// Leave every toolkit installed and none selected, the state after an install that
+    /// did not ask to switch.
+    fn select_nothing(&mut self) {
+        self.entries = self
+            .entries
+            .iter()
+            .map(|entry| entry.replace("\"is_active\":true", "\"is_active\":false"))
+            .collect();
+        self.active = None;
+        self.write_registry();
+    }
+
     fn write_registry(&self) {
         let active = self
             .active
@@ -213,5 +225,60 @@ fn the_suggestion_is_in_the_json_document() {
     assert_eq!(
         value["data"]["toolkit_arch"]["suggestion"], "13.5.1",
         "{stdout}"
+    );
+}
+
+/// Nothing selected, two toolkits installed, a Blackwell card: the answer is the newest
+/// toolkit that can build for it, plus the command that puts it to work.
+#[test]
+fn doctor_answers_with_nothing_selected() {
+    let mut sandbox = Sandbox::new("unselected", "12.0");
+    sandbox.toolkit("13.5.1", &["compute_75", "compute_120", "compute_121"]);
+    sandbox.toolkit("11.8.0", &["compute_75", "compute_90"]);
+    sandbox.select_nothing();
+
+    let (stdout, stderr, _) = sandbox.run(&["doctor"]);
+
+    let text = format!("{stdout}{stderr}");
+    assert!(
+        text.contains("13.5.1 ✅ can build for this sm_120 card"),
+        "the candidate has to be named: {text}"
+    );
+    assert!(
+        text.contains("nothing is selected") && text.contains("cudamgr use 13.5.1"),
+        "and the command that selects it: {text}"
+    );
+    assert!(
+        !text.contains("11.8.0 ⚠️"),
+        "the toolkit that cannot do the job is not the headline: {text}"
+    );
+}
+
+/// Nothing selected and nothing installed that can build for the card: the newest toolkit
+/// is still named, with the reason, because a blank line would tell the reader nothing.
+#[test]
+fn doctor_says_so_when_no_installed_toolkit_fits() {
+    let mut sandbox = Sandbox::new("unselected-none", "12.0");
+    sandbox.toolkit("11.8.0", &["compute_75", "compute_90"]);
+    sandbox.select_nothing();
+
+    let (stdout, stderr, _) = sandbox.run(&["doctor"]);
+
+    let text = format!("{stdout}{stderr}");
+    assert!(
+        text.contains("11.8.0 ⚠️") && text.contains("cannot build for this sm_120 card"),
+        "the newest installed toolkit is the evidence: {text}"
+    );
+    assert!(
+        text.contains("A newer CUDA is the fix"),
+        "and that is the fix when nothing on disk can do it: {text}"
+    );
+
+    let (json, _, _) = sandbox.run(&["doctor", "--json"]);
+    let value: serde_json::Value = serde_json::from_str(&json).expect("one document");
+    assert_eq!(value["data"]["toolkit_arch"]["selected"], false, "{json}");
+    assert!(
+        value["data"]["toolkit_arch"].get("suggestion").is_none(),
+        "nothing to suggest: {json}"
     );
 }

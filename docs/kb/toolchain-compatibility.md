@@ -252,9 +252,18 @@ reader has to do instead: a newer CUDA is the fix, and the host compiler is not 
 The choice is reported as `toolkit_arch.suggestion` in `--json`, so a script can take the
 same step the sentence recommends.
 
+Nothing selected is answered too, as of 0.41.0, because that is the state `doctor` is run
+in right after an install. The newest installed toolkit that can build for the card becomes
+the subject, `selected` is `false`, and the sentence carries the command that would use it:
+`13.5.1 ✅ can build for this sm_120 card (newest it knows: compute_121); nothing is
+selected, so cudamgr use 13.5.1 makes it the one a shell finds`. When nothing installed can
+do the job, the newest toolkit is still named with its reason, because a blank line tells
+the reader nothing.
+
 and on a machine where the pair does work, the same line reads
 `Toolkit: 13.5.1 ✅ can build for this sm_75 card (newest it knows: compute_121)`. The
-JSON carries `toolkit_arch: { toolkit, card, newest, count, card_supported }`, so a CI
+JSON carries `toolkit_arch: { toolkit, card, newest, count, card_supported, selected,
+suggestion }`, so a CI
 job can assert the pair instead of reading prose.
 
 No line is printed when there is no card to compare against, which covers a build host

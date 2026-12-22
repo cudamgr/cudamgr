@@ -87,6 +87,10 @@ pub struct CardSupport {
     /// Whether the card is in the list. Absent when there is no card to compare.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub card_supported: Option<bool>,
+    /// Whether this is the version `cudamgr` would use. When nothing is selected, the
+    /// line is about the best installed candidate instead, and it has to say so.
+    #[serde(default = "default_true")]
+    pub selected: bool,
     /// Another installed toolkit that can build for the card, when this one cannot.
     ///
     /// The warning is only useful if the reader knows what to do next, and the answer is
@@ -94,6 +98,10 @@ pub struct CardSupport {
     /// that can see every installed version.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub suggestion: Option<String>,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 impl CardSupport {
@@ -116,6 +124,7 @@ impl CardSupport {
             newest,
             count: entries.len(),
             card_supported,
+            selected: true,
             suggestion: None,
         })
     }
@@ -129,10 +138,23 @@ impl CardSupport {
     /// questions (the driver, the compiler) are already answered above it.
     pub fn sentence(&self) -> Option<String> {
         match (self.card.as_deref(), self.card_supported) {
-            (Some(card), Some(true)) => Some(format!(
-                "✅ can build for this {card} card (newest it knows: {})",
-                self.newest
-            )),
+            (Some(card), Some(true)) => {
+                let tail = if self.selected {
+                    String::new()
+                } else {
+                    // The reader has a working toolkit and is not using it; that is the
+                    // whole finding, and it needs the command that changes it.
+                    format!(
+                        "; nothing is selected, so `cudamgr use {}` makes it the one a \
+                         shell finds",
+                        self.toolkit
+                    )
+                };
+                Some(format!(
+                    "✅ can build for this {card} card (newest it knows: {}){tail}",
+                    self.newest
+                ))
+            }
             (Some(card), Some(false)) => {
                 let next = match &self.suggestion {
                     // A fix that is already on disk beats advice to download something.
@@ -182,6 +204,7 @@ mod tests {
             newest: "compute_121".to_string(),
             count: 13,
             card_supported: Some(true),
+            selected: true,
             suggestion: None,
         };
         let line = supported.sentence().expect("a card is known");
@@ -194,6 +217,7 @@ mod tests {
             newest: "compute_90".to_string(),
             count: 16,
             card_supported: Some(false),
+            selected: true,
             suggestion: None,
         };
         let line = refused.sentence().expect("a card is known");
@@ -204,6 +228,17 @@ mod tests {
             !line.contains("cudamgr use"),
             "nothing else is installed: {line}"
         );
+
+        // A machine where nothing is selected: the finding is that the toolkit is
+        // installed and not in use, and the sentence has to carry the command.
+        let unselected = CardSupport {
+            selected: false,
+            ..supported.clone()
+        };
+        let line = unselected.sentence().expect("a card is known");
+        assert!(line.contains("nothing is selected"), "{line}");
+        assert!(line.contains("cudamgr use 13.5.1"), "{line}");
+        assert!(line.contains("can build for this sm_75 card"), "{line}");
 
         // The same warning, with a toolkit on disk that can do it.
         let fixable = CardSupport {
@@ -223,6 +258,7 @@ mod tests {
             newest: "compute_121".to_string(),
             count: 13,
             card_supported: None,
+            selected: true,
             suggestion: None,
         };
         assert_eq!(no_card.sentence(), None, "a build host is not a verdict");

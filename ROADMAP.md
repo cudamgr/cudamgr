@@ -39,6 +39,7 @@ The ten releases below are one arc: three commands a person runs when something 
 | 0.38.0 | Answer a Windows first run with the prompt that has a compiler, instead of calling a healthy toolkit damaged | the `no_host_compiler` unit tests and `tests/verify_arch_test.rs`, over nvcc's own message |
 | 0.39.0 | Turn a pasted `nvcc` error into a cause and a fix, instead of a trip through the knowledge base | `tests/explain_test.rs`, six tests over the three known shapes, a file, stdin and an empty message |
 | 0.40.0 | Run the health check against NVIDIA's own toolkit on every upstream run | `upstream.yml` runs `verify --all` on Linux and Windows, and a dispatch run is green |
+| 0.41.0 | Answer the card-versus-toolkit question when toolkits are installed and nothing is selected | `tests/doctor_toolkit_test.rs`, two sandboxes with no active version |
 
 ## Planned
 
@@ -48,7 +49,6 @@ An item leaves this table by shipping, not by being reworded.
 
 | Version | Objective | Done when |
 |---|---|---|
-| 0.41.0 | Answer the toolkit question on a machine with toolkits installed and nothing selected | `doctor` names the newest installed toolkit that can build for the card, with a sandbox that has no active version |
 | 0.42.0 | Prove the card-versus-toolkit checks in the `windows-latest` job, where the compiler is `nvcc.exe` | a Windows-gated test builds a fake `nvcc.exe` and asserts the `doctor` line, green on `windows-latest` |
 
 Two things are deliberately not on this list. A macOS build, because CUDA left macOS after

@@ -6,6 +6,31 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.41.0] - 2026-12-22
+
+**Objective:** Answer the card-versus-toolkit question on a machine where toolkits are installed and nothing is selected.
+
+### Added
+
+- **`doctor` answers with nothing selected.** Straight after an install, or on a machine
+  someone set up and left, the selection is empty and the toolkit line used to disappear
+  with it, even though the card was there and a working toolkit was on disk. The newest
+  installed toolkit that can build for the card is now the subject, and the sentence says
+  what to type: `13.5.1 ✅ can build for this sm_120 card (newest it knows: compute_121);
+  nothing is selected, so cudamgr use 13.5.1 makes it the one a shell finds`.
+- **`selected` in `toolkit_arch`**, so a script can tell "this is what you are using" from
+  "this is what you have".
+- **When nothing installed can build for the card, the newest toolkit is named with its
+  reason.** A blank line would leave the reader without the finding, which is the opposite
+  of what the command is for.
+
+### Changed
+
+- **The selection and installation paths share one comparator.** `newest_supported` walks
+  installed versions newest first and stops at the first that lists the card, so a machine
+  with eight toolkits spends one process on this rather than eight, and the selected and
+  unselected answers cannot rank versions differently.
+
 ## [0.40.0] - 2026-12-22
 
 **Objective:** Run the health check against NVIDIA's own toolkit on every upstream run, so `verify --all` is measured and not only trusted.
