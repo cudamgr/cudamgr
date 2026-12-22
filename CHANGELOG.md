@@ -6,6 +6,35 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.37.0] - 2026-12-22
+
+**Objective:** Put the five facts a maintainer reads first at the top of a bug report, so triage does not start with a scroll.
+
+### Added
+
+- **An "At a glance" block in `cudamgr bugreport`.** The report already carried every fact
+  inside three embedded JSON documents, so the two questions a maintainer asks first, "does
+  the toolkit fit the card" and "is a shell finding a different `nvcc`", were answered 200
+  lines down. The block is five lines and it is derived from the `doctor` document the
+  report already contains: `11.8.0 cannot build for this sm_120 card; the newest it knows
+  is compute_90, and 13.5.1 is installed and can`, and `a shell resolves
+  /opt/cuda/bin/nvcc (13.5), not the selected 13.5.1`.
+- **A missing value costs a line, never a word.** No card detected means no GPU line, and
+  no `nvcc` on `PATH` says so instead of printing `unknown (unknown)`. A summary that
+  guesses is worse than no summary.
+- **Tests at both levels.** The derivation is unit tested against `doctor` documents with
+  values missing, a card that fits, a card that does not, and the two `nvcc` shapes; the
+  wiring is tested end to end against a report from a fake Blackwell machine, including
+  that the block comes before the first JSON section and is redacted with the rest.
+
+### Changed
+
+- **The roadmap row was re-scoped after measuring, not reworded.** It promised to "carry the
+  card-versus-toolkit facts into `bugreport`", and the facts were already there the day the
+  row was written, because the report embeds `doctor --json` and that document had grown
+  them in 0.33.0. What was missing was the reading order, so that is what this release did.
+  The row's evidence column now names the test that holds it.
+
 ## [0.36.0] - 2026-12-22
 
 **Objective:** Turn the `doctor` warning about a card the selected toolkit cannot build for into the command that fixes it.

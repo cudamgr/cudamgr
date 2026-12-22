@@ -235,6 +235,102 @@ fn log_tail(lines: usize) -> Option<String> {
     }
 }
 
+/// The few facts a maintainer reads first, lifted out of the `doctor` document.
+///
+/// A report already contains every fact, as three JSON documents. Triage still started by
+/// scrolling: the answer to "new card, old toolkit?" or "is a shell finding a different
+/// `nvcc`?" is a line, not a field 200 lines down. The lines are derived from the same
+/// document the report embeds, so they cannot disagree with it, and a value that is absent
+/// is left out rather than guessed at.
+fn at_a_glance(data: &serde_json::Value) -> Vec<String> {
+    let mut lines = Vec::new();
+    let text = |value: &serde_json::Value| value.as_str().map(str::to_string);
+
+    let info = &data["system_info"];
+    let mut system = Vec::new();
+    if let Some(name) = text(&info["distro"]["name"]) {
+        let version = text(&info["distro"]["version"]).unwrap_or_default();
+        system.push(format!("{} {}", name, version).trim().to_string());
+    }
+    if let Some(driver) = text(&info["driver"]["version"]) {
+        match text(&info["driver"]["max_cuda_version"]) {
+            Some(max) => system.push(format!("driver {driver} (runs CUDA up to {max})")),
+            None => system.push(format!("driver {driver}")),
+        }
+    }
+    if !system.is_empty() {
+        lines.push(format!("- system: {}", system.join(", ")));
+    }
+
+    let gpu = &info["gpu"];
+    if let Some(name) = text(&gpu["name"]) {
+        let mut parts = Vec::new();
+        if let Some(vendor) = text(&gpu["vendor"]) {
+            parts.push(vendor);
+        }
+        if let (Some(major), Some(minor)) = (
+            gpu["compute_capability"][0].as_u64(),
+            gpu["compute_capability"][1].as_u64(),
+        ) {
+            parts.push(format!("compute {major}.{minor}"));
+        }
+        let suffix = if parts.is_empty() {
+            String::new()
+        } else {
+            format!(" ({})", parts.join(", "))
+        };
+        lines.push(format!("- gpu: {name}{suffix}"));
+    }
+
+    // The card-versus-toolkit answer, which is the first question on a new GPU.
+    if let Some(toolkit) = text(&data["toolkit_arch"]["toolkit"]) {
+        let card = text(&data["toolkit_arch"]["card"]);
+        let newest = text(&data["toolkit_arch"]["newest"]).unwrap_or_else(|| "unknown".to_string());
+        let line = match &data["toolkit_arch"]["card_supported"] {
+            serde_json::Value::Bool(true) => format!(
+                "- toolkit: {toolkit} can build for this {} card (newest it knows: {newest})",
+                card.clone().unwrap_or_else(|| "unknown".to_string())
+            ),
+            serde_json::Value::Bool(false) => {
+                let mut line = format!(
+                    "- toolkit: {toolkit} cannot build for this {} card; the newest it knows is {newest}",
+                    card.clone().unwrap_or_else(|| "unknown".to_string())
+                );
+                if let Some(suggestion) = text(&data["toolkit_arch"]["suggestion"]) {
+                    line.push_str(&format!(", and {suggestion} is installed and can"));
+                }
+                line
+            }
+            _ => format!("- toolkit: {toolkit} installed; no card to compare it against"),
+        };
+        lines.push(line);
+    }
+
+    // Which nvcc a shell actually gets, because a stale one on PATH explains most
+    // "I installed it but nothing changed" reports.
+    if let Some(shadow) = data.get("path_shadow").filter(|value| !value.is_null()) {
+        let resolved = text(&shadow["resolved_version"]).unwrap_or_else(|| "unknown".to_string());
+        let selected = text(&shadow["active_version"]).unwrap_or_else(|| "none".to_string());
+        match text(&shadow["resolved"]) {
+            None => lines.push(format!(
+                "- nvcc: nothing on PATH; `cudamgr env` is what puts the selected {selected} there"
+            )),
+            Some(_) if shadow["active_on_path"] == serde_json::Value::Bool(true) => {
+                lines.push(format!("- nvcc: a shell resolves the selected {selected}"));
+            }
+            Some(path) => lines.push(format!(
+                "- nvcc: a shell resolves {path} ({resolved}), not the selected {selected}"
+            )),
+        }
+    }
+
+    if let Some(status) = text(&data["compatibility_status"]) {
+        lines.push(format!("- verdict: {status}"));
+    }
+
+    lines
+}
+
 /// Build the document. Nothing here uploads, sends or stores anything.
 pub fn build(exe: &Path, redaction: &Redaction) -> String {
     let version = env!("CARGO_PKG_VERSION");
@@ -266,6 +362,24 @@ pub fn build(exe: &Path, redaction: &Redaction) -> String {
     }));
     body.push_str("- URL credentials, `Bearer` and `Authorization` values: replaced\n");
     body.push_str("- checksums and digests: **left untouched**, they are evidence\n\n");
+
+    // Before the JSON: the lines a maintainer reads first, derived from the very
+    // document that follows them.
+    if let Ok(value) = serde_json::from_str::<serde_json::Value>(&doctor.body) {
+        let data = value.get("data").cloned().unwrap_or(value);
+        let lines = at_a_glance(&data);
+        if !lines.is_empty() {
+            body.push_str(
+                "#### At a glance
+\n",
+            );
+            for line in lines {
+                body.push_str(&line);
+                body.push('\n');
+            }
+            body.push('\n');
+        }
+    }
 
     for section in [&doctor, &list, &current] {
         body.push_str(&format!("#### {}\n\n", section.title));
@@ -318,6 +432,119 @@ pub fn write_report(path: &Path, body: &str) -> CudaMgrResult<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A `doctor --json` body, with the fields the glance reads. The real document has
+    /// more; what matters here is that a missing one drops a line instead of a word.
+    fn doctor_body(toolkit: serde_json::Value, shadow: serde_json::Value) -> serde_json::Value {
+        serde_json::json!({
+            "system_info": {
+                "distro": { "name": "Arch Linux", "version": "" },
+                "gpu": {
+                    "name": "NVIDIA GeForce RTX 5090",
+                    "vendor": "Nvidia",
+                    "compute_capability": [12, 0]
+                },
+                "driver": { "version": "620.85.02", "max_cuda_version": "13.5" }
+            },
+            "compatibility_status": "Incompatible",
+            "toolkit_arch": toolkit,
+            "path_shadow": shadow
+        })
+    }
+
+    /// The maintainer's first question on a new card, as one line.
+    #[test]
+    fn the_glance_says_when_the_toolkit_cannot_build_for_the_card() {
+        let data = doctor_body(
+            serde_json::json!({
+                "toolkit": "11.8.0",
+                "card": "sm_120",
+                "newest": "compute_90",
+                "count": 16,
+                "card_supported": false,
+                "suggestion": "13.5.1"
+            }),
+            serde_json::Value::Null,
+        );
+
+        let lines = at_a_glance(&data);
+        let toolkit = lines
+            .iter()
+            .find(|line| line.starts_with("- toolkit:"))
+            .expect("a toolkit line");
+        assert!(
+            toolkit.contains("cannot build for this sm_120 card"),
+            "{toolkit}"
+        );
+        assert!(toolkit.contains("compute_90"), "{toolkit}");
+        assert!(toolkit.contains("13.5.1 is installed and can"), "{toolkit}");
+        assert!(
+            lines.iter().any(|line| line.contains("620.85.02")),
+            "{lines:?}"
+        );
+        assert!(
+            lines.iter().any(|line| line.contains("compute 12.0")),
+            "{lines:?}"
+        );
+        assert!(
+            lines.iter().any(|line| line == "- verdict: Incompatible"),
+            "{lines:?}"
+        );
+    }
+
+    /// A missing value costs a line, never a word: "unknown" must not appear where the
+    /// machine simply did not say.
+    #[test]
+    fn the_glance_leaves_out_what_the_machine_did_not_say() {
+        let lines = at_a_glance(&serde_json::json!({}));
+        assert!(
+            lines.is_empty(),
+            "nothing known, nothing claimed: {lines:?}"
+        );
+
+        let data = serde_json::json!({
+            "toolkit_arch": { "toolkit": "12.6.3", "newest": "compute_90", "count": 16 }
+        });
+        let lines = at_a_glance(&data);
+        assert_eq!(
+            lines,
+            vec!["- toolkit: 12.6.3 installed; no card to compare it against".to_string()],
+            "one known fact, one line"
+        );
+    }
+
+    /// The stale `nvcc` is the most common cause of "I installed it and nothing changed",
+    /// so the glance says which one a shell finds.
+    #[test]
+    fn the_glance_names_the_nvcc_a_shell_would_find() {
+        let shadowed = doctor_body(
+            serde_json::Value::Null,
+            serde_json::json!({
+                "resolved": "/opt/cuda/bin/nvcc",
+                "resolved_version": "13.5",
+                "active_dir": "/home/alice/.cudamgr/versions/13.5.1/bin",
+                "active_version": "13.5.1",
+                "active_on_path": false
+            }),
+        );
+        let line = at_a_glance(&shadowed)
+            .into_iter()
+            .find(|line| line.starts_with("- nvcc:"))
+            .expect("an nvcc line");
+        assert!(line.contains("/opt/cuda/bin/nvcc"), "{line}");
+        assert!(line.contains("not the selected 13.5.1"), "{line}");
+
+        let absent = doctor_body(
+            serde_json::Value::Null,
+            serde_json::json!({ "active_version": "13.5.1", "active_on_path": false }),
+        );
+        let line = at_a_glance(&absent)
+            .into_iter()
+            .find(|line| line.starts_with("- nvcc:"))
+            .expect("an nvcc line");
+        assert!(line.contains("nothing on PATH"), "{line}");
+        assert!(line.contains("cudamgr env"), "{line}");
+    }
 
     fn redaction() -> Redaction {
         Redaction::new(

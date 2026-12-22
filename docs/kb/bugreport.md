@@ -21,6 +21,36 @@ The three JSON sections are produced by running this same binary's subcommands w
 deliberate: a parallel formatter would drift from the documented contract, and the
 drift would be invisible until someone tried to act on a report.
 
+## At a glance, before the documents
+
+The three JSON sections hold every fact, and triage still started by scrolling: the two
+questions a maintainer asks first are a sentence each, not a field 200 lines down. So the
+report opens with a block lifted out of the `doctor` document it already embeds:
+
+```
+#### At a glance
+
+- system: Arch Linux, driver 620.85.02 (runs CUDA up to 13.5)
+- gpu: NVIDIA GeForce RTX 5090 (Nvidia, compute 12.0)
+- toolkit: 11.8.0 cannot build for this sm_120 card; the newest it knows is compute_90, and 13.5.1 is installed and can
+- nvcc: a shell resolves /opt/cuda/bin/nvcc (13.5), not the selected 13.5.1
+- verdict: Incompatible
+```
+
+Three properties are on purpose, because a summary that guesses is worse than no summary:
+
+- **It is derived from the document below it**, not from a second probe. If the two ever
+  disagreed, the embedded document would be the one that is right, and the test that reads
+  a report cannot pass with a line the document does not support.
+- **A value the machine did not report costs a line, never a word.** No card is detected,
+  no GPU line. Nothing on `PATH`, the line says so instead of printing `unknown (unknown)`.
+- **The `nvcc` line is about resolution, not installation.** "I installed it and nothing
+  changed" is a `PATH` question, so the line names the binary a shell would actually run
+  and which version the selection is, and says when they are the same binary.
+
+The block is redacted with the rest of the report: the home directory becomes `~` and the
+username becomes `<user>` before anything is printed.
+
 ## What it removes
 
 | Input | Output |

@@ -14,7 +14,7 @@
 
 #![cfg(unix)]
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 const SECRET: &str = "s3cret-hunter2";
@@ -47,7 +47,12 @@ impl Sandbox {
     }
 
     fn run(&self, args: &[&str]) -> Output {
-        cudamgr()
+        self.run_with_path(args, None)
+    }
+
+    fn run_with_path(&self, args: &[&str], path: Option<&Path>) -> Output {
+        let mut command = cudamgr();
+        command
             .args(args)
             .env("CUDAMGR_HOME", self.home())
             .env("HOME", self.home())
@@ -57,9 +62,54 @@ impl Sandbox {
                 format!("http://alice:{SECRET}@corp-proxy:3128"),
             )
             .env_remove("CUDAMGR_JSON")
-            .current_dir(&self.root)
-            .output()
-            .expect("run cudamgr")
+            .current_dir(&self.root);
+        if let Some(path) = path {
+            command.env("PATH", path);
+        }
+        command.output().expect("run cudamgr")
+    }
+
+    /// Give the registered 12.6.3 a tree whose `nvcc` publishes `list`, which is what the
+    /// toolkit question in a report reads.
+    fn with_toolkit(&self, list: &[&str]) {
+        let tree = self.home().join("versions/12.6.3");
+        std::fs::create_dir_all(tree.join("bin")).expect("bin");
+        std::fs::create_dir_all(tree.join("include")).expect("include");
+        std::fs::create_dir_all(tree.join("lib64")).expect("lib64");
+        std::fs::write(tree.join("include/cuda_runtime.h"), "//").expect("header");
+        std::fs::write(tree.join("lib64/libcudart.so"), "//").expect("runtime");
+        let mut nvcc = String::from(
+            "#!/bin/sh\ncase \"$1\" in\n  --version) echo 'Cuda compilation tools, release 12.6, V12.6.85' ;;\n  --list-gpu-arch)\n",
+        );
+        for arch in list {
+            nvcc.push_str(&format!("    echo '{arch}'\n"));
+        }
+        nvcc.push_str("    ;;\n  *) exit 0 ;;\nesac\n");
+        let path = tree.join("bin/nvcc");
+        std::fs::write(&path, nvcc).expect("nvcc");
+        use std::os::unix::fs::PermissionsExt;
+        let mut perms = std::fs::metadata(&path).expect("stat").permissions();
+        perms.set_mode(0o755);
+        std::fs::set_permissions(&path, perms).expect("chmod");
+    }
+
+    /// A `PATH` holding an `nvidia-smi` that reports `compute` for the card.
+    fn with_card(&self, compute: &str) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let bin = self.root.join("fakebin");
+        std::fs::create_dir_all(&bin).expect("fakebin");
+        let smi = bin.join("nvidia-smi");
+        std::fs::write(
+            &smi,
+            format!(
+                "#!/bin/sh\ncase \"$1\" in\n  --query-gpu=*) echo 'NVIDIA GeForce RTX 5090, 32768, 620.85.02, 00000000:01:00.0, {compute}' ;;\n  *) echo '| NVIDIA-SMI 620.85.02   KMD Version: 620.85.02   CUDA UMD Version: 13.5 |' ;;\nesac\n"
+            ),
+        )
+        .expect("nvidia-smi");
+        let mut perms = std::fs::metadata(&smi).expect("stat").permissions();
+        perms.set_mode(0o755);
+        std::fs::set_permissions(&smi, perms).expect("chmod");
+        bin
     }
 }
 
@@ -186,4 +236,33 @@ fn a_missing_output_directory_is_named() {
         String::from_utf8_lossy(&output.stderr)
     );
     assert!(text.contains("No directory at"), "{text}");
+}
+
+/// A maintainer's first question is "does the toolkit fit the card", and the answer has
+/// to be a line near the top rather than a field 200 lines into an embedded document.
+#[test]
+fn the_glance_answers_the_new_card_question_before_the_json() {
+    let sandbox = Sandbox::new("glance");
+    sandbox.with_toolkit(&["compute_75", "compute_86"]);
+    let bin = sandbox.with_card("12.0");
+
+    let report = stdout_of(&sandbox.run_with_path(&["bugreport"], Some(&bin)));
+
+    let glance = report
+        .find("#### At a glance")
+        .unwrap_or_else(|| panic!("no glance block: {report}"));
+    let first_json = report
+        .find("#### cudamgr doctor --json")
+        .unwrap_or_else(|| panic!("no doctor section: {report}"));
+    assert!(glance < first_json, "the glance goes first");
+
+    let block = &report[glance..first_json];
+    assert!(block.contains("- gpu: NVIDIA GeForce RTX 5090"), "{block}");
+    assert!(
+        block.contains("cannot build for this sm_120 card"),
+        "the toolkit line has to answer the question: {block}"
+    );
+    assert!(block.contains("- verdict:"), "{block}");
+    // The block is redacted with the rest: the home is replaced, not deleted.
+    assert!(!block.contains("alice-home"), "{block}");
 }
