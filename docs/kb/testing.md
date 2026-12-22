@@ -150,6 +150,40 @@ passed while resolving outside the tree. Reproduced against the published `0.6.1
 - The boundary is the syscall that uses a value, not the parser that produced it. Hence
   the same rule in two places.
 
+## Three ways a passing check still lied
+
+All three were found while shipping 0.30.0, and all three passed their tests first.
+
+**A substring guard is defeated by a line break.** `tests/launch_status_test.rs` exists to
+stop `LAUNCH.md` telling the world that aarch64 is refused while the release ships aarch64
+binaries. It compared `text.to_lowercase().contains("aarch64 is refused")` against the raw
+file. The paragraph said exactly that, wrapped:
+
+```
+What is still true: **no macOS build** (CUDA left macOS) and **aarch64 is
+refused**, because NVIDIA's redistributables are x86_64.
+```
+
+The newline between `is` and `refused` meant the check never fired, and the sentence
+survived fifteen releases. Markdown is wrapped by hand, so any guard that reads prose has
+to collapse whitespace before comparing: `normalized()` in that file joins every run of
+whitespace, and a second test feeds it the wrapped fixture and asserts the raw comparison
+misses it, so the helper cannot quietly regress to the version that failed.
+
+**A value resolved for one branch leaked into the output of another.** `verify` reads the
+GPU's compute capability whether or not `--compile` was passed, and the report copied that
+arch unconditionally, so `verify --json` without `--compile` advertised
+`compile_arch: "sm_75"` for a run that compiled nothing. The JSON test that caught it
+asserted the field was **absent**, not that it was plausible, which is the only kind of
+assertion that finds an over-claim. If nothing was proved about a card, the document must
+say nothing about a card.
+
+**The sentence that explains a failure lived in the branch CI does not run.** The remedy
+for a failed check was printed by the prose path; `--json` emitted its document and
+returned an error naming only the version, so a CI log showed a red job with no advice in
+it. Every sentence a human needs belongs in the document, not only on the terminal: JSON
+mode is read by people too, and the remedy is now a field that survives into the log.
+
 ## Two traps when probing the released binary
 
 Both cost real time on 22 December 2026, and both look like a product bug until you
