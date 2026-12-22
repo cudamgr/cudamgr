@@ -2751,6 +2751,10 @@ impl CommandHandler for UseHandler {
             }
         };
 
+        // A partial tree (no `nvcc`) is a real install profile and may be selected;
+        // a directory that is not there is a registry entry, not an install.
+        ensure_toolkit_on_disk(&version_info)?;
+
         let version = version_info.version.clone();
         registry.update(|r| r.set_active_version(&version)).await?;
 
@@ -3004,6 +3008,10 @@ impl CommandHandler for EnvHandler {
             ));
         };
 
+        // Print nothing when the tree is gone: the hook evaluates stdout, so the
+        // honest answer is an error on stderr and a shell left exactly as it was.
+        ensure_toolkit_on_disk(&resolved.info)?;
+
         let config = CudaMgrConfig::load()?;
         print!(
             "{}",
@@ -3015,6 +3023,33 @@ impl CommandHandler for EnvHandler {
         );
         Ok(())
     }
+}
+
+/// A registry entry is a claim about the disk, and the disk can disagree.
+///
+/// `list` has flagged a broken tree as `[no nvcc - reinstall with --force]` for a
+/// while, but the commands that hand a toolkit to a shell never looked: `env`
+/// exported `CUDA_HOME` pointing at a directory that no longer existed, exit 0, and
+/// the shell hook runs `env` on every `cd`. The user's next `nvcc` then fails with an
+/// error that names no cause, or finds this machine's older toolkit in `/opt/cuda`
+/// and compiles against headers nobody chose.
+///
+/// The check is deliberately about the directory, not about `nvcc`: a profile
+/// installed without the compiler has no `nvcc` and is a legitimate tree, while a
+/// directory that is not there is a registry entry rather than an install.
+fn ensure_toolkit_on_disk(info: &VersionInfo) -> CudaMgrResult<()> {
+    if info.install_path.is_dir() {
+        return Ok(());
+    }
+    Err(CudaMgrError::Cli(format!(
+        "CUDA {} is in the registry, but {} is not on disk. Reinstall it with \
+         `cudamgr install {} --force`, or forget it with `cudamgr uninstall {}`. \
+         It was not activated.",
+        info.version,
+        info.install_path.display(),
+        info.version,
+        info.version
+    )))
 }
 
 pub struct CurrentHandler;
@@ -3036,6 +3071,9 @@ impl CommandHandler for CurrentHandler {
                 path: Option<String>,
                 selected_by: Option<String>,
                 nvcc_present: Option<bool>,
+                /// The registry names this version and the directory is not there.
+                /// `active` alone said "selected" for a tree that had been deleted.
+                missing: Option<bool>,
                 on_path: Option<bool>,
                 /// Order, not membership: `on_path` says whether the selected
                 /// bin appears at all, this says whether a shell reaches it
@@ -3059,6 +3097,7 @@ impl CommandHandler for CurrentHandler {
                             path: Some(resolved.info.install_path.display().to_string()),
                             selected_by: Some(resolved.source.describe()),
                             nvcc_present: Some(nvcc.is_file()),
+                            missing: Some(!resolved.info.install_path.is_dir()),
                             on_path: Some(on_path),
                             path_shadow: Some(path_shadow),
                         },
@@ -3071,6 +3110,7 @@ impl CommandHandler for CurrentHandler {
                         path: None,
                         selected_by: None,
                         nvcc_present: None,
+                        missing: None,
                         on_path: None,
                         path_shadow: None,
                     },
@@ -3098,6 +3138,14 @@ impl CommandHandler for CurrentHandler {
         println!("  Version   {}", resolved.info.version);
         println!("  Path      {}", resolved.info.install_path.display());
         println!("  Selected  {}", resolved.source.describe());
+        if !resolved.info.install_path.is_dir() {
+            // `list` already flagged this tree; `current` called it active.
+            println!(
+                "  State     MISSING: the directory is not on disk. Reinstall it with \
+                 'cudamgr install {} --force', or drop it with 'cudamgr uninstall {}'.",
+                resolved.info.version, resolved.info.version
+            );
+        }
         println!(
             "  nvcc      {}",
             if nvcc.is_file() {
@@ -3161,6 +3209,10 @@ impl CommandHandler for PinHandler {
             // put the user in a broken state on every `cd`.
             let registry = VersionRegistry::load_or_create().await?;
             let info = pick_version(&registry, version)?;
+            // The registry said it exists; the disk gets a vote too. A pin to a
+            // missing tree breaks every `cd` into this directory, which is exactly
+            // the failure that resolving through `pick_version` was meant to stop.
+            ensure_toolkit_on_disk(&info)?;
             let path = crate::config::session::write_pinned_version(&cwd, &info.version)?;
             OutputFormatter::success(&format!(
                 "Pinned CUDA {} in {}",

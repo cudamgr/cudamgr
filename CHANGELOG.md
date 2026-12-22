@@ -6,6 +6,47 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.27.0] - 2026-12-22
+
+**Objective:** Stop handing a shell a toolkit that the disk says is gone, and make the registry's claim checkable in the four places that act on it.
+
+### Fixed
+
+- **`env` activated a deleted toolkit and reported success.** A registry entry whose
+  directory had been removed exported `CUDA_HOME` at a path that was not there,
+  prepended a dead `bin` to `PATH`, and exited 0. The shell hook runs `env` on every
+  `cd`, so this was the state of every new prompt: the next `nvcc` failed with an
+  error that named no cause, or the machine's older `/opt/cuda` won and the build
+  used headers nobody chose. `env` now prints nothing on stdout (the hook evaluates
+  it), explains on stderr, and exits 1, which leaves the shell exactly as it was.
+- **`pin` wrote a pin to a version that does not exist.** The KB said `pin` resolves
+  through `pick_version` so a pin cannot name an uninstalled version; the registry
+  said the version existed, so it passed and put `12.6.3` into `.cuda-version`,
+  breaking every `cd` into that tree. It now refuses before writing.
+- **`use` warned and then printed a checkmark.** It said "nvcc not found, reinstall
+  with --force" and "Active CUDA version is now 12.6.3" in the same breath, exit 0.
+  A missing directory is now a refusal that does not touch the registry; a real tree
+  without `nvcc` still selects, because a profile installed without the compiler is
+  a legitimate install.
+- **`current` called a deleted tree active.** It now prints
+  `State  MISSING: the directory is not on disk.` with both repairs, and `--json`
+  carries `missing: true`.
+
+### Verified
+
+- Against a registry naming a deleted tree: `env` exits 1 with 0 bytes on stdout and
+  names the version, the path, `cudamgr install 12.6.3 --force` and
+  `cudamgr uninstall 12.6.3`; `pin` exits 1 and writes no `.cuda-version`; `use`
+  exits 1 and leaves `registry.json` byte-for-byte unchanged; `current` shows the
+  MISSING line and `missing: true`.
+- The hook itself, run through `bash` with `eval "$(cudamgr env 2>/dev/null)"`,
+  leaves `CUDA_HOME` unset rather than pointing at the ghost.
+- A tree that exists with no `nvcc` in it still activates (`env` exit 0) and reports
+  `missing: false`, so the guard is about the directory and not about the compiler.
+- Six integration tests in `tests/ghost_toolkit_test.rs`, one per claim above plus
+  the partial-profile case. Before the change `env` exited 0 and printed the export
+  block for the same fixtures, which is how the bug was found.
+
 ## [0.26.0] - 2026-12-22
 
 **Objective:** Make the number the launch film puts on screen a measured, guarded fact instead of a plausible one, and fix the flag that `init` told people to use and then rejected.

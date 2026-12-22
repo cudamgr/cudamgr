@@ -42,6 +42,15 @@ version would break every `cd` into that tree. When resolution fails, `env` prin
 exits 1 (`commands.rs:967-972`), the hook's `eval` of an empty string leaves the previous
 environment intact instead of half-destroying it.
 
+Resolution succeeding is not the same as the tree existing. Until 0.27.0 a registry
+entry whose directory had been deleted was activated: `env` exported `CUDA_HOME` at a
+path that was gone, exit 0, and the hook did it on every `cd`. The next `nvcc` failed
+with an error that named no cause, or picked up `/opt/cuda` and compiled against headers
+nobody chose. `env`, `use` and `pin` now refuse a version whose directory is missing and
+name both repairs (`cudamgr install <v> --force`, `cudamgr uninstall <v>`), and `current`
+says `MISSING`. The test is the directory, not `nvcc`: a profile installed without the
+compiler is a legitimate tree and still activates.
+
 ## `render_env(cuda_home, versions_root, shell)`
 
 `session.rs:214`. Two decisions happen before the per-shell match:

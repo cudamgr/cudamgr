@@ -264,10 +264,18 @@ and the human sentence on stderr.
 
 ### `current`
 
-`{ active, path, selected_by, nvcc_present, on_path, path_shadow }`, each nullable.
+`{ active, path, selected_by, nvcc_present, missing, on_path, path_shadow }`, each nullable.
 `active: null` with `ok: true` is the correct answer when nothing is selected,
 that is a legitimate state, not a failure, so a CI gate should read
 `data.active` rather than infer from the exit code.
+
+`missing` (0.27.0) is `true` when the registry names the selected version and the
+directory is not there: the tree was deleted, or the home it lived in is gone. `active`
+still names what is selected, because that is what the registry says, and a document
+that reported `active: null` would hide a stale selection rather than describe it.
+`missing: false` with `nvcc_present: false` is the other case and not a problem: a
+profile installed without the compiler is a real tree. Anything that activates a
+toolkit (`env`, the hook) refuses a `missing: true` tree instead of exporting it.
 
 `on_path` and `path_shadow` answer different questions and both are kept.
 `on_path` is membership: the selected bin directory appears in `PATH` somewhere.
