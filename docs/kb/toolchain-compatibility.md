@@ -243,8 +243,14 @@ answers it from two measured facts, the card's compute capability and the toolki
   GPU: NVIDIA GeForce RTX 5090 (Compute 12.0)
   Driver: ✅ NVIDIA 620.85.02 — supports CUDA up to 13.5
   Toolkit: 11.8.0 ⚠️  cannot build for this sm_120 card; the newest architecture it knows is
-                    compute_90. A newer CUDA is the fix, and the host compiler is not involved
+                    compute_90. 13.5.1 is installed and can: run `cudamgr use 13.5.1`.
 ```
+
+The advice follows what is on disk. With a suitable toolkit installed the line ends in one
+command, because that is the whole fix. With nothing suitable installed it says what the
+reader has to do instead: a newer CUDA is the fix, and the host compiler is not involved.
+The choice is reported as `toolkit_arch.suggestion` in `--json`, so a script can take the
+same step the sentence recommends.
 
 and on a machine where the pair does work, the same line reads
 `Toolkit: 13.5.1 ✅ can build for this sm_75 card (newest it knows: compute_121)`. The
