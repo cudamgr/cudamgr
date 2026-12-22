@@ -321,6 +321,26 @@ distinguishable without reading prose. `skipped_in_use` names the trees another 
 locked. `failed` holds the deletions that were refused or errored, which is how a script
 tells "nothing to do" from "something went wrong".
 
+### `verify`
+
+`{ version, path, ok, compiled, runnable, checks: [{ name, ok, detail, required }] }`.
+
+Two booleans because there are two questions. `ok` is the tree: it is what decides the exit
+code, and a failed required check fails the command. `runnable` is the host: it is false
+when the `driver` check fails, which happens when this machine's driver cannot run that CUDA
+line. Installing on a build host for another machine is a supported workflow, so a driver
+that cannot run the toolkit does not fail `verify`; it must not stay silent either, since
+the command exists to answer "does this actually work".
+
+```console
+$ cudamgr verify 13.5 --json | jq '.data | {ok, runnable}'
+{"ok": true, "runnable": false}
+```
+
+The `driver` check is `required: false`, so `checks` shows it as a `note` in prose. A
+container with no `nvidia-smi` reports it as passing with "no driver detected", because an
+unknown driver is not a verdict.
+
 ### `use`
 
 `{ version, path, nvcc_present, shell_changed }`.

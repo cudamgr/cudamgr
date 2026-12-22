@@ -6,6 +6,42 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.15.1] - 2026-12-22
+
+**Objective:** Make verify stop answering "works" when this machine's driver cannot run the tree.
+
+### Fixed
+
+- **`verify` said `CUDA 13.5.1 works` on a driver that cannot run a single CUDA 13.5
+  program.** It checked the tree (nvcc, headers, runtime library) and never the host, so the
+  one command whose whole purpose is "does this actually work" answered the easier question.
+  A `driver` check now appears in the report, as a `note` rather than a `FAIL`: installing on
+  a build host for another machine is supported, so a stale driver is information, not a
+  broken tree.
+
+- **The summary line contradicted the note above it.** With the tree fine and the driver
+  stale, the prose ended `✅ CUDA 13.5.1 works` directly under a note saying its programs fail
+  at run time. It now says `CUDA 13.5.1 is installed correctly, but this machine cannot run
+  it: <reason>`, and the exit code stays 0 because the tree did pass.
+
+### Added
+
+- **`runnable` in the `verify` document**, next to `ok`. `ok` is the tree and decides the
+  exit code; `runnable` is the host and is false when the driver check fails. A CI job
+  building an image gates on `ok`, and a job picking a toolkit for this machine gates on
+  `runnable`, without either parsing prose.
+
+- **`docs/kb/json-schema.md` documents the `verify` payload**, which it never had.
+
+### Verified
+
+- Real driver 620.85.02: `{"ok": true, "runnable": true}`, prose `✅ CUDA 13.5.1 works`.
+- Fake `nvidia-smi` reporting 580.65.06, which is how detection works: `{"ok": true,
+  "runnable": false}`, the `driver` check carries the ceiling and the required driver, the
+  summary is the warning above, and the exit code is 0.
+- A version that is not installed still exits 1, which was re-measured through `PIPESTATUS`
+  after a probe of mine measured `tail` instead.
+
 ## [0.15.0] - 2026-12-22
 
 **Objective:** Give the unregistered trees and dead partial downloads a way out, without ever touching something the registry claims or someone is using.

@@ -3557,7 +3557,28 @@ impl CommandHandler for VerifyHandler {
     async fn execute(&self) -> CudaMgrResult<()> {
         let registry = VersionRegistry::load_or_create().await?;
         let (version, path) = self.resolve(&registry)?;
-        let report = crate::install::verify::verify_tree(&version, &path, self.args.compile);
+        let mut report = crate::install::verify::verify_tree(&version, &path, self.args.compile);
+
+        // The tree can be perfect and the host unable to run it. `verify` is the command
+        // that claims an install "actually works", so it says which side of that line this
+        // machine is on. Optional, because installing on a build host for another machine
+        // is a supported workflow: information, not a verdict.
+        let support = REGISTRY.driver_support(
+            &report.version,
+            crate::system::driver::DriverInfo::detect()
+                .ok()
+                .flatten()
+                .map(|info| info.version)
+                .as_deref(),
+        );
+        let (driver_ok, driver_detail) =
+            crate::system::compatibility::driver_check(&support, &report.version);
+        report.checks.push(crate::install::verify::Check {
+            name: "driver",
+            ok: driver_ok,
+            detail: driver_detail,
+            required: false,
+        });
 
         if crate::cli::json::enabled() {
             #[derive(serde::Serialize)]
@@ -3573,6 +3594,9 @@ impl CommandHandler for VerifyHandler {
                 path: String,
                 ok: bool,
                 compiled: bool,
+                /// False when the tree passes but this host's driver cannot run it. The
+                /// verdict (`ok`) still describes the tree; this describes the machine.
+                runnable: bool,
                 checks: Vec<CheckJson>,
             }
             let data = VerifyJson {
@@ -3580,6 +3604,12 @@ impl CommandHandler for VerifyHandler {
                 path: report.path.display().to_string(),
                 ok: report.ok(),
                 compiled: report.compiled,
+                runnable: report
+                    .checks
+                    .iter()
+                    .find(|check| check.name == "driver")
+                    .map(|check| check.ok)
+                    .unwrap_or(true),
                 checks: report
                     .checks
                     .iter()
@@ -3624,7 +3654,23 @@ impl CommandHandler for VerifyHandler {
             } else {
                 ""
             };
-            OutputFormatter::success(&format!("CUDA {} works{}", report.version, extra));
+            // "works" over a note saying its programs fail at run time is the kind of
+            // summary that teaches users to stop reading the lines above it.
+            match report
+                .checks
+                .iter()
+                .find(|check| check.name == "driver" && !check.ok)
+            {
+                Some(note) => {
+                    OutputFormatter::warning(&format!(
+                        "CUDA {} is installed correctly{}, but this machine cannot run it: {}",
+                        report.version, extra, note.detail
+                    ));
+                }
+                None => {
+                    OutputFormatter::success(&format!("CUDA {} works{}", report.version, extra));
+                }
+            }
             Ok(())
         } else {
             Err(CudaMgrError::Cli(format!(

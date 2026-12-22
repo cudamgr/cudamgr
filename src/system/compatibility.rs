@@ -449,6 +449,38 @@ impl DriverSupport {
     }
 }
 
+/// The `driver` check `verify` reports: its verdict and one actionable line.
+///
+/// Optional on purpose, so it never decides `verify`'s exit code. An install built on one
+/// machine and used on another is a supported workflow, and a required driver check would
+/// call a perfectly good tree broken because the host running the check is old. What it
+/// must not do is stay quiet: `verify` says "actually works", and a toolkit whose every
+/// program will fail at run time has not been verified by any reading of that sentence.
+pub fn driver_check(support: &DriverSupport, cuda: &str) -> (bool, String) {
+    match (&support.adequate, &support.installed, &support.max_cuda) {
+        (Some(true), Some(installed), Some(maximum)) => (
+            true,
+            format!("driver {installed} runs CUDA up to {maximum}"),
+        ),
+        (Some(_), Some(installed), Some(maximum)) => (
+            false,
+            format!(
+                "driver {installed} runs CUDA up to {maximum} only, so CUDA {cuda} builds but \
+                 its programs fail at run time{}",
+                match support.required.as_deref() {
+                    Some(required) => format!("; CUDA {cuda} needs driver {required}.xx"),
+                    None => String::new(),
+                }
+            ),
+        ),
+        // No driver to ask about, which is every container and every build machine.
+        _ => (
+            true,
+            "no driver detected, so this says nothing about running CUDA here".to_string(),
+        ),
+    }
+}
+
 /// The sentence `install` prints when the driver cannot run the toolkit, if it cannot.
 pub fn driver_support_warning(support: &DriverSupport, cuda: &str) -> Option<String> {
     if !support.is_known_problem() {
@@ -567,6 +599,28 @@ mod tests {
         assert_eq!(support.adequate, None);
         assert!(driver_support_warning(&support, "13.5.1").is_none());
         assert_eq!(support.installed, None);
+    }
+
+    #[test]
+    fn the_verify_check_is_optional_and_says_which_side_of_the_line_the_host_is_on() {
+        let good = REGISTRY.driver_support("13.5.1", Some("620.85.02"));
+        let (ok, detail) = driver_check(&good, "13.5.1");
+        assert!(ok);
+        assert!(detail.contains("620.85.02"), "{detail}");
+
+        let stale = REGISTRY.driver_support("13.5.1", Some("580.65.06"));
+        let (ok, detail) = driver_check(&stale, "13.5.1");
+        assert!(!ok, "a driver that cannot run it is not a pass");
+        assert!(
+            detail.contains("580.65.06") && detail.contains("620"),
+            "{detail}"
+        );
+
+        // A container has no driver, and that is not a failure of the tree.
+        let unknown = REGISTRY.driver_support("13.5.1", None);
+        let (ok, detail) = driver_check(&unknown, "13.5.1");
+        assert!(ok, "no driver is not a verdict");
+        assert!(detail.contains("no driver detected"), "{detail}");
     }
 
     #[test]

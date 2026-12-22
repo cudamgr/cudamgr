@@ -55,6 +55,11 @@ about every patch release.
 Before this, `install` said nothing. `nvcc` compiled, the first program died at
 run time, and nothing connected that message to the command that caused it.
 
+`cudamgr verify` reports the same gate as a `note`, and separates the two questions a user
+actually has: `ok` describes the tree, `runnable` describes the machine. A perfect tree on a
+580 driver is `ok: true, runnable: false`, and the prose summary says "installed correctly,
+but this machine cannot run it" rather than "works" over a note that contradicts it.
+
 ## Gate 2: the GCC version check
 
 ```
