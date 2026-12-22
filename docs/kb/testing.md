@@ -150,6 +150,24 @@ passed while resolving outside the tree. Reproduced against the published `0.6.1
 - The boundary is the syscall that uses a value, not the parser that produced it. Hence
   the same rule in two places.
 
+## Faking an executable on Windows
+
+Most of the toolkit tests fake `nvcc` with a shell script, which is honest on Unix and
+impossible on Windows: the compiler there is `nvcc.exe`, and a `.bat` renamed to `.exe` is
+not a program. That gap is why a whole class of the card-versus-toolkit behaviour was
+proved on one platform only.
+
+`tests/doctor_stub_test.rs` closes it by compiling two twenty-line Rust programs with
+`rustc` - one that answers `--version` and `--list-gpu-arch`, one that answers
+`--query-gpu` - and running the real binary against them with `PATH` pointing at that one
+directory. The same test body therefore means the same thing on `ubuntu-latest` and on
+`windows-latest`: the tool has to find the compiler by the name the platform uses, read its
+list, and compare it with the card the driver reports. It costs 0.3 s locally and needs
+nothing but the toolchain that is already running the tests.
+
+The general rule: when a fixture has to be an executable, compile one instead of writing a
+script, and the test becomes portable by construction.
+
 ## Three ways a passing check still lied
 
 All three were found while shipping 0.30.0, and all three passed their tests first.

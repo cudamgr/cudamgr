@@ -1,0 +1,195 @@
+//! The card-versus-toolkit answer, proved with a real executable on both platforms.
+//!
+//! Every other test in this area fakes `nvcc` with a shell script, which cannot work on
+//! Windows: the toolkit's compiler there is `nvcc.exe`, and a `.bat` renamed to `.exe` is
+//! not a program. So this file compiles two tiny stubs with `rustc` - one that answers
+//! `--version` and `--list-gpu-arch` like `nvcc`, one that answers `--query-gpu` like
+//! `nvidia-smi` - and runs the real binary against them.
+//!
+//! That makes the same test meaningful on `ubuntu-latest` and on `windows-latest`: on both,
+//! `doctor` has to find the toolkit's compiler by the name the platform uses, read its
+//! list, and compare it with the card the driver reports.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::OnceLock;
+
+const NVCC_STUB: &str = r#"
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    if args.iter().any(|a| a == "--version") {
+        println!("Cuda compilation tools, release 11.8, V11.8.89");
+        return;
+    }
+    if args.iter().any(|a| a == "--list-gpu-arch") {
+        // CUDA 11.8.0's list, which does not include a Blackwell card.
+        print!("compute_75\ncompute_86\ncompute_90\n");
+        return;
+    }
+}
+"#;
+
+const SMI_STUB: &str = r#"
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    if args.iter().any(|a| a.starts_with("--query-gpu")) {
+        println!("NVIDIA GeForce RTX 5090, 32768, 620.85.02, 00000000:01:00.0, 12.0");
+        return;
+    }
+    println!("| NVIDIA-SMI 620.85.02   KMD Version: 620.85.02   CUDA UMD Version: 13.5 |");
+}
+"#;
+
+fn exe(name: &str) -> String {
+    if cfg!(windows) {
+        format!("{name}.exe")
+    } else {
+        name.to_string()
+    }
+}
+
+/// Compile `source` into a program called `name`, once per process.
+fn stub(name: &str, source: &str) -> &'static Path {
+    static DIRS: OnceLock<(PathBuf, PathBuf)> = OnceLock::new();
+    let (nvcc, smi) = DIRS.get_or_init(|| {
+        let dir = std::env::temp_dir().join(format!("cudamgr-stub-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("stub dir");
+        (dir.join(exe("nvcc")), dir.join(exe("nvidia-smi")))
+    });
+    let (nvcc, smi) = (nvcc, smi);
+    let target = match name {
+        "nvcc" => nvcc,
+        _ => smi,
+    };
+    if !target.exists() {
+        let src = target.with_extension("rs");
+        std::fs::write(&src, source).expect("write stub");
+        let out = Command::new("rustc")
+            .arg("--edition=2021")
+            .arg("-O")
+            .arg("-o")
+            .arg(target)
+            .arg(&src)
+            .output()
+            .expect("rustc has to be available to compile the stub");
+        assert!(
+            out.status.success(),
+            "rustc failed: {}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+    target
+}
+
+struct Sandbox {
+    root: PathBuf,
+    entries: Vec<String>,
+}
+
+impl Sandbox {
+    fn new(tag: &str) -> Self {
+        let root =
+            std::env::temp_dir().join(format!("cudamgr-stub-sandbox-{}-{tag}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("home")).expect("home");
+        let sandbox = Self {
+            root,
+            entries: Vec::new(),
+        };
+        sandbox.write_registry();
+        sandbox
+    }
+
+    /// A toolkit tree whose `nvcc` is the compiled stub, registered and not selected.
+    fn toolkit(&mut self, version: &str) {
+        let tree = self.root.join("home/versions").join(version);
+        std::fs::create_dir_all(tree.join("bin")).expect("bin");
+        std::fs::create_dir_all(tree.join("include")).expect("include");
+        std::fs::create_dir_all(tree.join("lib64")).expect("lib64");
+        std::fs::write(tree.join("include/cuda_runtime.h"), "// header").expect("header");
+        let runtime = if cfg!(windows) {
+            tree.join("lib64/cudart64_12.dll")
+        } else {
+            tree.join("lib64/libcudart.so")
+        };
+        std::fs::write(runtime, "// runtime").expect("runtime");
+        std::fs::copy(stub("nvcc", NVCC_STUB), tree.join("bin").join(exe("nvcc")))
+            .expect("copy the nvcc stub into the tree");
+
+        self.entries.push(format!(
+            r#"{{"version":"{version}","install_path":"{}","is_active":false,"install_date":"2026-01-01T00:00:00Z","size_bytes":1}}"#,
+            tree.display()
+        ));
+        self.write_registry();
+    }
+
+    fn write_registry(&self) {
+        let body = format!(
+            r#"{{"versions":[{}],"active_version":null}}"#,
+            self.entries.join(",")
+        );
+        std::fs::write(self.root.join("home/registry.json"), body).expect("registry");
+    }
+
+    fn run(&self, args: &[&str]) -> (String, String, bool) {
+        let out = Command::new(env!("CARGO_BIN_EXE_cudamgr"))
+            .args(args)
+            .env("CUDAMGR_HOME", self.root.join("home"))
+            .env("HOME", self.root.join("home"))
+            .env("USERPROFILE", self.root.join("home"))
+            .env("XDG_DATA_HOME", self.root.join("data"))
+            // The directory that holds both stubs, and nothing else: this host's real
+            // `nvidia-smi` and `nvcc` stay out of the answer.
+            .env("PATH", stub("nvidia-smi", SMI_STUB).parent().expect("dir"))
+            .env_remove("CUDAMGR_JSON")
+            .env_remove("CUDA_HOME")
+            .env_remove("CUDA_PATH")
+            .output()
+            .expect("cudamgr runs");
+        (
+            String::from_utf8_lossy(&out.stdout).into_owned(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+            out.status.success(),
+        )
+    }
+}
+
+impl Drop for Sandbox {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+
+/// The whole answer, from a card the driver reports to a toolkit list read from a real
+/// executable, with nothing selected.
+#[test]
+fn doctor_compares_a_real_card_with_a_real_compiler_on_this_platform() {
+    let mut sandbox = Sandbox::new("answer");
+    sandbox.toolkit("11.8.0");
+
+    let (stdout, stderr, _) = sandbox.run(&["doctor", "--json"]);
+    let value: serde_json::Value = serde_json::from_str(&stdout)
+        .unwrap_or_else(|e| panic!("one document ({e}): {stdout}{stderr}"));
+
+    let support = &value["data"]["toolkit_arch"];
+    assert_eq!(
+        support["card"], "sm_120",
+        "the card came from the driver: {stdout}"
+    );
+    assert_eq!(support["toolkit"], "11.8.0", "{stdout}");
+    assert_eq!(support["newest"], "compute_90", "{stdout}");
+    assert_eq!(support["card_supported"], false, "{stdout}");
+    assert_eq!(
+        support["selected"], false,
+        "nothing is selected on this machine: {stdout}"
+    );
+
+    // And the prose says the same thing, because both views come from one document.
+    let (prose, _, _) = sandbox.run(&["doctor"]);
+    assert!(
+        prose.contains("cannot build for this sm_120 card"),
+        "the sentence has to match the document: {prose}"
+    );
+}

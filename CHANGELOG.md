@@ -6,6 +6,29 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.42.0] - 2026-12-22
+
+**Objective:** Prove the card-versus-toolkit answer on Windows, where the compiler is `nvcc.exe`, instead of trusting that the code paths which name it are right.
+
+### Added
+
+- **A test that compiles its fakes.** `tests/doctor_stub_test.rs` builds two twenty-line
+  Rust programs with `rustc` - one answering `--version` and `--list-gpu-arch`, one
+  answering `--query-gpu` - and runs the real binary with `PATH` pointing at that directory.
+  The same test body runs on `ubuntu-latest` and on `windows-latest`, so the `.exe` naming
+  that the shell-script fixtures could never exercise is now covered by the platform that
+  needs it.
+- **The whole answer is asserted, not one field**: the card from the driver, the toolkit
+  from the registry, the newest architecture that toolkit knows, `card_supported`, and
+  `selected` on a machine with nothing selected, plus the prose sentence matching the
+  document.
+
+### Changed
+
+- **Faking an executable is now a documented technique** in `docs/kb/testing.md`, because
+  the next Windows-shaped gap should not need the same discovery twice: a `.bat` renamed to
+  `.exe` is not a program, and compiling a stub is portable by construction.
+
 ## [0.41.0] - 2026-12-22
 
 **Objective:** Answer the card-versus-toolkit question on a machine where toolkits are installed and nothing is selected.

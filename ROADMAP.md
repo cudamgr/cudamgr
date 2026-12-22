@@ -40,6 +40,7 @@ The ten releases below are one arc: three commands a person runs when something 
 | 0.39.0 | Turn a pasted `nvcc` error into a cause and a fix, instead of a trip through the knowledge base | `tests/explain_test.rs`, six tests over the three known shapes, a file, stdin and an empty message |
 | 0.40.0 | Run the health check against NVIDIA's own toolkit on every upstream run | `upstream.yml` runs `verify --all` on Linux and Windows, and a dispatch run is green |
 | 0.41.0 | Answer the card-versus-toolkit question when toolkits are installed and nothing is selected | `tests/doctor_toolkit_test.rs`, two sandboxes with no active version |
+| 0.42.0 | Prove the card-versus-toolkit answer where the compiler is `nvcc.exe` | `tests/doctor_stub_test.rs` compiles its fakes with `rustc` and runs on `windows-latest` |
 
 ## Planned
 
@@ -49,7 +50,10 @@ An item leaves this table by shipping, not by being reworded.
 
 | Version | Objective | Done when |
 |---|---|---|
-| 0.42.0 | Prove the card-versus-toolkit checks in the `windows-latest` job, where the compiler is `nvcc.exe` | a Windows-gated test builds a fake `nvcc.exe` and asserts the `doctor` line, green on `windows-latest` |
+| 0.43.0 | Let `explain` give the MSVC answer with the toolset window in it, instead of "select an older compiler" | the parsed window from nvcc's own sentence reaches `explain`, tested over the message quoted in `toolchain-compatibility.md` |
+| 0.44.0 | Answer the card question for a toolkit the registry does not own, which is what most `apt` and NVIDIA-runfile users have | `doctor` names `/opt/cuda` and its newest architecture, with a sandbox whose registry is empty |
+| 0.45.0 | Say why `verify --all` skips a detected system toolkit, instead of leaving it out as if it passed | one line per registered and detected tree, with the reason for any it cannot check |
+| 0.46.0 | Hold `docs/kb/json-schema.md` to the documents the binary actually prints | a test that reads the field names from the page and finds each in a captured document |
 
 Two things are deliberately not on this list. A macOS build, because CUDA left macOS after
 10.2 and NVIDIA publishes nothing modern for it. And a compiler of our own: `nvcc` is
