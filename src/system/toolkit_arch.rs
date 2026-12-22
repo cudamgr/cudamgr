@@ -87,6 +87,13 @@ pub struct CardSupport {
     /// Whether the card is in the list. Absent when there is no card to compare.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub card_supported: Option<bool>,
+    /// Another installed toolkit that can build for the card, when this one cannot.
+    ///
+    /// The warning is only useful if the reader knows what to do next, and the answer is
+    /// often "you already have one that works". Filled by `doctor`, which is the command
+    /// that can see every installed version.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub suggestion: Option<String>,
 }
 
 impl CardSupport {
@@ -109,6 +116,7 @@ impl CardSupport {
             newest,
             count: entries.len(),
             card_supported,
+            suggestion: None,
         })
     }
 
@@ -125,11 +133,21 @@ impl CardSupport {
                 "✅ can build for this {card} card (newest it knows: {})",
                 self.newest
             )),
-            (Some(card), Some(false)) => Some(format!(
-                "⚠️  cannot build for this {card} card; the newest architecture it knows is {}. \
-                 A newer CUDA is the fix, and the host compiler is not involved",
-                self.newest
-            )),
+            (Some(card), Some(false)) => {
+                let next = match &self.suggestion {
+                    // A fix that is already on disk beats advice to download something.
+                    Some(version) => {
+                        format!(" {version} is installed and can: run `cudamgr use {version}`.")
+                    }
+                    None => " A newer CUDA is the fix, and the host compiler is not involved."
+                        .to_string(),
+                };
+                Some(format!(
+                    "⚠️  cannot build for this {card} card; the newest architecture it knows is \
+                     {}.{next}",
+                    self.newest
+                ))
+            }
             _ => None,
         }
     }
@@ -164,6 +182,7 @@ mod tests {
             newest: "compute_121".to_string(),
             count: 13,
             card_supported: Some(true),
+            suggestion: None,
         };
         let line = supported.sentence().expect("a card is known");
         assert!(line.contains("can build for this sm_75 card"), "{line}");
@@ -175,11 +194,28 @@ mod tests {
             newest: "compute_90".to_string(),
             count: 16,
             card_supported: Some(false),
+            suggestion: None,
         };
         let line = refused.sentence().expect("a card is known");
         assert!(line.contains("cannot build for this sm_120 card"), "{line}");
         assert!(line.contains("compute_90"), "{line}");
         assert!(line.contains("host compiler is not involved"), "{line}");
+        assert!(
+            !line.contains("cudamgr use"),
+            "nothing else is installed: {line}"
+        );
+
+        // The same warning, with a toolkit on disk that can do it.
+        let fixable = CardSupport {
+            suggestion: Some("13.5.1".to_string()),
+            ..refused.clone()
+        };
+        let line = fixable.sentence().expect("a card is known");
+        assert!(line.contains("run `cudamgr use 13.5.1`"), "{line}");
+        assert!(
+            !line.contains("host compiler is not involved"),
+            "the compiler is not the story when the fix is one command: {line}"
+        );
 
         let no_card = CardSupport {
             toolkit: "13.5.1".to_string(),
@@ -187,6 +223,7 @@ mod tests {
             newest: "compute_121".to_string(),
             count: 13,
             card_supported: None,
+            suggestion: None,
         };
         assert_eq!(no_card.sentence(), None, "a build host is not a verdict");
     }

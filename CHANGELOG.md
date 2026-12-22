@@ -6,6 +6,30 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.36.0] - 2026-12-22
+
+**Objective:** Turn the `doctor` warning about a card the selected toolkit cannot build for into the command that fixes it.
+
+### Added
+
+- **`doctor` names an installed toolkit that can build for the card.** The warning said
+  what was wrong and left the reader to work out what to do; the fix is often already on
+  disk. When the selected toolkit cannot build for the card, `doctor` reads the
+  architecture list of the other installed toolkits, newest first, and names the first one
+  that can: `11.8.0 ⚠️ cannot build for this sm_120 card; the newest architecture it knows
+  is compute_90. 13.5.1 is installed and can: run `cudamgr use 13.5.1`.`
+- **`suggestion` in `doctor --json`**, so a script can act on the same advice the sentence
+  gives. Absent when the selection works or when nothing installed can do better.
+- **One extra process, and only when it can help.** The other toolkits are inspected only
+  when the selected one failed and a card was read, so a healthy machine pays nothing for
+  this.
+
+### Changed
+
+- **The advice follows the evidence.** With a workable toolkit on disk the line ends in
+  one command; with nothing suitable installed it keeps the old sentence about a newer
+  CUDA and the host compiler, because that is what the reader has to do.
+
 ## [0.35.0] - 2026-12-22
 
 **Objective:** Answer "is every toolkit on this machine still good" with one command and one exit code.

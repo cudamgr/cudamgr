@@ -1317,6 +1317,15 @@ pub struct DoctorHandler {
     args: DoctorArgs,
 }
 
+/// The name the toolkit's compiler has on this platform.
+fn nvcc_name() -> &'static str {
+    if cfg!(windows) {
+        "nvcc.exe"
+    } else {
+        "nvcc"
+    }
+}
+
 impl DoctorHandler {
     pub fn new(args: DoctorArgs) -> Self {
         Self { args }
@@ -1362,6 +1371,9 @@ impl CommandHandler for DoctorHandler {
         // A registry that cannot resolve is not fatal: `doctor` gets run when
         // things are broken, so it must still report.
         let selected = resolve_active_version(None).await.ok().flatten();
+        // Needed by one question below: whether another *installed* toolkit knows the
+        // card. A registry that cannot be read costs a suggestion, nothing more.
+        let installed = VersionRegistry::load_or_create().await.ok();
         report.path_shadow = Some(match &selected {
             Some(resolved) => crate::system::path_shadow::inspect(
                 Some(&resolved.info.install_path.join("bin")),
@@ -1372,20 +1384,43 @@ impl CommandHandler for DoctorHandler {
         // Can the selected toolkit build for the card at all? The card comes from the
         // driver that was just read, and the list from the toolkit's own nvcc, so the
         // answer costs one process and arrives without a compiler.
+        let card = report
+            .system_info
+            .gpu
+            .as_ref()
+            .and_then(|gpu| gpu.compute_capability);
         report.toolkit_arch = selected.as_ref().and_then(|resolved| {
-            crate::system::toolkit_arch::CardSupport::inspect(
+            let mut support = crate::system::toolkit_arch::CardSupport::inspect(
                 &resolved.info.version,
-                &resolved
-                    .info
-                    .install_path
-                    .join("bin")
-                    .join(if cfg!(windows) { "nvcc.exe" } else { "nvcc" }),
-                report
-                    .system_info
-                    .gpu
-                    .as_ref()
-                    .and_then(|gpu| gpu.compute_capability),
-            )
+                &resolved.info.install_path.join("bin").join(nvcc_name()),
+                card,
+            )?;
+            // A warning is only worth printing if the reader can act on it, and the fix
+            // is often already on disk: another installed toolkit that knows this card.
+            // Reading its list costs one `nvcc --list-gpu-arch`, and only when the
+            // selected one cannot do the job.
+            if support.card_supported == Some(false) {
+                if let (Some(capability), Some(installed)) = (card, installed.as_ref()) {
+                    let mut others: Vec<_> = installed
+                        .versions
+                        .iter()
+                        .filter(|info| info.version != support.toolkit)
+                        .collect();
+                    others.sort_by_key(|info| std::cmp::Reverse(version_key(&info.version)));
+                    for other in others {
+                        let candidate = crate::system::toolkit_arch::CardSupport::inspect(
+                            &other.version,
+                            &other.install_path.join("bin").join(nvcc_name()),
+                            Some(capability),
+                        );
+                        if candidate.and_then(|c| c.card_supported) == Some(true) {
+                            support.suggestion = Some(other.version.clone());
+                            break;
+                        }
+                    }
+                }
+            }
+            Some(support)
         });
 
         // The runtime half. Same selection, a different variable, and a failure

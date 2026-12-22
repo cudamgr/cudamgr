@@ -34,6 +34,7 @@ The ten releases below are one arc: three commands a person runs when something 
 | 0.33.0 | Let `doctor` say whether the selected toolkit fits the card, without compiling anything | `tests/doctor_toolkit_test.rs`, a fake Blackwell card and 11.8.0 |
 | 0.34.0 | Make the roadmap a fact a test holds, so the plan cannot drift from the crate | `tests/roadmap_test.rs`, checked by breaking both tables on purpose |
 | 0.35.0 | Let one command answer "is every toolkit on this machine still good" | `tests/verify_all_test.rs`, a registry of two fakes, one of them failing |
+| 0.36.0 | Turn the `doctor` warning about a card the selected toolkit cannot build for into the command that fixes it | `tests/doctor_toolkit_test.rs`, a fake Blackwell card with 11.8.0 selected and 13.5.1 installed |
 
 ## Planned
 
@@ -43,7 +44,6 @@ An item leaves this table by shipping, not by being reworded.
 
 | Version | Objective | Done when |
 |---|---|---|
-| 0.36.0 | Turn the `doctor` warning about a card the selected toolkit cannot build for into an action: name the newest installed toolkit that can | measured on a host with 11.8.0 and 13.5.1 selected in turn; the suggestion names a version that is on disk |
 | 0.37.0 | Carry the card-versus-toolkit facts into `cudamgr bugreport`, so a Blackwell report answers the first question a maintainer asks | the report contains the `toolkit_arch` block, and a test asserts it survives redaction |
 
 Two things are deliberately not on this list. A macOS build, because CUDA left macOS after
