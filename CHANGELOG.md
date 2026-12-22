@@ -6,6 +6,36 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.31.0] - 2026-12-22
+
+**Objective:** Answer "can this toolkit build for my card at all" from the toolkit's own list, before a compiler or a download is involved.
+
+### Added
+
+- **An `arch` check in `verify`, measured from `nvcc --list-gpu-arch`.** A Blackwell
+  buyer with an 11.8.0 tree used to learn that the toolkit predates the card only when
+  a compile failed, and on this host GCC 16 also failed, so the two problems arrived
+  together. `verify 11.8.0 --arch sm_120` now answers without a host compiler and
+  without a GPU: `this nvcc lists 16 architectures and sm_120 is not one of them; the
+  newest it knows is compute_90`. The remedy says a newer CUDA is the fix, that
+  reinstalling the same version will not add the architecture, and that the host
+  compiler is not involved.
+- **The list is read, never tabulated.** "CUDA 12.8 is the first that knows sm_120"
+  goes stale the week a new card ships, so the number comes from the installed nvcc.
+  Where nvcc does not answer the flag, no `arch` line is printed at all: silence is not
+  evidence, and a fabricated pass would be worse than a missing line.
+- **`--arch` no longer requires `--compile`.** Whether a toolkit can build for a card
+  is a different question from whether this host's GCC can compile anything, and it is
+  answerable on a machine with no compiler at all. With `--compile` the flag is still
+  the `-arch` the kernel is built for.
+
+### Fixed
+
+- **Architectures are compared as versions, not as strings.** `sm_120` is 12.0 and
+  `sm_121` is 12.1, while `sm_90` is older than `sm_100`; string order calls `sm_90`
+  newer than `sm_100`. nvcc prints its own list out of order (`compute_107` comes after
+  `compute_121`), so the check sorts by the parsed pair and names the newest correctly.
+
 ## [0.30.0] - 2026-12-22
 
 **Objective:** Make `verify --compile` prove the toolkit against the card that is in the machine, and stop blaming the host compiler for an architecture nvcc has never heard of.

@@ -5,9 +5,14 @@
 //! compiler, which sent people to reinstall GCC for a CUDA problem.
 //!
 //! `--arch` is the flag that lets a machine compile for a card it does not
-//! have. These tests cover the part that needs no toolkit at all, so CI can
-//! hold the contract: a flag that cannot do anything is refused, and a typo is
-//! named rather than handed to nvcc.
+//! have, and from 0.31.0 it also asks the question on its own: whether this
+//! toolkit can build for that card at all, answered from the list nvcc
+//! publishes rather than from a table in the source.
+//!
+//! These tests need no toolkit: a fake tree answers `--version` and
+//! `--list-gpu-arch`, so CI holds the contract that a typo is named rather
+//! than handed to nvcc, that a card the toolkit does not list fails with the
+//! newest architecture it does know, and that silence produces no claim.
 
 use std::process::Command;
 
@@ -33,22 +38,71 @@ fn run(args: &[&str]) -> (String, String, bool) {
     )
 }
 
+/// `--arch` used to require `--compile`, which made "can this toolkit build for the
+/// card I am about to buy" unanswerable without a host compiler. Now it names the
+/// target for the arch check on its own, and the answer comes from nvcc's own list.
+#[cfg(unix)]
 #[test]
-fn arch_without_compile_is_refused_before_anything_runs() {
-    let (stdout, stderr, ok) = run(&["verify", "--arch", "sm_75"]);
-    assert!(!ok, "verify --arch alone should fail, stdout: {stdout}");
-    let text = format!("{stdout}{stderr}");
+fn the_arch_flag_answers_without_a_compiler() {
+    let toolkit = FakeToolkit::new(
+        "arch-alone",
+        "#!/bin/sh\ncase \"$1\" in\n  --version) echo 'Cuda compilation tools, release 11.8, V11.8.89' ;;\n  --list-gpu-arch) printf 'compute_75\\ncompute_86\\ncompute_90\\n' ;;\n  *) exit 0 ;;\nesac\n",
+    );
+    let (stdout, stderr, ok) = toolkit.run(&["verify", "11.8.0", "--arch", "sm_120", "--json"]);
+
     assert!(
-        text.contains("only applies with --compile"),
-        "the refusal has to say why: {text}"
+        !ok,
+        "a card this toolkit cannot build for should fail, stdout: {stdout}"
+    );
+    let value: serde_json::Value = serde_json::from_str(&stdout)
+        .unwrap_or_else(|e| panic!("stdout is one document ({e}): {stdout}"));
+    let data = &value["data"];
+    let arch = data["checks"]
+        .as_array()
+        .and_then(|checks| checks.iter().find(|check| check["name"] == "arch"))
+        .unwrap_or_else(|| panic!("the answer is a check: {stdout}"));
+    assert_eq!(arch["ok"], false, "{stdout}");
+    let detail = arch["detail"].as_str().unwrap_or_default();
+    assert!(
+        detail.contains("compute_90") && detail.contains("sm_120"),
+        "the detail names the card and the newest the toolkit knows: {detail}"
     );
     assert!(
-        text.contains("sm_75"),
-        "the refusal has to repeat the value it refused: {text}"
+        !data["checks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|check| check["name"] == "compile"),
+        "no compile was asked for, so none should be claimed: {stdout}"
     );
+    let remedy = data["remedy"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{stdout}"));
     assert!(
-        !stdout.contains('{'),
-        "a refusal is not a JSON document: {stdout}"
+        remedy.contains("11.8.0 cannot build for sm_120"),
+        "the remedy names both: {remedy}"
+    );
+    assert!(remedy.contains("host compiler is not involved"), "{remedy}");
+    assert!(
+        stderr.contains("did not pass verification"),
+        "the exit code and the error agree: {stderr}"
+    );
+}
+
+/// A card the toolkit does list is a pass, and the flag is what said which card.
+#[cfg(unix)]
+#[test]
+fn a_card_the_toolkit_knows_passes_the_arch_check() {
+    let toolkit = FakeToolkit::new(
+        "arch-known",
+        "#!/bin/sh\ncase \"$1\" in\n  --version) echo 'Cuda compilation tools, release 11.8, V11.8.89' ;;\n  --list-gpu-arch) printf 'compute_75\\ncompute_86\\ncompute_90\\n' ;;\n  *) exit 0 ;;\nesac\n",
+    );
+    let (stdout, stderr, ok) = toolkit.run(&["verify", "11.8.0", "--arch", "sm_75"]);
+
+    assert!(ok, "sm_75 is in the list, so this passes: {stdout}{stderr}");
+    assert!(
+        stdout.contains("arch") && stdout.contains("compute_90"),
+        "the line names what it consulted: {stdout}"
     );
 }
 

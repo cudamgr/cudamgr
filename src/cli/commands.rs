@@ -491,7 +491,8 @@ pub struct VerifyArgs {
     #[arg(long)]
     pub compile: bool,
 
-    /// Architecture to compile for, e.g. sm_75 (default: this machine's GPU)
+    /// Architecture to check, and to compile for with --compile,
+    /// e.g. sm_75 (default: this machine's GPU)
     #[arg(long, value_name = "ARCH")]
     pub arch: Option<String>,
 }
@@ -502,14 +503,10 @@ impl VerifyArgs {
             validate_version_string(version)?;
         }
         if let Some(arch) = &self.arch {
-            // Only meaningful with `--compile`; passing it alone would be a flag the
-            // user believes did something.
-            if !self.compile {
-                return Err(CudaMgrError::Cli(format!(
-                    "--arch {arch} only applies with --compile: it sets the -arch nvcc \
-                     is given for the test kernel."
-                )));
-            }
+            // Valid with or without `--compile`. On its own it asks whether this toolkit
+            // can build for that card at all, which nvcc answers from its own list and
+            // needs no host compiler for. With `--compile` it is also the `-arch` the
+            // kernel is built for.
             crate::install::verify::validate_arch(arch).map_err(CudaMgrError::Cli)?;
         }
         Ok(())
@@ -1123,7 +1120,10 @@ impl CommandHandler for AdoptHandler {
         // Prove what it is before claiming it. Adoption that trusts a directory name would
         // put a broken or mislabelled tree in front of `use`, `env` and every build after
         // that. This runs the same checks as `cudamgr verify`, without the optional compile.
-        let report = crate::install::verify::verify_tree(&version, &path, false, None);
+        // No target architecture here: adopting a tree for another machine is
+        // supported, and this command answers "is the tree intact", not "can this
+        // host's card be built for".
+        let report = crate::install::verify::verify_tree(&version, &path, false, None, None);
         if !report.ok() {
             let failures: Vec<String> = report
                 .checks
@@ -4214,6 +4214,9 @@ impl CommandHandler for VerifyHandler {
             &version,
             &path,
             self.args.compile,
+            arch.as_deref(),
+            // The same value, and it is not redundant: the check compares it against
+            // this nvcc's own list whether or not a compile was asked for.
             arch.as_deref(),
         );
 

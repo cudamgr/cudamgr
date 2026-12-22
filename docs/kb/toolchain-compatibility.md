@@ -293,8 +293,47 @@ cudamgr verify 12.6 --compile --arch sm_120
 ```
 
 It has to name an architecture (`sm_75`, `compute_75`, `sm_90a`); `75` and `sm75` are
-refused with the shape to copy instead of being handed to nvcc, and `--arch` without
-`--compile` is refused rather than silently ignored.
+refused with the shape to copy instead of being handed to nvcc.
+
+Since 0.31.0 it also works on its own, without `--compile`: whether a toolkit can build
+for a card at all is a separate question from whether this host's GCC can compile
+anything, and it has its own answer (next section).
+
+### The architecture list comes from nvcc, not from a table, as of 0.31.0
+
+"CUDA 12.8 is the first that knows `sm_120`" is a fact about a release this binary may
+never hear about, and a table in the source goes stale exactly when a new card ships. So
+`verify` asks the installed `nvcc --list-gpu-arch`, which needs no host compiler and no
+GPU, and compares the card against that list:
+
+```
+  ok       arch     sm_75 is one of the 13 architectures this nvcc lists (newest compute_121)
+```
+
+Measured on CUDA 13.5.1, whose list is thirteen entries from `compute_75` to
+`compute_121`. CUDA 11.8.0 lists sixteen, from `compute_35` to `compute_90`, and that is
+what a Blackwell buyer sees:
+
+```
+  FAIL     arch     this nvcc lists 16 architectures and sm_120 is not one of them; the newest it knows is compute_90
+
+error: CUDA 11.8.0 did not pass verification. 11.8.0 cannot build for sm_120. Its nvcc
+publishes a fixed list of architectures and that one is not in it, so a newer CUDA is
+the fix; reinstalling 11.8.0 will not add it, and the host compiler is not involved.
+```
+
+Three properties are on purpose:
+
+- **The check is required.** A toolkit that cannot build for the card in the machine is
+  not a working install for that machine, so the command fails rather than warning. On a
+  build host with no GPU there is nothing to compare, and the check is simply absent.
+- **Silence produces no claim.** If nvcc does not answer the flag, no `arch` line is
+  printed at all. A fabricated pass is worse than a missing line.
+- **Digits are a major and a minor, not a number.** `sm_120` is 12.0 and `sm_121` is
+  12.1, and `sm_90` sorts below `sm_100`. Sorting the strings would call `sm_90` newer
+  than `sm_100` and everything after that would be wrong. nvcc itself prints them out
+  of order (`compute_107` comes after `compute_121` in the 13.5.1 list), so sorting is
+  not optional.
 
 ### An architecture nvcc does not know is not a host-compiler problem
 
