@@ -38,6 +38,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Verified
 
+- `tests/gc_test.rs` pins the sandbox with `CUDAMGR_HOME`, which is the only seam that
+  moves the state root on Windows; the first CI run of this release failed there because
+  `HOME` does not, and three tests asserted on a document that was an error.
 - `tests/gc_test.rs`: a bare `gc` removes nothing and lists both categories; `--yes`
   reclaims exactly the orphan and the partial and keeps the registered tree; `--dry-run
   --yes` removes nothing; a second run finds nothing; and a tree held by a live

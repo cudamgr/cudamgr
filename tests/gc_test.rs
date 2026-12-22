@@ -38,9 +38,12 @@ impl Sandbox {
     }
 
     fn register(&self, version: &str, tree: &Path) {
+        // Backslashes escaped: a Windows path in a JSON string without escaping is not
+        // JSON, and the registry then fails to parse rather than failing the assertion
+        // that was meant to catch something else.
+        let install_path = tree.display().to_string().replace('\\', "\\\\");
         let body = format!(
-            r#"{{"versions":[{{"version":"{version}","install_path":"{}","is_active":true,"install_date":"2026-12-01T00:00:00Z","size_bytes":1}}],"active_version":"{version}"}}"#,
-            tree.display()
+            r#"{{"versions":[{{"version":"{version}","install_path":"{install_path}","is_active":true,"install_date":"2026-12-01T00:00:00Z","size_bytes":1}}],"active_version":"{version}"}}"#
         );
         std::fs::write(self.root().join("registry.json"), body).expect("registry");
     }
@@ -53,10 +56,14 @@ impl Sandbox {
     fn run(&self, args: &[&str]) -> Output {
         cudamgr()
             .args(args)
+            // `CUDAMGR_HOME` and not `HOME`: on Windows `dirs::home_dir()` reads the profile
+            // known folder, which no environment variable moves, so a `HOME` sandbox there
+            // would point this test at the runner's real profile. `CUDAMGR_HOME` is the
+            // documented seam and works on all three platforms.
+            .env("CUDAMGR_HOME", self.root())
             .env("HOME", &self.home)
             .env("USERPROFILE", &self.home)
             .env_remove("CUDAMGR_JSON")
-            .env_remove("CUDAMGR_HOME")
             .output()
             .expect("run cudamgr")
     }

@@ -153,6 +153,13 @@ produces a perfectly correct error document, and two probes that evening "found"
 missing `data` key which was really that refusal. Create the directory first, or set
 `CUDAMGR_HOME`, and a probe that reads `data` will mean what it says.
 
+**On Windows, a `HOME` sandbox does not move the state root.** `dirs::home_dir()` reads the
+profile known folder there, which no environment variable redirects, so a test that seeds
+`HOME` builds its fixture in one place and the binary looks in another. `CUDAMGR_HOME` is
+the documented seam and works on all three platforms; `tests/gc_test.rs` sets it and says
+why. This cost a `windows-latest` round trip on 22 December 2026: three `gc` tests asserted
+on a document that was an error, because the sandbox home was not the one being read.
+
 **The debug profile and the release profile are not the same program.** `cargo test`
 builds debug, and the shipped artifact is `--release` with fat LTO. `0.13.6` passed
 every test and shipped a broken-pipe fix that aborted with `SIGABRT`, because
