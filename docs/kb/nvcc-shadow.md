@@ -43,6 +43,10 @@ missing line.
 
 ## Where it surfaces
 
+- `cudamgr use` prints the warning immediately after it switches (0.19.0), and
+  `use --json` carries the same `path_shadow` object. The moment of selection is
+  the cheapest moment to fix it, and a diagnostic command someone may never run
+  is not where this should first appear.
 - `cudamgr current` prints `Runs <path> (<release>)` in the column under `Path`,
   and the warning when there is one. The `PATH` line no longer says "active in
   this shell" when another `nvcc` comes first.

@@ -184,3 +184,42 @@ fn doctor_reports_the_same_resolution() {
         sandbox.system_bin.join("nvcc").display().to_string()
     );
 }
+
+#[test]
+fn use_warns_at_the_moment_of_selection_not_only_in_a_diagnostic() {
+    let sandbox = Sandbox::new("use-warns");
+    // Both directories in `PATH`, the system one first: the selection is
+    // present and still loses, which is the case the warning exists for.
+    let output = sandbox.run(
+        &["use", "12.6"],
+        &[&sandbox.system_bin, &sandbox.selected_bin],
+    );
+    let text = String::from_utf8_lossy(&output.stdout);
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        text.contains("instead of the selected 12.6.3"),
+        "the person who just selected the version is the one who can fix it: {text}"
+    );
+}
+
+#[test]
+fn the_use_document_carries_the_same_shadow_as_current() {
+    let sandbox = Sandbox::new("use-json");
+    let output = sandbox.run(
+        &["use", "12.6", "--json"],
+        &[&sandbox.system_bin, &sandbox.selected_bin],
+    );
+    let data = &document(&output)["data"];
+
+    assert_eq!(data["shell_changed"], false);
+    assert_eq!(
+        data["path_shadow"]["resolved"],
+        sandbox.system_bin.join("nvcc").display().to_string()
+    );
+    assert_eq!(data["path_shadow"]["active_on_path"], true);
+}

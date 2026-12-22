@@ -6,6 +6,32 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-22
+
+**Objective:** Say that a shell will not run the version you just selected, at the moment you select it.
+
+### Added
+
+- **`cudamgr use` warns when the shell will still run another `nvcc`.** 0.18.0
+  taught `current` and `doctor` to name the winner in `PATH`, but those are
+  commands a user runs when they already suspect something. The person who just
+  typed `use 12.6` is the one who can fix it in one line, and they are looking
+  at the output. The warning names both `nvcc`s and where to move the line.
+
+- **`use --json` carries `path_shadow`**, the same object `current` and `doctor`
+  emit, computed after the registry write so it describes the new selection. The
+  prose warning routes through `outln!`, so it goes to stderr in JSON mode and
+  the document stays parsable.
+
+### Verified
+
+- Sandbox with a stand-in system toolkit ahead of an adopted 12.6.3 tree:
+  `cudamgr use 12.6` printed `Active CUDA version is now 12.6.3` and then
+  `Your shell runs /var/tmp/sh18sys/bin/nvcc (13.0) instead of the selected
+  12.6.3`, followed by the existing shell instructions, which are the fix.
+- `tests/shadow_test.rs` grew two cases: the warning at `use` time, and the
+  `path_shadow` object in the `use` document, now six tests over the orders.
+
 ## [0.18.0] - 2026-12-22
 
 **Objective:** Name the `nvcc` your shell actually runs, and say so when it is not the one you selected.

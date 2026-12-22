@@ -2639,6 +2639,9 @@ impl CommandHandler for UseHandler {
                 /// The parent shell was not modified. This is the field that stops a
                 /// script from believing `use` exported anything.
                 shell_changed: bool,
+                /// Which `nvcc` a shell would reach after this selection. Same
+                /// shape as `current`, so a caller reads one schema.
+                path_shadow: crate::system::path_shadow::PathShadow,
             }
 
             crate::cli::json::emit(
@@ -2648,6 +2651,10 @@ impl CommandHandler for UseHandler {
                     path: version_info.install_path.display().to_string(),
                     nvcc_present: nvcc_path.exists(),
                     shell_changed: false,
+                    path_shadow: crate::system::path_shadow::inspect(
+                        Some(&bin_path),
+                        Some(&version_info.version),
+                    ),
                 },
             )?;
             return Ok(());
@@ -2668,6 +2675,17 @@ impl CommandHandler for UseHandler {
         ));
         println!("  {}", version_info.install_path.display());
         println!();
+
+        // Warn here, at the moment of selection. `current` and `doctor` say the
+        // same thing, but the person who just chose 12.6 is the one who can fix
+        // it in one line, and a diagnostic command they may never run is not
+        // where this should first appear.
+        let shadow =
+            crate::system::path_shadow::inspect(Some(&bin_path), Some(&version_info.version));
+        if let Some(note) = shadow.note() {
+            OutputFormatter::warning(&note);
+            println!();
+        }
 
         // A CLI cannot mutate its parent shell, so be explicit about what did
         // and did not happen instead of claiming a PATH change we did not make.

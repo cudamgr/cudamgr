@@ -375,12 +375,18 @@ unknown driver is not a verdict.
 
 ### `use`
 
-`{ version, path, nvcc_present, shell_changed }`.
+`{ version, path, nvcc_present, shell_changed, path_shadow }`.
 
 `shell_changed` is always `false`, and it is in the document on purpose: a child process
 cannot export into its parent shell, and a script that reads this cannot be left believing
 `use` changed its environment. `nvcc_present: false` describes a tree that is registered but
 damaged, which `install --force` repairs.
+
+`path_shadow` (0.19.0) is the same object `current` carries, with one difference that matters
+here: it is computed after the registry write, so it describes what a shell would reach with
+the new selection in place. `use` prints the warning at the moment of selection, because the
+person who just chose the version is the one who can fix it in one line. The prose line goes
+through `outln!`, so in `--json` mode it lands on stderr and the document stays parsable.
 
 ## Commands not yet covered
 
