@@ -1,0 +1,36 @@
+name: verify-release
+
+# Everything a published release has to pass, run against the release itself.
+#
+# The release workflow publishes; this one checks the published thing from the
+# outside, the way a user reaches it: the API's asset list, the signature with the
+# public key in this repository, every checksum, and then the binary actually
+# starting and printing a document.
+#
+# Not part of `CI`, for the same reason `windows-binary` is not: it verifies a
+# release, and releases are immutable. A red run here means a published release is
+# wrong, which is worth a notification, not a blocked pull request.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to verify, for example v0.21.0. Empty means the latest."
+        required: false
+        default: ""
+  schedule:
+    - cron: "0 6 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  published-release:
+    name: the published release, from the outside
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Signed, checksummed, and the binary runs
+        env:
+          TAG: ${{ inputs.tag }}
+        run: ./scripts/verify-release.sh ${TAG:+"$TAG"}

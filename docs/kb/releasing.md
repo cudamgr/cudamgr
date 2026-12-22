@@ -155,34 +155,77 @@ a release by hand without installing anything first.
 
 ## Post-release verification
 
-Run these in order after the workflow finishes; each line says what a healthy release
-prints. The expected strings marked *measured* are from the v0.1.1 verification run on
-Arch x86_64, 2026-12-19; the rest are derived from the code cited beside them.
+The four commands that used to stand here were pasted and read by hand after
+every release. They are now one command, `scripts/verify-release.sh [tag]`, which
+runs the same checks in the same order and exits non-zero on the first failure.
+It was written from those commands after 0.21.0, so 0.21.0 is the first release it
+was run against rather than the first release audited only by it:
 
-```sh
-# 1. The release is public and complete. Expect isDraft=false, 10 assets.
-gh release view v0.7.0 --json isDraft,assets
+```console
+$ ./scripts/verify-release.sh v0.21.0
+release state                  published
+asset set                      10 files, as expected
+signature                      SHA256SUMS verifies against the release key
+checksum                       cudamgr-x86_64-unknown-linux-gnu
+checksum                       cudamgr-x86_64-unknown-linux-gnu.tar.gz
+checksum                       cudamgr-x86_64-unknown-linux-musl
+checksum                       cudamgr-x86_64-unknown-linux-musl.tar.gz
+checksum                       cudamgr-aarch64-unknown-linux-musl
+checksum                       cudamgr-aarch64-unknown-linux-musl.tar.gz
+checksum                       cudamgr-x86_64-pc-windows-msvc.exe
+checksum                       cudamgr-x86_64-pc-windows-msvc.zip
+version                        cudamgr 0.21.0
+doctor --json                  one envelope
+list --json                    ok
+install.sh                     resolves to v0.21.0
 
-# 2. Anonymous download works. Expect 200; 404 means it is still a draft.
-curl -s -o /dev/null -w '%{http_code}\n' -L \
-  https://github.com/cudamgr/cudamgr/releases/download/v0.1.1/cudamgr-x86_64-unknown-linux-musl
-
-# 3. Checksums verify. Expect eight "OK" lines and exit 0.
-sha256sum -c SHA256SUMS
-
-# 4. The signature verifies against the key in the repository. Expect "Verified Successfully".
-gh release download v0.7.0 -p SHA256SUMS -p SHA256SUMS.sig
-openssl pkeyutl -verify -pubin -inkey release-keys/cudamgr-release.pem \
-  -rawin -in SHA256SUMS -sigfile SHA256SUMS.sig
+v0.21.0 passes every check: signed, checksummed, and the binary runs.
 ```
 
+Checksums prove the bytes are the ones signed. They say nothing about whether
+the thing starts, which is the failure a signature cannot see: 0.5.6 was signed
+and would not launch on a machine without the VC++ redistributable. So the script
+also runs the asset for this host and requires `--version` to name the tag, one
+`doctor --json` envelope (two would mean a human line escaped onto stdout), and
+`ok: true` from `list --json`. `install.sh` is checked only when the tag is the
+newest release, because an older tag is correctly not what the installer serves.
+
+### It has been seen to fail
+
+A gate nobody has watched fail is a gate nobody knows works. Two paths are
+deterministic and both are exercised in CI (`ci.yml`, job `installers`):
+
+```console
+# a signature this project did not make (CUDAMGR_SUMS_DIR is the fixture hook)
+$ CUDAMGR_SUMS_DIR=/tmp/fake ./scripts/verify-release.sh v0.0.1
+signature                      <invalid>  <-- the sums are not the ones this project signed
+1 check(s) failed for v0.0.1.
+
+# a tag that is not a tag
+$ ./scripts/verify-release.sh not-a-tag
+error: tag must look like v1.2.3, got: not-a-tag
+```
+
+CI also runs `bash -n` over `scripts/*.sh`, so a syntax error in any of them
+fails a push rather than the one scheduled run that needed the script. The real
+check runs weekly and on demand: `.github/workflows/verify-release.yml`, against
+whatever `/releases/latest` points at. It is not part of `CI` for the same reason
+`windows-binary` is not: it verifies a release, releases are immutable, and a red
+run there means a published release is wrong, which is worth a notification
+rather than a blocked pull request.
+
+### The part that is still manual
+
+An install, because that is a 1 GB download and belongs in the first-run audit
+rather than a nightly gate.
+
 ```sh
-# 5. Install from scratch, isolated from your real profile.
+# Install from scratch, isolated from your real profile.
 export HOME=/var/tmp/cm-verify/home XDG_DATA_HOME=/var/tmp/cm-verify/xdg-data
 curl -fsSL https://raw.githubusercontent.com/cudamgr/cudamgr/main/install.sh | sh
-# Expect: "Downloading cudamgr v0.1.1 (x86_64-unknown-linux-musl)..."
+# Expect: "Downloading cudamgr v<tag> (x86_64-unknown-linux-musl)..."
 #         "Verifying checksum..."
-#         "Installed cudamgr v0.1.1 to /var/tmp/cm-verify/home/.local/bin/cudamgr"
+#         "Installed cudamgr v<tag> to /var/tmp/cm-verify/home/.local/bin/cudamgr"
 
 cudamgr --version            # Expect: cudamgr <the version you just cut>
 readelf -d ~/.local/bin/cudamgr | grep NEEDED   # Expect: nothing (musl build only)
@@ -198,9 +241,10 @@ v0.1.1 run printed `unknown-linux-gnu` because it predates that change
 linkage only holds for the musl artifact, the gnu one is dynamically linked by design
 (`CUDAMGR_LIBC=gnu`).
 
-If step 1 or 2 fails, stop: nothing downstream is worth checking. If step 4 installs
-the *previous* version, the release was published after `/releases/latest` was cached or
-it was drafted, re-run step 2 before believing anything else.
+If the script fails at `release state` or `checksum`, stop: nothing downstream is
+worth checking. If the install serves the *previous* version, the release was
+published after `/releases/latest` was cached or it was drafted, re-run the script
+before believing anything else.
 
 ## The two rules that bit us
 
