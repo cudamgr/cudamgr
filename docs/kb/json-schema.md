@@ -424,10 +424,22 @@ The three optional fields are about the compile check, and all three are **absen
 
 ### `explain`
 
-`{ kind, matched, cause, fix }`. `kind` is one of `architecture`, `host_compiler`,
-`no_host_compiler`, `other`, the same names `verify` uses, so a script can treat a pasted
-error and a real verification the same way. `matched` is false for `other`: the command
-then quotes the text and points at `bugreport`, rather than inventing a cause.
+`{ kind, matched, cause, fix, window? }`. `kind` is one of `architecture`,
+`host_compiler`, `no_host_compiler`, `other`, the same names `verify` uses, so a script can
+treat a pasted error and a real verification the same way. `matched` is false for `other`:
+the command then quotes the text and points at `bugreport`, rather than inventing a cause.
+
+`window` is the MSVC build range nvcc stated in the message it was given, `"19.20 and
+19.44"`, and it is **absent** rather than null when nvcc did not state one. Absent, because
+a script asking for the window has to be able to tell "nvcc did not say" from an answer it
+can print. It only appears for `host_compiler`:
+
+```console
+$ cudamgr explain "error: unsupported Microsoft Visual Studio version! Only the versions \
+between 2017 and 2022 (build versions 19.20 and 19.44) are supported!" --json \
+  | jq '.data | {kind, window}'
+{"kind": "host_compiler", "window": "19.20 and 19.44"}
+```
 
 A message this version does not know is **not** a failure: the exit code stays 0 so the
 command can be called on every line of a build log. Only an empty message is refused,

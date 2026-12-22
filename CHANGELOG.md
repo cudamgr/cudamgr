@@ -6,6 +6,37 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.43.0] - 2026-12-22
+
+**Objective:** Give `explain` the MSVC answer with the toolset window in it, instead of "select an older compiler".
+
+### Added
+
+- **`explain` reads the MSVC window out of nvcc's own sentence.** The most common Windows
+  compile failure is a Visual Studio newer than the toolkit accepts, and nvcc states the
+  range it does accept inside the error: "Only the versions between 2017 and 2022 (build
+  versions 19.20 and 19.44) are supported". That window is now a field in the document and a
+  line in the prose, parsed by the same function `verify --compile` uses, so the two cannot
+  quote different numbers from one message.
+- **`window` in `explain --json`**, absent rather than null when nvcc did not state one, so a
+  script can tell "nvcc did not say" from an answer.
+
+### Changed
+
+- **The fix for a host compiler nvcc refused now depends on which compiler it is.** An MSVC
+  that is too new is fixed by selecting a toolset that is already installed beside it
+  (`vcvars64.bat -vcvars_ver=<version>`), and a GCC that is too new is fixed with `-ccbin`
+  and an older gcc. One sentence for both, written for Linux, used to be printed on Windows.
+- **`verify`'s remedy for that failure is platform neutral for the same reason**: it said
+  "an older g++ or a newer CUDA" on a machine where g++ had nothing to do with it.
+
+### Fixed
+
+- **`explain` now classifies nvcc's MSVC refusal at all.** The classifier knew the GNU
+  sentence and the "unsupported host compiler version" line but not "unsupported Microsoft
+  Visual Studio version", so pasting the Windows failure got "this does not match a failure
+  this version knows" while `verify --compile` recognised the very same text.
+
 ## [0.42.0] - 2026-12-22
 
 **Objective:** Prove the card-versus-toolkit answer on Windows, where the compiler is `nvcc.exe`, instead of trusting that the code paths which name it are right.

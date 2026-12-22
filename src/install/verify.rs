@@ -116,46 +116,142 @@ pub fn target_from(
 pub struct Explanation {
     pub kind: CompileFailure,
     pub cause: &'static str,
-    pub fix: &'static str,
+    /// What to do about it. Owned, because the MSVC answer quotes the window nvcc stated
+    /// inside its own error, and that window is different for every toolkit.
+    pub fix: String,
+    /// The MSVC build window nvcc stated, `19.20 and 19.44`, when the message carried
+    /// one. Absent when nvcc did not say, which is most of the time for GNU.
+    pub window: Option<String>,
+}
+
+/// Which host compiler a message is about, when the message says so.
+///
+/// The two families need opposite instructions about the same failure: an MSVC that is
+/// too new is fixed by selecting a toolset that is already installed beside it, and a GCC
+/// that is too new is fixed by installing an older one or pointing `-ccbin` at it. The
+/// old single sentence ("select an older compiler") was written for Linux and printed on
+/// Windows, where the compiler is not something you select from `PATH` at all.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HostFamily {
+    Msvc,
+    Gnu,
+    /// A host compiler failed and the message does not say which one.
+    Unknown,
+}
+
+/// Read the family from nvcc's own words. `cl.exe` counts, because that is the name the
+/// Windows message uses and a person pastes the whole line.
+pub fn host_family(message: &str) -> HostFamily {
+    let lower = message.to_ascii_lowercase();
+    if lower.contains("microsoft visual studio")
+        || lower.contains("build versions ")
+        || lower.contains("cl.exe")
+        || lower.contains("msvc")
+        // The windowless one. Linux nvcc refuses a GCC with "unsupported GNU version", so
+        // this sentence is the MSVC refusal with no range in it, and `verify` has treated it
+        // that way since 0.38.0. Two commands answering one message differently is the thing
+        // this function exists to prevent.
+        || lower.contains("unsupported host compiler version")
+    {
+        return HostFamily::Msvc;
+    }
+    if lower.contains("gnu version") || lower.contains("gcc") || lower.contains("clang") {
+        return HostFamily::Gnu;
+    }
+    HostFamily::Unknown
+}
+
+/// The MSVC build window nvcc states in its own error, `19.20 and 19.44`.
+///
+/// nvcc writes it as "Only the versions between 2017 and 2022 (build versions 19.20 and
+/// 19.44) are supported!". One parser, because `verify --compile` and `explain` have to
+/// quote the same window from the same sentence.
+pub fn msvc_window(message: &str) -> Option<String> {
+    message
+        .split("build versions ")
+        .nth(1)
+        .and_then(|rest| rest.split(')').next())
+        .map(|rest| rest.trim().to_string())
+        .filter(|rest| rest.contains(" and "))
 }
 
 /// Turn an `nvcc` failure into a cause and a fix, using the same classification `verify`
 /// uses so the two cannot disagree about what a message means.
 pub fn explain_compile_error(message: &str) -> Explanation {
     let kind = classify_compile_failure(message);
-    match kind {
-        CompileFailure::Architecture => Explanation {
-            kind,
-            cause: "nvcc does not know that architecture: the toolkit was released before \
-                    the card it was asked for.",
-            fix: "Install a newer CUDA, or drop --arch and let cudamgr read the GPU with \
-                  `cudamgr verify <version> --compile`. `nvcc --list-gpu-arch` prints what \
-                  this toolkit does know.",
+    let window = msvc_window(message);
+    let fix = match kind {
+        CompileFailure::Architecture => "Install a newer CUDA, or drop --arch and let \
+             cudamgr read the GPU with `cudamgr verify <version> --compile`. \
+             `nvcc --list-gpu-arch` prints what this toolkit does know."
+            .to_string(),
+        CompileFailure::HostCompiler => host_compiler_fix(host_family(message), window.as_deref()),
+        CompileFailure::NoHostCompiler => if cfg!(windows) {
+            "Open a Developer Command Prompt, or run vcvars64.bat, and try again."
+        } else {
+            "Install gcc or g++, or put the compiler you want on PATH."
+        }
+        .to_string(),
+        CompileFailure::Other => "`cudamgr verify <version> --compile` reproduces it with \
+             the machine attached, and `cudamgr bugreport` collects what a maintainer needs."
+            .to_string(),
+    };
+    Explanation {
+        kind,
+        cause: match kind {
+            CompileFailure::Architecture => {
+                "nvcc does not know that architecture: the toolkit was released before the \
+                 card it was asked for."
+            }
+            CompileFailure::HostCompiler => {
+                "nvcc reached the host compiler and refused it: it is outside the versions \
+                 this toolkit accepts."
+            }
+            CompileFailure::NoHostCompiler => {
+                "nvcc found no host compiler to run, so nothing was compiled and the toolkit \
+                 is not implicated."
+            }
+            CompileFailure::Other => {
+                "this does not match a failure this version knows, so it is quoted rather \
+                 than diagnosed."
+            }
         },
-        CompileFailure::HostCompiler => Explanation {
-            kind,
-            cause: "nvcc reached the host compiler and refused it: it is outside the \
-                    versions this toolkit accepts.",
-            fix: "Select an older compiler, or install a newer CUDA. \
-                  `-allow-unsupported-compiler` overrides nvcc's check at your own risk.",
+        fix,
+        window: if kind == CompileFailure::HostCompiler {
+            window
+        } else {
+            None
         },
-        CompileFailure::NoHostCompiler => Explanation {
-            kind,
-            cause: "nvcc found no host compiler to run, so nothing was compiled and the \
-                    toolkit is not implicated.",
-            fix: if cfg!(windows) {
-                "Open a Developer Command Prompt, or run vcvars64.bat, and try again."
-            } else {
-                "Install gcc or g++, or put the compiler you want on PATH."
-            },
-        },
-        CompileFailure::Other => Explanation {
-            kind,
-            cause: "this does not match a failure this version knows, so it is quoted \
-                    rather than diagnosed.",
-            fix: "`cudamgr verify <version> --compile` reproduces it with the machine \
-                  attached, and `cudamgr bugreport` collects what a maintainer needs.",
-        },
+    }
+}
+
+/// The fix for a host compiler nvcc refused, which depends on which compiler it is.
+///
+/// The window matters when nvcc states one, because the answer is then a command with a
+/// version in it: `vcvars64.bat -vcvars_ver=14.44.35207` passes nvcc's check on the image
+/// this was measured on, and "install an older compiler" sends the reader to download
+/// something that is already in `C:\Program Files\Microsoft Visual Studio`.
+fn host_compiler_fix(family: HostFamily, window: Option<&str>) -> String {
+    let allow = "-allow-unsupported-compiler overrides nvcc's check at your own risk.";
+    match (family, window) {
+        (HostFamily::Msvc, Some(window)) => format!(
+            "nvcc supports MSVC build {window}. A toolset inside that window is usually \
+             installed beside the new one: open a Developer Prompt that selects it, or run \
+             `vcvars64.bat -vcvars_ver=<version>` before retrying. {allow}"
+        ),
+        (HostFamily::Msvc, None) => format!(
+            "This toolkit accepts an older MSVC than the one installed, and selecting one \
+             is the fix, not downloading anything: run `vcvars64.bat -vcvars_ver=<version>` \
+             for a toolset the toolkit accepts before retrying. {allow}"
+        ),
+        (HostFamily::Gnu, _) => format!(
+            "Install an older gcc or clang that this toolkit accepts and point nvcc at it \
+             with `-ccbin /path/to/older/gcc`, or install a newer CUDA. {allow}"
+        ),
+        (HostFamily::Unknown, _) => format!(
+            "Use a host compiler this toolkit accepts (an older gcc with `-ccbin` on Linux, a \
+             Developer Prompt toolset on Windows), or install a newer CUDA. {allow}"
+        ),
     }
 }
 
@@ -232,7 +328,7 @@ impl VerifyReport {
                     self.version
                 ),
                 Some(CompileFailure::HostCompiler) => format!(
-                    "The toolkit is installed and its files are present. The host compiler is what failed, so an older g++ or a newer CUDA is the fix; reinstalling {} will not change either.",
+                    "The toolkit is installed and its files are present. The host compiler is what failed, so a compiler this toolkit accepts (a Developer Prompt toolset on Windows, `-ccbin` with an older gcc on Linux) or a newer CUDA is the fix; reinstalling {} will not change either.",
                     self.version
                 ),
                 _ => "The toolkit is installed and its files are present, and the compile \
@@ -374,12 +470,7 @@ fn explain_compile_failure(stderr: &str, host: Option<&str>) -> String {
         // "Only the versions between 2017 and 2022 (build versions 19.20 and 19.44) are
         // supported!". A toolset inside that window is usually already installed beside
         // the new one, so the fix is to select it, not to install anything.
-        let window = stderr
-            .split("build versions ")
-            .nth(1)
-            .and_then(|rest| rest.split(')').next())
-            .map(|rest| rest.trim().to_string())
-            .filter(|rest| rest.contains(" and "));
+        let window = msvc_window(stderr);
 
         return match window {
             Some(window) => format!(
@@ -512,6 +603,13 @@ fn classify_compile_failure(message: &str) -> CompileFailure {
         || lower.contains("host compiler")
         || lower.contains("is too new for this toolkit")
         || lower.contains("is older than cuda")
+        // nvcc's MSVC refusal, in its own words. It was missing from this classifier until
+        // 0.43.0, so `explain` answered a Windows user who pasted the most common Windows
+        // compile failure with "this does not match a failure this version knows", while
+        // `verify --compile` recognised the very same sentence. One classifier, and it now
+        // covers both families of host compiler.
+        || lower.contains("unsupported microsoft visual studio version")
+        || lower.contains("unsupported host compiler version")
     {
         return CompileFailure::HostCompiler;
     }
@@ -1390,7 +1488,16 @@ esac
             compile_failure: Some(CompileFailure::HostCompiler),
             ..base.clone()
         };
-        assert!(host.remedy().contains("older g++"), "{}", host.remedy());
+        // The host-compiler remedy cannot say "older g++" any more: since 0.43.0 this
+        // sentence is reached on Windows too, where the fix is a toolset and not a g++, and
+        // a remedy written for one platform is how the MSVC answer went wrong in the first
+        // place.
+        assert!(
+            host.remedy().contains("Developer Prompt toolset"),
+            "{}",
+            host.remedy()
+        );
+        assert!(host.remedy().contains("-ccbin"), "{}", host.remedy());
 
         let other = VerifyReport {
             compile_failure: Some(CompileFailure::Other),

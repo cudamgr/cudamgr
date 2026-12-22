@@ -171,3 +171,104 @@ fn the_json_document_carries_the_kind_and_both_sentences() {
         "{stdout}"
     );
 }
+
+/// The message `docs/kb/toolchain-compatibility.md` quotes, which is the most common
+/// Windows compile failure there is, and the answer used to be the Linux one.
+///
+/// nvcc states the window it accepts inside its own error. On a `windows-latest` image the
+/// default toolset is 14.52 and `vcvars64.bat -vcvars_ver=14.44.35207` compiles the same
+/// kernel, so "select an older compiler" sent the reader to download something that was
+/// already installed in `C:\Program Files\Microsoft Visual Studio`. The window is now read
+/// from the message, printed as its own field, and the fix is the command that selects a
+/// toolset inside it.
+#[test]
+fn an_msvc_that_is_too_new_gets_the_toolset_window_and_the_command() {
+    let message = "kernel.cu\nerror: unsupported Microsoft Visual Studio version! Only the \
+versions between 2017 and 2022 (build versions 19.20 and 19.44) are supported! The nvcc \
+flag '-allow-unsupported-compiler' can be used to override this version check.\n";
+    let (stdout, stderr, ok) = run(&["explain", message]);
+
+    assert!(ok, "{stdout}{stderr}");
+    assert!(stdout.contains("classified as host_compiler"), "{stdout}");
+    assert!(
+        stdout.contains("window: 19.20 and 19.44"),
+        "nvcc said the window, so the answer has to repeat it: {stdout}"
+    );
+    assert!(
+        stdout.contains("vcvars64.bat -vcvars_ver="),
+        "and the fix has to be the command that selects a toolset inside it: {stdout}"
+    );
+    assert!(
+        !stdout.contains("Select an older compiler"),
+        "the Linux answer on a Windows failure is how this went wrong: {stdout}"
+    );
+    assert!(
+        !stdout.contains("Install gcc"),
+        "there is no gcc on the machine this message came from: {stdout}"
+    );
+}
+
+/// The document carries the window, and only when nvcc stated one.
+#[test]
+fn the_json_document_names_the_window_and_omits_it_when_there_is_none() {
+    let with_window = "error: unsupported Microsoft Visual Studio version! Only the versions \
+between 2017 and 2022 (build versions 19.20 and 19.44) are supported!";
+    let (stdout, stderr, ok) = run(&["explain", with_window, "--json"]);
+    assert!(ok, "{stdout}{stderr}");
+    let value: serde_json::Value =
+        serde_json::from_str(&stdout).unwrap_or_else(|e| panic!("one document ({e}): {stdout}"));
+    let data = &value["data"];
+    assert_eq!(data["kind"], "host_compiler", "{stdout}");
+    assert_eq!(data["window"], "19.20 and 19.44", "{stdout}");
+    assert!(
+        data["fix"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("vcvars64.bat"),
+        "{stdout}"
+    );
+
+    // The same failure without a stated window: the field is absent, not null, so a script
+    // can tell "nvcc did not say" from an answer.
+    let without = "nvcc fatal   : Unsupported host compiler version. Please check the host \
+compiler version support.";
+    let (stdout, stderr, ok) = run(&["explain", without, "--json"]);
+    assert!(ok, "{stdout}{stderr}");
+    let value: serde_json::Value =
+        serde_json::from_str(&stdout).unwrap_or_else(|e| panic!("one document ({e}): {stdout}"));
+    assert_eq!(value["data"]["kind"], "host_compiler", "{stdout}");
+    assert!(
+        value["data"].get("window").is_none(),
+        "an invented window is worse than a missing one: {stdout}"
+    );
+    assert!(
+        value["data"]["fix"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("vcvars64.bat"),
+        "the Windows answer survives without a window: {stdout}"
+    );
+}
+
+/// A GCC that is too new keeps the GCC answer: installing an older one beside it and
+/// pointing `-ccbin` at it is the fix, and `vcvars64.bat` would be nonsense here.
+#[test]
+fn a_gcc_that_is_too_new_keeps_the_gcc_answer() {
+    let (stdout, stderr, ok) = run(&[
+        "explain",
+        "error: #error -- unsupported GNU version! gcc versions later than 13 are not \
+supported! The nvcc flag '-allow-unsupported-compiler' can be used to override.",
+    ]);
+
+    assert!(ok, "{stdout}{stderr}");
+    assert!(stdout.contains("classified as host_compiler"), "{stdout}");
+    assert!(stdout.contains("-ccbin"), "{stdout}");
+    assert!(
+        !stdout.contains("vcvars64.bat"),
+        "the Windows command cannot help a gcc: {stdout}"
+    );
+    assert!(
+        !stdout.contains("window:"),
+        "GNU states a version, not a window: {stdout}"
+    );
+}

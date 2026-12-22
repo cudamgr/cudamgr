@@ -3312,15 +3312,19 @@ impl CommandHandler for ExplainHandler {
         let matched = explanation.kind != crate::install::verify::CompileFailure::Other;
 
         if crate::cli::json::enabled() {
-            crate::cli::json::emit(
-                "explain",
-                serde_json::json!({
-                    "kind": kind,
-                    "matched": matched,
-                    "cause": explanation.cause,
-                    "fix": explanation.fix,
-                }),
-            )?;
+            // The window is absent rather than null when nvcc did not state one: a script
+            // asking `window != null` should get "nvcc did not say", not a field that looks
+            // like an answer.
+            let mut document = serde_json::json!({
+                "kind": kind,
+                "matched": matched,
+                "cause": explanation.cause,
+                "fix": explanation.fix,
+            });
+            if let Some(window) = &explanation.window {
+                document["window"] = serde_json::json!(window);
+            }
+            crate::cli::json::emit("explain", document)?;
             // A message this version does not know is not a failure of the command: the
             // answer is "here is the text, and here is where to take it". Exit stays 0 so
             // a script can call this on every line of a build log.
@@ -3333,6 +3337,9 @@ impl CommandHandler for ExplainHandler {
         }
         println!();
         println!("  cause: {}", explanation.cause);
+        if let Some(window) = &explanation.window {
+            println!("  window: {window} (nvcc's own limit, from the message above)");
+        }
         println!("  fix:   {}", explanation.fix);
         if matched {
             OutputFormatter::info(&format!("classified as {kind}"));

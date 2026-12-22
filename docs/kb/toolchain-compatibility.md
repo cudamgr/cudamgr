@@ -431,6 +431,12 @@ between 2017 and 2022 (build versions 19.20 and 19.44) are supported". `verify -
 parses that sentence and repeats it, because "install an older compiler" is wrong advice for
 a machine that already has one installed side by side: the fix is to select it.
 
+`cudamgr explain` parses the same sentence with the same function, `msvc_window`, and prints
+the window as its own field, so a pasted error gets the answer the compile check would have
+given. Until 0.43.0 it got the Linux sentence instead, and the classifier did not recognise
+the message at all: the most common Windows compile failure was answered with "this does not
+match a failure this version knows".
+
 ```
 Microsoft (R) C/C++ Optimizing Compiler Version 19.52.37032 for x64 is newer than this
 toolkit accepts. nvcc supports an older MSVC than the one installed; select it with
@@ -450,7 +456,7 @@ nvcc's own words rather than inventing a cause.
 | `src/system/compiler.rs` | Detects gcc/clang/MSVC, parses versions, and turns (compiler version, CUDA line) into a verdict: supported, too old, too new for that line, or above what was measured |
 | `src/system/glibc.rs` | Reads the host libc, applies the 2.41 threshold, and explains it |
 | `src/system/report.rs` | `judge_against_the_cuda_line` sets `compiler.is_compatible` from the driver's ceiling, then turns all three gates into the warnings and the `--json` fields above |
-| `src/install/verify.rs` | The post-install proof: runs `nvcc`, checks the header and runtime, and compiles a kernel with `--compile`. On Windows it reads the `cl` banner and, when nvcc refuses that compiler, names the build window nvcc itself states and the `vcvars64.bat -vcvars_ver` command that selects one inside it |
+| `src/install/verify.rs` | The post-install proof: runs `nvcc`, checks the header and runtime, and compiles a kernel with `--compile`. On Windows it reads the `cl` banner and, when nvcc refuses that compiler, names the build window nvcc itself states and the `vcvars64.bat -vcvars_ver` command that selects one inside it. `msvc_window`, `host_family` and `classify_compile_failure` are shared with `explain`, so a pasted error and a real compile cannot be told different stories |
 
 `src/system/glibc.rs` carries the same measurement table in its module docs and
 asserts it in tests, so changing the threshold means changing a test that quotes
