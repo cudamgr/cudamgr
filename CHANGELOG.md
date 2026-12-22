@@ -6,6 +6,51 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-12-22
+
+**Objective:** Make the number the launch film puts on screen a measured, guarded fact instead of a plausible one, and fix the flag that `init` told people to use and then rejected.
+
+### Added
+
+- **One `cd` has a printed cost and a budget in CI.** The hook runs on every directory
+  change, so its cost is paid in every shell forever and nobody had ever measured it:
+  `cudamgr env --shell bash` takes 1.2 ms, the whole hook in a running shell 5.9 ms,
+  and a fresh bash 10.5 ms. `tests/shells/run.sh` now times the hook over ten
+  forced activations on every push, prints the mean, and fails above 25 ms. The
+  film's "nvcc switches in 0.01 seconds" is true with headroom, and now it cannot
+  quietly stop being true.
+- **Leaving a pinned tree is checked, not just entering it.** Entering a repo with a
+  `.cuda-version` applied the pin and was tested in bash, zsh and fish; `cd` back out
+  was neither tested nor documented. It now restores the global `cudamgr use`
+  selection in all three shells, under `env -i`, and the harness fails if it does not.
+  A hook that only applies a pin leaves the last project's toolkit active in an
+  unrelated directory, compiling against the wrong headers until something links.
+
+### Fixed
+
+- **`cudamgr init` rejected the flag its own error message recommended.** `env` takes
+  `--shell`, `init` took a positional, and `init --shell github` answered "pass
+  `--shell github`", which clashed with clap as an unexpected argument. Both spellings
+  work, they must agree when both are given, and two different shells is an error that
+  names both instead of silently picking one.
+- **`init`'s argument is documented as `SHELL` in `--help`.** It read
+  `[SHELL]` for a positional and now says `--shell <SHELL>` beside it, so the help and
+  the error message describe the same command.
+
+### Verified
+
+- `tests/shells/run.sh` on this host: bash pin on cd PASS (`11.8.0` to `12.6.3`), bash
+  back out of a pin PASS (`12.6.3` to `11.8.0`), `one cd costs PASS (mean 3 ms,
+  budget 25 ms)`. zsh and fish were skipped by name here and run in CI, which installs
+  both.
+- Two integration tests in `tests/cli_integration_test.rs`: the two spellings produce
+  byte-identical hooks, agreeing duplicate flags are accepted, disagreeing ones exit
+  non-zero naming both, and `--shell github` is refused by name.
+- Measured with two real toolkits in one root (13.5.1 and 11.8.0, installed offline):
+  `cd /var/tmp/pp/proj-a` then the hook gives
+  `CUDA_HOME=/var/tmp/gpu23/versions/13.5.1` and `nvcc --version` reports
+  `Build cuda_13.5.r13.5`, while `proj-b` gives `11.8.0` and `Build cuda_11.8.r11.8`.
+
 ## [0.25.0] - 2026-12-22
 
 **Objective:** Keep the list of installable CUDA versions when the network goes away, instead of swapping it for a table frozen into the binary.

@@ -587,14 +587,46 @@ impl CompletionsArgs {
 #[derive(clap::Args)]
 pub struct InitArgs {
     /// Shell to generate a hook for [default: detected]
+    #[arg(value_name = "SHELL")]
     shell: Option<String>,
+
+    /// Shell to generate a hook for, the same spelling `env` uses
+    ///
+    /// `init` took the shell as a positional only while `env` took `--shell`, and
+    /// the message `init` prints for `github` tells the reader to pass `--shell`.
+    /// Following that advice produced "unexpected argument '--shell' found", from
+    /// the command whose own message recommended it.
+    #[arg(long = "shell", value_name = "SHELL")]
+    shell_flag: Option<String>,
 }
 
 impl InitArgs {
-    pub fn validate(&self) -> CudaMgrResult<()> {
-        if let Some(shell) = &self.shell {
-            crate::config::session::Shell::parse(shell)?;
+    /// The shell asked for, from either spelling.
+    ///
+    /// Both at once is not an error when they agree, and is one when they do not,
+    /// because silently preferring either would activate the wrong dialect in a
+    /// script that says what it wants twice.
+    pub fn shell(&self) -> CudaMgrResult<Option<String>> {
+        match (&self.shell, &self.shell_flag) {
+            (Some(positional), Some(flag)) => {
+                if crate::config::session::Shell::parse(positional)?
+                    == crate::config::session::Shell::parse(flag)?
+                {
+                    Ok(Some(positional.clone()))
+                } else {
+                    Err(CudaMgrError::Cli(format!(
+                        "Two shells were given: '{positional}' as an argument and '{flag}' as \
+                         --shell. Pass one."
+                    )))
+                }
+            }
+            (Some(shell), None) | (None, Some(shell)) => Ok(Some(shell.clone())),
+            (None, None) => Ok(None),
         }
+    }
+
+    pub fn validate(&self) -> CudaMgrResult<()> {
+        self.shell()?;
         Ok(())
     }
 }
@@ -3221,8 +3253,8 @@ impl InitHandler {
 #[async_trait]
 impl CommandHandler for InitHandler {
     async fn execute(&self) -> CudaMgrResult<()> {
-        let shell = match &self.args.shell {
-            Some(name) => crate::config::session::Shell::parse(name)?,
+        let shell = match self.args.shell()? {
+            Some(name) => crate::config::session::Shell::parse(&name)?,
             None => crate::config::session::Shell::detect(),
         };
         // `--shell github` is an env-file format, not a shell with a `cd` hook.

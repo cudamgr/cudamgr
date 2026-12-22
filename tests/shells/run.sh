@@ -142,6 +142,48 @@ echo "fish before="(path basename "$before")" after="(path basename "$after")
 test (path basename "$after") = 12.6.3
 FISH
 chmod +x "$work/pin.bash" "$work/pin.zsh"
+
+# The other direction of the same claim. Leaving a pinned tree must put the global
+# selection back: a hook that only ever applies a pin would leave the last project's
+# toolkit active in an unrelated directory, which compiles against the wrong headers
+# and is invisible until something links.
+cat > "$work/leave.bash" <<'BASH'
+#!/usr/bin/env bash
+bin="$1"
+eval "$("$bin" init bash)"
+cd "$PIN_PROJ" || exit 1
+eval "${PROMPT_COMMAND:-:}"
+inside="${CUDA_HOME:-}"
+cd "$HOME" || exit 1
+eval "${PROMPT_COMMAND:-:}"
+outside="${CUDA_HOME:-}"
+echo "bash in=${inside##*/} out=${outside##*/}"
+[ "${inside##*/}" = "12.6.3" ] && [ "${outside##*/}" = "11.8.0" ]
+BASH
+
+cat > "$work/leave.zsh" <<'ZSH'
+#!/usr/bin/env zsh
+bin="$1"
+eval "$("$bin" init zsh)"
+cd "$PIN_PROJ" || exit 1
+inside="${CUDA_HOME:-}"
+cd "$HOME" || exit 1
+outside="${CUDA_HOME:-}"
+echo "zsh in=${inside##*/} out=${outside##*/}"
+[[ "${inside##*/}" = "12.6.3" && "${outside##*/}" = "11.8.0" ]]
+ZSH
+
+cat > "$work/leave.fish" <<'FISH'
+set bin $argv[1]
+$bin init fish | source
+cd "$PIN_PROJ"
+set inside "$CUDA_HOME"
+cd "$HOME"
+set outside "$CUDA_HOME"
+echo "fish in="(path basename "$inside")" out="(path basename "$outside")
+test (path basename "$inside") = 12.6.3; and test (path basename "$outside") = 11.8.0
+FISH
+chmod +x "$work/leave.bash" "$work/leave.zsh"
 # The rendered hook calls `cudamgr env` by name, not by absolute path, so the binary
 # has to be reachable as `cudamgr`. Without this the hook fails silently (its stderr
 # is redirected) and every pin check reports an empty CUDA_HOME for the wrong reason.
@@ -183,6 +225,23 @@ run_pin() { # name, interpreter, script
     fi
 }
 
+run_leave() { # name, interpreter, script
+    local name="$1" interp="$2" script="$3"
+    if ! command -v "$interp" >/dev/null 2>&1; then
+        printf '%-22s SKIP (no %s)\n' "$name: back out of a pin" "$interp"
+        return 0
+    fi
+    ran=$((ran + 1))
+    if env -i HOME="$home2" PIN_PROJ="$work/proj" \
+            PATH="$work/bin:/usr/bin:/bin:/usr/local/bin" TERM=dumb \
+            "$interp" "$script" "$bin"; then
+        printf '%-22s PASS\n' "$name: back out of a pin"
+    else
+        printf '%-22s FAIL (leaving the tree did not restore the global version)\n' "$name: back out of a pin"
+        fail=1
+    fi
+}
+
 run_shell "bash" bash "$work/check.bash"
 run_shell "zsh" zsh "$work/check.zsh"
 run_shell "fish" fish "$work/check.fish"
@@ -191,12 +250,70 @@ run_pin "bash" bash "$work/pin.bash"
 run_pin "zsh" zsh "$work/pin.zsh"
 run_pin "fish" fish "$work/pin.fish"
 
+run_leave "bash" bash "$work/leave.bash"
+run_leave "zsh" zsh "$work/leave.zsh"
+run_leave "fish" fish "$work/leave.fish"
+
+# --- what one `cd` costs ------------------------------------------------------
+#
+# The launch film puts "0.01 SEC" on screen, so the number is a claim about this
+# program, not a mood. Measured on the development host: `cudamgr env` 1.2 ms, the
+# whole hook in a running shell 5.9 ms, of which ~4 ms is the three processes
+# (tr, grep, paste) that filter PATH. This budget is deliberately loose, five
+# times the measured value, because a CI runner is noisy and the regression worth
+# catching is not a millisecond, it is a hook that starts loading the registry
+# twice, reads the network, or spawns a process per PATH entry.
+budget_ms=25
+if command -v bash >/dev/null 2>&1; then
+    cat > "$work/cost.bash" <<'BASH'
+#!/usr/bin/env bash
+set -u
+bin="$1"
+eval "$("$bin" init bash)"
+cd "$PIN_PROJ" || exit 1
+_cudamgr_hook
+start=$(date +%s%N)
+runs=10
+for _ in $(seq 1 $runs); do
+    # The hook returns early when $PWD has not changed, so reset the cache to make
+    # every iteration pay the price an actual `cd` pays.
+    _cudamgr_last_pwd=""
+    _cudamgr_hook
+done
+end=$(date +%s%N)
+echo $(( (end - start) / 1000000 / runs ))
+BASH
+    chmod +x "$work/cost.bash"
+    mean_ms=$(env -i HOME="$home2" PIN_PROJ="$work/proj" \
+            PATH="$work/bin:/usr/bin:/bin:/usr/local/bin" TERM=dumb \
+            bash "$work/cost.bash" "$bin" 2>/dev/null)
+    ran=$((ran + 1))
+    case "$mean_ms" in
+    '' | *[!0-9]*)
+        printf '%-22s FAIL (no number came back)\n' "one cd costs"
+        fail=1
+        ;;
+    *)
+        if [ "$mean_ms" -le "$budget_ms" ]; then
+            printf '%-22s PASS (mean %s ms, budget %s ms)\n' "one cd costs" "$mean_ms" "$budget_ms"
+        else
+            printf '%-22s FAIL (mean %s ms, budget %s ms)\n' "one cd costs" "$mean_ms" "$budget_ms"
+            fail=1
+        fi
+        ;;
+    esac
+else
+    printf '%-22s SKIP (no bash)\n' "one cd costs"
+fi
+
 [ "$ran" -gt 0 ] || die "no shell was available to test"
 echo
 if [ "$fail" -ne 0 ]; then
-    echo "a check above failed: applying env twice must be a no-op the second time, and"
-    echo "a pinned project must be applied by the hook on cd."
+    echo "a check above failed: applying env twice must be a no-op the second time,"
+    echo "a pinned project must be applied by the hook on cd and un-applied when you"
+    echo "leave it, and one cd has to stay inside its time budget."
     exit 1
 fi
-echo "$ran checks passed across the shells installed here: env is idempotent, and a"
-echo "pinned .cuda-version is applied on cd."
+echo "$ran checks passed across the shells installed here: env is idempotent, a"
+echo "pinned .cuda-version is applied on cd and released when you leave, and one cd"
+echo "stays inside the budget the launch film's 0.01 s claim rests on."

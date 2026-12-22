@@ -142,6 +142,38 @@ for two minor releases; `powershell_hook_has_no_posix_redirection` asserted on s
 and passed the whole time. The reason it could not be seen here is that nobody on this
 project opens PowerShell, which is exactly why the parse now runs in CI on every push.
 
+## What one `cd` costs
+
+The hook runs on `PROMPT_COMMAND`, on `chpwd`, and on `--on-variable PWD`, so its cost is
+paid at every directory change, in every shell, forever. Measured on the development host
+(Arch x86_64, release build, warm page cache, 30 to 40 runs each):
+
+| What was measured | Median |
+|---|---|
+| `cudamgr env --shell bash` on its own | 1.2 ms |
+| the whole hook in a running shell, including the `eval` | 5.9 ms |
+| a fresh `bash` that sources the hook and runs it once | 10.5 ms |
+
+The difference between the first two rows is the activation snippet's `tr`, `grep` and
+`paste`, about 4 ms of process spawning per activation. It is not a bug, and it is not
+free either: it is why the number on the launch film ("cd into any repo, nvcc switches in
+0.01 seconds") is true with headroom rather than by luck. `tests/shells/run.sh` measures
+the hook on every push and fails above 25 ms, a budget five times the measured value,
+because the regression worth catching is not a millisecond: it is a hook that starts
+loading the registry twice, reads the network, or spawns one process per `PATH` entry.
+
+Two directions have to work, not one. Entering a pinned tree applies the pin, and
+**leaving** it restores the global `cudamgr use` selection. A hook that only applies would
+leave the last project's toolkit active in an unrelated directory, which compiles against
+the wrong headers and stays invisible until something links. Both directions are checked
+in bash, zsh and fish with `env -i`, so the check cannot borrow the developer's own PATH.
+
+`cudamgr init` takes the shell as a positional (`init bash`) and now also as `--shell bash`,
+the spelling `env` always used. Before 0.26.0 the message `init --shell github` printed
+told the reader to pass `--shell`, which `init` then rejected as an unexpected argument:
+advice from the command that owned the flag, in the one spelling it did not accept. Two
+different shells in one command is an error naming both rather than a silent winner.
+
 ## Why it must be safe to evaluate twice
 
 `PROMPT_COMMAND` runs before every prompt, `chpwd` on every change, and users paste

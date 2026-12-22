@@ -138,7 +138,7 @@ write, it says so and points at `install.sh`.
 | `cudamgr env [<version>]` | Print shell code that activates a version. `eval "$(cudamgr env)"` |
 | `cudamgr env --shell github` | `KEY=value` lines for `$GITHUB_ENV` instead of shell code |
 | `cudamgr current` | Which version is active, where it came from, and which `nvcc` wins in `PATH` |
-| `cudamgr init [shell]` | Print the shell hook for bash, zsh, fish or PowerShell |
+| `cudamgr init [shell]` | Print the shell hook for bash, zsh, fish or PowerShell (`--shell bash` works too) |
 | `cudamgr list` | Installed versions (including system-detected ones) |
 | `cudamgr list --available` | Versions available to install, with the driver ceiling and a note on any version this driver cannot run |
 | `cudamgr verify <version>` | Prove an installed tree works: `nvcc`, header, runtime, whether this driver can run it, and `--compile` to build a kernel |

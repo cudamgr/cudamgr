@@ -760,3 +760,53 @@ fn tensorrt_remove_deletes_the_recorded_files_and_nothing_else() {
 
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// The hook's shell can be named either way, and naming it twice is not a coin flip.
+///
+/// `env` takes `--shell`, `init` took a positional, and `init`'s own error for
+/// `github` told the reader to pass `--shell`. Doing that failed with "unexpected
+/// argument '--shell' found", so the message recommended the one spelling the
+/// command did not accept. Both spellings work now, and disagreeing is an error
+/// rather than a silent choice of one.
+#[test]
+fn init_takes_the_shell_as_a_flag_or_an_argument() {
+    let flag = run(&["init", "--shell", "bash"]);
+    assert!(flag.status.success(), "{}", stderr_of(&flag));
+    assert!(
+        stdout_of(&flag).contains("_cudamgr_hook"),
+        "a bash hook came back: {}",
+        stdout_of(&flag)
+    );
+
+    let positional = run(&["init", "bash"]);
+    assert!(positional.status.success(), "{}", stderr_of(&positional));
+    assert_eq!(
+        stdout_of(&flag),
+        stdout_of(&positional),
+        "the two spellings have to produce the same hook"
+    );
+
+    let agreeing = run(&["init", "bash", "--shell", "bash"]);
+    assert!(agreeing.status.success(), "{}", stderr_of(&agreeing));
+
+    let disagreeing = run(&["init", "bash", "--shell", "zsh"]);
+    assert!(
+        !disagreeing.status.success(),
+        "two different shells cannot both be honoured: {}",
+        stdout_of(&disagreeing)
+    );
+    let text = format!("{}{}", stdout_of(&disagreeing), stderr_of(&disagreeing));
+    assert!(text.contains("Two shells were given"), "{text}");
+}
+
+/// The advice `init --shell github` prints is a real sentence about a real flag now.
+#[test]
+fn init_rejects_the_github_dialect_by_name() {
+    let output = run(&["init", "--shell", "github"]);
+    assert!(!output.status.success(), "{}", stdout_of(&output));
+    let text = format!("{}{}", stdout_of(&output), stderr_of(&output));
+    assert!(
+        text.contains("has no shell hook"),
+        "says why, not just that: {text}"
+    );
+}

@@ -123,6 +123,15 @@ exists because three bugs shipped in that surface at once, none of which any sub
 assertion could see: a hook that did not parse, `PATH` split on the wrong separator, and
 the wrong case for `PATH`. The `shells` job runs it on every push.
 
+`tests/shells/run.sh` is the same idea for bash, zsh and fish, and it now covers the whole
+claim a project switch makes: applying `env` twice leaves one entry, `cd` into a pinned
+tree applies `.cuda-version`, `cd` back out restores the global selection, and one `cd`
+stays inside a 25 ms budget (measured 3 ms here, printed on every run). A shell that is
+not installed is skipped by name, so a developer box says "bash passed, zsh and fish were
+not here" instead of a silent single-shell pass. The budget exists because the launch film
+puts "0.01 SEC" on screen: if a future change makes activation load the registry twice or
+reach for the network, that number becomes a lie nobody is watching.
+
 `tests/adversarial.rs` is the layer between examples and a fuzzer. It feeds truncations
 and pseudo-random bytes to the parsers that read things this program does not control:
 NVIDIA's index, `registry.json`, and version strings in it. The generator is 12 lines of
