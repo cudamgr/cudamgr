@@ -3204,6 +3204,10 @@ impl ListHandler {
         struct Available {
             version: String,
             min_driver: Option<String>,
+            /// `Some(false)` when the driver detected here cannot run this
+            /// version. `None` when there is no driver or the table has no
+            /// range for it, which is not the same answer as `Some(true)`.
+            runnable: Option<bool>,
         }
 
         #[derive(Serialize)]
@@ -3215,6 +3219,11 @@ impl ListHandler {
             available: Option<Vec<Available>>,
             #[serde(skip_serializing_if = "Option::is_none")]
             available_source: Option<&'static str>,
+            /// The driver detected here, and the newest CUDA line it runs.
+            #[serde(skip_serializing_if = "Option::is_none")]
+            driver: Option<String>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            driver_max_cuda: Option<String>,
         }
 
         let registry = VersionRegistry::load_or_create().await?;
@@ -3278,11 +3287,22 @@ impl ListHandler {
             .into_iter()
             .collect();
 
+        let driver_version = crate::system::driver::DriverInfo::detect()
+            .ok()
+            .flatten()
+            .map(|info| info.version);
+        let driver_max_cuda = driver_version
+            .as_deref()
+            .and_then(|driver| REGISTRY.get_max_cuda_version(driver));
+
         let available_entries = available_source.map(|_| {
             available_versions
                 .into_iter()
                 .map(|version| Available {
                     min_driver: minimums.get(&version).cloned(),
+                    runnable: REGISTRY
+                        .driver_support(&version, driver_version.as_deref())
+                        .adequate,
                     version,
                 })
                 .collect::<Vec<_>>()
@@ -3296,6 +3316,8 @@ impl ListHandler {
                 detected: detected_entries,
                 available: available_entries,
                 available_source,
+                driver_max_cuda,
+                driver: driver_version,
             },
         )
     }
@@ -3308,6 +3330,23 @@ impl ListHandler {
     /// falls back to the built-in compatibility registry when offline.
     async fn list_available(verbose: &bool) -> CudaMgrResult<()> {
         OutputFormatter::section("Available CUDA versions (installable)");
+
+        // This list is read before a download, which is the last moment the
+        // driver question is free. After 3 GB and an extraction, the same fact
+        // arrives as a run time error from a program that compiled fine.
+        let driver_version = crate::system::driver::DriverInfo::detect()
+            .ok()
+            .flatten()
+            .map(|info| info.version);
+        if let Some(version) = &driver_version {
+            match REGISTRY.get_max_cuda_version(version) {
+                Some(ceiling) => {
+                    println!("  Driver: NVIDIA {} runs CUDA up to {}", version, ceiling)
+                }
+                None => println!("  Driver: NVIDIA {} (newer than this table)", version),
+            }
+            println!();
+        }
 
         let client = crate::install::downloader::build_client()?;
         let (versions, source, fallback_cause) =
@@ -3337,18 +3376,28 @@ impl ListHandler {
                 .available_cuda_versions_with_min_driver()
                 .into_iter()
                 .collect();
-            println!("  {:<12} Min. driver", "Version");
-            println!("  {}", "─".repeat(28));
+            println!("  {:<12} {:<14} This driver", "Version", "Min. driver");
+            println!("  {}", "─".repeat(44));
             for version in &versions {
                 let driver = known
                     .get(version)
                     .cloned()
                     .unwrap_or_else(|| "not recorded".to_string());
-                println!("  {:<12} {}", version, driver);
+                let support = REGISTRY.driver_support(version, driver_version.as_deref());
+                println!(
+                    "  {:<12} {:<14} {}",
+                    version,
+                    driver,
+                    crate::system::compatibility::availability_cell(&support)
+                );
             }
         } else {
             for version in &versions {
-                println!("  {}", version);
+                let support = REGISTRY.driver_support(version, driver_version.as_deref());
+                match crate::system::compatibility::availability_note(&support) {
+                    Some(note) => println!("  {:<8} {}", version, note),
+                    None => println!("  {}", version),
+                }
             }
         }
 

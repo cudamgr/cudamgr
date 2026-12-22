@@ -481,6 +481,29 @@ pub fn driver_check(support: &DriverSupport, cuda: &str) -> (bool, String) {
     }
 }
 
+/// The short marker `list --available` appends to a version this driver cannot run.
+///
+/// The list is read before a download, and that is the only moment the answer is
+/// free: after 3 GB and an extraction, the same fact arrives as a run time error
+/// from a program that compiled fine. Silence when the toolkit is fine, so a
+/// healthy machine sees a list of versions and nothing else.
+pub fn availability_note(support: &DriverSupport) -> Option<&'static str> {
+    match support.adequate {
+        Some(false) => Some("needs a newer driver"),
+        _ => None,
+    }
+}
+
+/// The verbose column: three answers, not two, because a missing driver is not a
+/// verdict about the version.
+pub fn availability_cell(support: &DriverSupport) -> &'static str {
+    match support.adequate {
+        Some(true) => "ok",
+        Some(false) => "needs a newer driver",
+        None => "unknown",
+    }
+}
+
 /// The sentence `install` prints when the driver cannot run the toolkit, if it cannot.
 pub fn driver_support_warning(support: &DriverSupport, cuda: &str) -> Option<String> {
     if !support.is_known_problem() {
@@ -599,6 +622,23 @@ mod tests {
         assert_eq!(support.adequate, None);
         assert!(driver_support_warning(&support, "13.5.1").is_none());
         assert_eq!(support.installed, None);
+    }
+
+    #[test]
+    fn the_available_marker_is_silent_for_everything_but_a_known_problem() {
+        // The list is a list. A marker on every line is noise, and a marker on
+        // a line nobody could judge would be a claim we cannot support.
+        let runnable = REGISTRY.driver_support("13.0.1", Some("620.85.02"));
+        assert_eq!(availability_note(&runnable), None);
+        assert_eq!(availability_cell(&runnable), "ok");
+
+        let too_new = REGISTRY.driver_support("13.5.1", Some("580.65.06"));
+        assert_eq!(availability_note(&too_new), Some("needs a newer driver"));
+        assert_eq!(availability_cell(&too_new), "needs a newer driver");
+
+        let unknown = REGISTRY.driver_support("13.5.1", None);
+        assert_eq!(availability_note(&unknown), None);
+        assert_eq!(availability_cell(&unknown), "unknown");
     }
 
     #[test]

@@ -150,9 +150,19 @@ data:
   active: "12.6" | null
   installed[]  { version, path, active, nvcc_present, size_bytes }   # cudamgr-managed
   detected[]   { version, path, active, managed_by_cudamgr }         # found on this machine
-  available[]  { version, min_driver }        # only with --available
+  available[]  { version, min_driver, runnable }   # only with --available
   available_source: "nvidia-index" | "builtin-registry"
+  driver: "580.65.06" | absent                     # only with --available
+  driver_max_cuda: "13.0" | absent                 # only with --available
 ```
+
+`runnable` (0.20.0) is three-valued and the distinction matters. `false` means the
+driver detected on this machine is documented to run only up to an older CUDA line, so
+the toolkit installs and every program using it fails at run time. `true` is the same
+table saying the opposite. `null` means nobody could judge: no driver in this process
+(every container and build machine) or a driver newer than the embedded table. Reading
+`null` as `true` is how a CI job ends up asserting something it never checked.
+`driver` and `driver_max_cuda` are the two facts the marker is derived from.
 
 `installed[]` and `detected[]` are separate on purpose: `detected[]` includes
 `/opt/cuda`, conda toolkits, and anything else on the box, and a tool must not

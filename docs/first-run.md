@@ -170,6 +170,7 @@ driver in a container at all.
 | `GCC 16.2.1 is newer than CUDA 12.x supports (max GCC 13)` | The host compiler is outside the band `nvcc` accepts | Install `g++-13`, then pass `nvcc -ccbin g++-13`, or build in a container |
 | `unsupported Microsoft Visual Studio version` | The MSVC is newer than the toolkit accepts | Select an older toolset: `vcvars64.bat -vcvars_ver=14.44` before running the command |
 | A version is not in `list --available` | It predates the built-in registry | `cudamgr doctor --update-registry` refreshes it |
+| `list --available` marks a version `needs a newer driver` | The toolkit would install, and its programs would fail at run time with "CUDA driver version is insufficient" | Pick a version at or below the ceiling printed at the top of the list, or upgrade the driver |
 | `list --available` says it fell back offline | The registry could not be fetched, usually a proxy | The line names the proxy it tried; see [network.md](kb/network.md) |
 | Install aborts with a write error | The destination is not writable | Nothing to fix: `cudamgr` installs under `~/.cudamgr`, so a read-only `$HOME` is the cause |
 | `nvcc` still points at the old toolkit | The shell was not activated, or a system CUDA is earlier in `PATH` | `eval "$(cudamgr env)"` in this shell; `cudamgr current` names the `nvcc` that wins, and `cudamgr doctor` says which line to move |

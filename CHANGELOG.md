@@ -6,6 +6,41 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-22
+
+**Objective:** Answer the driver question at the moment a version is chosen, not after the download.
+
+### Added
+
+- **`list --available` names the driver ceiling and marks what it cannot run.** The
+  list is what a user reads to choose, and it said nothing about the machine
+  reading it. A version beyond the driver used to be discovered the expensive
+  way: 1 to 3 GB downloaded, extracted, and then a program that compiled fine
+  died with "CUDA driver version is insufficient for CUDA runtime version". The
+  list now opens with `Driver: NVIDIA 580.65.06 runs CUDA up to 13.0` and appends
+  `needs a newer driver` to the versions above it. Versions below the ceiling are
+  left alone, because a marker on every line is noise, not information.
+
+- **`list --available --verbose` gained a `This driver` column**, with `ok`,
+  `needs a newer driver` and `unknown` side by side with the minimum driver. The
+  three-way answer is deliberate: a missing driver is not a verdict about the
+  version.
+
+- **`driver`, `driver_max_cuda` and per-version `runnable` in `list --json`**,
+  additive, with `runnable: null` when nobody could judge. `null` is not `true`.
+
+### Verified
+
+- Real host, driver 620.85.02 supporting CUDA 13.5: the list opens with that
+  ceiling and no version is marked.
+- With a stand-in `nvidia-smi` reporting 580.65.06 / CUDA 13.0, every version
+  from 13.1 up is marked and 13.0 and below are not.
+- `tests/available_test.rs`: three end-to-end cases over the stand-in driver, the
+  ceiling line, the marker boundary at exactly the ceiling, and the JSON field.
+  The verbose table is checked separately.
+- One unit test over the helpers covering all three answers, including that an
+  unjudgeable version produces no marker and no claim.
+
 ## [0.19.0] - 2026-12-22
 
 **Objective:** Say that a shell will not run the version you just selected, at the moment you select it.
