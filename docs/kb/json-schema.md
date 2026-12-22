@@ -421,6 +421,22 @@ The three optional fields are about the compile check, and all three are **absen
   because JSON mode is read by people in CI logs, and the prose branch that prints it is
   the branch that does not run there.
 
+### `verify --all`
+
+`{ ok, count, failed, toolkits: [<the document above>] }`. The summary comes first because
+it is what a script gates on: `ok` is true only when every toolkit passed, `failed` names
+the versions that did not, in the order they were checked, and `toolkits` holds the same
+per-version shape `verify <version> --json` emits, newest first.
+
+```console
+$ cudamgr verify --all --arch sm_75 --json | jq '.data | {ok, failed}'
+{"ok": false, "failed": ["11.8.0"]}
+```
+
+An empty registry is an error, not an empty list: "nothing to check" and "everything is
+fine" are different answers, and a script that cannot tell them apart reports health it
+never measured.
+
 Two booleans because there are two questions. `ok` is the tree: it is what decides the exit
 code, and a failed required check fails the command. `runnable` is the host: it is false
 when the `driver` check fails, which happens when this machine's driver cannot run that CUDA

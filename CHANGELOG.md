@@ -6,6 +6,31 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.35.0] - 2026-12-22
+
+**Objective:** Answer "is every toolkit on this machine still good" with one command and one exit code.
+
+### Added
+
+- **`verify --all`.** After a driver update, or on a workstation someone inherited, the
+  question is not about one version, and answering it meant running `verify` three times
+  and reading three screens while the exit code told the story of whichever run came
+  last. One line per toolkit, newest first, and the first required failure named when
+  there is one: `11.8.0 FAIL arch this nvcc lists 16 architectures and sm_120 is not one
+  of them; the newest it knows is compute_90`.
+- **A `--json` document with the summary first.** `{ ok, count, failed, toolkits }`, where
+  each entry in `toolkits` is exactly the shape `verify <version> --json` already emits,
+  so a script reads one schema for both commands.
+- **An empty registry is refused.** "Nothing to check" and "everything is fine" are
+  different answers, and a command that returns success with no toolkits teaches a script
+  to trust a check that never ran.
+
+### Changed
+
+- **The `--json` shape is built once, not twice.** The per-version document moved out of
+  the handler and into `report_json`, so the single and `--all` paths cannot drift into
+  two schemas for the same facts.
+
 ## [0.34.0] - 2026-12-22
 
 **Objective:** Publish the plan as a file the code holds to the crate version, so a reader can tell what shipped from what is next.

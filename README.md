@@ -143,7 +143,7 @@ write, it says so and points at `install.sh`.
 | `cudamgr bugreport` | One redacted document to paste in an issue: version, `doctor`/`list`/`current` JSON, log tail. Nothing is uploaded |
 | `cudamgr list` | Installed versions (including system-detected ones) |
 | `cudamgr list --available` | Versions available to install, with the driver ceiling and a note on any version this driver cannot run |
-| `cudamgr verify <version>` | Prove an installed tree works: `nvcc`, header, runtime, whether this driver can run it, and `--compile` to build a kernel |
+| `cudamgr verify <version>` | Prove an installed tree works: `nvcc`, header, runtime, whether this toolkit can build for this card, whether this driver can run it, and `--compile` to build a kernel. `--all` does the same for every installed toolkit |
 | `cudamgr update` | Replace this binary with the newest release (`--check` to only ask) |
 | `cudamgr logs` | Print the end of the log file this tool keeps (`--path` to find it) |
 | `cudamgr cudnn install <version>` | Install cuDNN into a toolkit, verified, no root |

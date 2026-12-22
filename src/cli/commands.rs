@@ -495,6 +495,10 @@ pub struct VerifyArgs {
     /// e.g. sm_75 (default: this machine's GPU)
     #[arg(long, value_name = "ARCH")]
     pub arch: Option<String>,
+
+    /// Check every installed toolkit instead of one
+    #[arg(long, conflicts_with = "cuda_version")]
+    pub all: bool,
 }
 
 impl VerifyArgs {
@@ -4201,6 +4205,118 @@ impl VerifyHandler {
     }
 
     /// Which tree to check: the one asked for, or the selected version.
+    /// Check every installed toolkit, one line each, and fail if any of them fails.
+    ///
+    /// A person with three toolkits on disk had to run `verify` three times and read
+    /// three screens to answer "is this machine still healthy", which is the question
+    /// that matters after a driver update. The checks are the same ones; only the
+    /// reporting changes.
+    async fn verify_all(
+        &self,
+        registry: &VersionRegistry,
+        target: &crate::install::verify::CompileTarget,
+    ) -> CudaMgrResult<()> {
+        if registry.versions.is_empty() {
+            return Err(CudaMgrError::Cli(
+                "No CUDA versions are installed, so there is nothing to verify.".to_string(),
+            ));
+        }
+
+        // Newest first, the same order `list` uses: a reader looks for the version they
+        // think they are using at the top.
+        let mut versions: Vec<_> = registry.versions.iter().collect();
+        versions.sort_by_key(|info| std::cmp::Reverse(version_key(&info.version)));
+
+        let driver = crate::system::driver::DriverInfo::detect()
+            .ok()
+            .flatten()
+            .map(|info| info.version);
+        let mut reports = Vec::with_capacity(versions.len());
+        for info in versions {
+            let mut report = crate::install::verify::verify_tree(
+                &info.version,
+                &info.install_path,
+                self.args.compile,
+                target,
+            );
+            let support = REGISTRY.driver_support(&report.version, driver.as_deref());
+            let (driver_ok, driver_detail) =
+                crate::system::compatibility::driver_check(&support, &report.version);
+            report.checks.push(crate::install::verify::Check {
+                name: "driver",
+                ok: driver_ok,
+                detail: driver_detail,
+                required: false,
+            });
+            reports.push(report);
+        }
+
+        let failed: Vec<String> = reports
+            .iter()
+            .filter(|report| !report.ok())
+            .map(|report| report.version.clone())
+            .collect();
+        let all_ok = failed.is_empty();
+
+        if crate::cli::json::enabled() {
+            let data = VerifyAllJson {
+                ok: all_ok,
+                count: reports.len(),
+                failed: failed.clone(),
+                toolkits: reports.iter().map(report_json).collect(),
+            };
+            crate::cli::json::emit("verify", &data)?;
+        } else {
+            OutputFormatter::section(&format!("Verifying {} installed toolkits", reports.len()));
+            for report in &reports {
+                if report.ok() {
+                    let compiled = if report.compiled { ", compiled" } else { "" };
+                    println!(
+                        "  {:<9} ok      {} checks{}",
+                        report.version,
+                        report.checks.len(),
+                        compiled
+                    );
+                } else {
+                    // The first required failure is the one worth a line; the rest are
+                    // in `verify <version>` when the reader wants them.
+                    let first = report
+                        .checks
+                        .iter()
+                        .find(|check| check.required && !check.ok)
+                        .map(|check| format!("{}  {}", check.name, check.detail))
+                        .unwrap_or_else(|| "a required check failed".to_string());
+                    println!("  {:<9} FAIL    {}", report.version, first);
+                }
+            }
+            println!();
+            if all_ok {
+                OutputFormatter::success(&format!(
+                    "All {} installed toolkits pass verification",
+                    reports.len()
+                ));
+            } else {
+                OutputFormatter::error(&format!(
+                    "{} of {} did not pass verification: {}",
+                    failed.len(),
+                    reports.len(),
+                    failed.join(", ")
+                ));
+            }
+        }
+
+        if all_ok {
+            Ok(())
+        } else {
+            Err(CudaMgrError::Cli(format!(
+                "{} of {} toolkits did not pass verification: {}",
+                failed.len(),
+                reports.len(),
+                failed.join(", ")
+            )))
+        }
+    }
+
     fn resolve(&self, registry: &VersionRegistry) -> CudaMgrResult<(String, PathBuf)> {
         if let Some(version) = &self.args.cuda_version {
             let info = registry.find_version(version).ok_or_else(|| {
@@ -4225,17 +4341,101 @@ impl VerifyHandler {
     }
 }
 
+/// One check, as the `--json` document shows it.
+#[derive(serde::Serialize)]
+struct VerifyCheckJson {
+    name: &'static str,
+    ok: bool,
+    detail: String,
+    required: bool,
+}
+
+/// One toolkit's verdict, as the `--json` document shows it.
+///
+/// The same shape is used for one version and for `--all`, so a script that reads
+/// `toolkits[0]` and one that reads the single document read the same fields.
+#[derive(serde::Serialize)]
+struct VerifyJson {
+    version: String,
+    path: String,
+    ok: bool,
+    compiled: bool,
+    /// False when the tree passes but this host's driver cannot run it. The verdict
+    /// (`ok`) still describes the tree; this describes the machine.
+    runnable: bool,
+    /// The architecture the test kernel was compiled for, and the kind of failure when
+    /// it did not compile. Both absent when `--compile` was not asked for, because then
+    /// nothing was proved about a card at all.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    compile_arch: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    compile_failure: Option<&'static str>,
+    /// The sentence a human needs when the verdict is bad. It is in the document because
+    /// JSON mode is also read by people, in a CI log, and the prose path is the branch
+    /// that never runs there.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    remedy: Option<String>,
+    checks: Vec<VerifyCheckJson>,
+}
+
+fn report_json(report: &crate::install::verify::VerifyReport) -> VerifyJson {
+    VerifyJson {
+        version: report.version.clone(),
+        path: report.path.display().to_string(),
+        ok: report.ok(),
+        compiled: report.compiled,
+        runnable: report
+            .checks
+            .iter()
+            .find(|check| check.name == "driver")
+            .map(|check| check.ok)
+            .unwrap_or(true),
+        compile_arch: report.compile_arch.clone(),
+        compile_failure: report.compile_failure.as_ref().map(|f| f.tag()),
+        remedy: if report.ok() {
+            None
+        } else {
+            Some(report.remedy())
+        },
+        checks: report
+            .checks
+            .iter()
+            .map(|c| VerifyCheckJson {
+                name: c.name,
+                ok: c.ok,
+                detail: c.detail.clone(),
+                required: c.required,
+            })
+            .collect(),
+    }
+}
+
+/// The `--all` document: every toolkit, plus the summary a CI job checks first.
+#[derive(serde::Serialize)]
+struct VerifyAllJson {
+    ok: bool,
+    count: usize,
+    /// The versions that failed, in the order they were checked.
+    failed: Vec<String>,
+    toolkits: Vec<VerifyJson>,
+}
+
 #[async_trait]
 impl CommandHandler for VerifyHandler {
     async fn execute(&self) -> CudaMgrResult<()> {
         let registry = VersionRegistry::load_or_create().await?;
-        let (version, path) = self.resolve(&registry)?;
         // Which GPU is here decides the `-arch` the checks target. A GPU the user names
         // wins, so a build host can prove a toolkit for a card it does not have. The
         // three-way answer matters: a container can have a card passed through with
         // nothing able to read its compute capability, and that is not "no GPU".
         let gpu = crate::system::gpu::GpuInfo::detect().ok().flatten();
         let target = crate::install::verify::target_from(self.args.arch.as_deref(), gpu.as_ref());
+
+        if self.args.all {
+            return self.verify_all(&registry, &target).await;
+        }
+
+        let (version, path) = self.resolve(&registry)?;
         let mut report =
             crate::install::verify::verify_tree(&version, &path, self.args.compile, &target);
 
@@ -4261,65 +4461,7 @@ impl CommandHandler for VerifyHandler {
         });
 
         if crate::cli::json::enabled() {
-            #[derive(serde::Serialize)]
-            struct CheckJson {
-                name: &'static str,
-                ok: bool,
-                detail: String,
-                required: bool,
-            }
-            #[derive(serde::Serialize)]
-            struct VerifyJson {
-                version: String,
-                path: String,
-                ok: bool,
-                compiled: bool,
-                /// False when the tree passes but this host's driver cannot run it. The
-                /// verdict (`ok`) still describes the tree; this describes the machine.
-                runnable: bool,
-                /// The architecture the test kernel was compiled for, and the kind of
-                /// failure when it did not compile. Both absent when `--compile` was not
-                /// asked for, because then nothing was proved about a card at all.
-                #[serde(skip_serializing_if = "Option::is_none")]
-                compile_arch: Option<String>,
-                #[serde(skip_serializing_if = "Option::is_none")]
-                compile_failure: Option<&'static str>,
-                /// The sentence a human needs when the verdict is bad. It is in the
-                /// document because JSON mode is also read by people, in a CI log, and
-                /// the prose path is the branch that never runs there.
-                #[serde(skip_serializing_if = "Option::is_none")]
-                remedy: Option<String>,
-                checks: Vec<CheckJson>,
-            }
-            let data = VerifyJson {
-                version: report.version.clone(),
-                path: report.path.display().to_string(),
-                ok: report.ok(),
-                compiled: report.compiled,
-                runnable: report
-                    .checks
-                    .iter()
-                    .find(|check| check.name == "driver")
-                    .map(|check| check.ok)
-                    .unwrap_or(true),
-                compile_arch: report.compile_arch.clone(),
-                compile_failure: report.compile_failure.as_ref().map(|f| f.tag()),
-                remedy: if report.ok() {
-                    None
-                } else {
-                    Some(report.remedy())
-                },
-                checks: report
-                    .checks
-                    .iter()
-                    .map(|c| CheckJson {
-                        name: c.name,
-                        ok: c.ok,
-                        detail: c.detail.clone(),
-                        required: c.required,
-                    })
-                    .collect(),
-            };
+            let data = report_json(&report);
             // The document is printed whether or not the verdict is good, so a failing
             // verify still gives a CI job the checks that failed. Then the exit code
             // carries the verdict, the same way `doctor` does it.
