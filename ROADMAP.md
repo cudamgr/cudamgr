@@ -1,0 +1,70 @@
+# Roadmap
+
+What shipped, what it proved, and what is next. Two rules hold this file together, and
+both are enforced by `tests/roadmap_test.rs` rather than by memory:
+
+1. **Every release has one objective**, written before the work starts and tested after
+   it lands. The sentence is the first line of every `CHANGELOG.md` entry, and
+   `tests/release_objective_test.rs` refuses an entry without one.
+2. **This file may not describe a release that already shipped as if it were ahead.** The
+   current crate version must appear in the shipped table, and the planned table may only
+   name versions above it.
+
+A plan that drifts from the code is worse than no plan: it tells a reader the project is
+doing something it is not. So the tables are short, the objectives are the same sentences
+the changelog uses, and where a row says "measured", the command is in the repository.
+
+## Shipped
+
+The ten releases below are one arc: three commands a person runs when something is wrong
+(`doctor`, `verify`, `current`) had been answering questions about the *host* while the
+*card* and the *selection* were the things going wrong.
+
+| Version | Objective | What proved it |
+|---|---|---|
+| 0.24.0 | Stop `doctor` calling a working compiler too new: judge every GCC against the CUDA line this driver can run | `tests/compiler_line_test.rs`, measured on GCC 16.2.1 with 13.5.1 and 12.6.3 |
+| 0.25.0 | Keep the list of installable versions when the network goes away instead of swapping it for a frozen table | `tests/offline_test.rs`, `available_source: nvidia-index-cache` in `--json` |
+| 0.26.0 | Put a number on the shell hook: one `cd` measured against a budget, in bash, zsh and fish | `tests/shells/run.sh` (25 ms budget, 5.9 ms measured), `tests/pwsh/run.sh` |
+| 0.27.0 | Stop handing a shell a toolkit the disk says is gone | `tests/ghost_toolkit_test.rs`, six shadow states |
+| 0.28.0 | Make `doctor` and `current` stop recommending the command 0.27.0 made refuse | `tests/shadow_test.rs`, `status_accounting_for_selection` |
+| 0.29.0 | Make a bug report safe to paste in public | `tests/bugreport_test.rs`, redaction tests with digests preserved |
+| 0.30.0 | Make `verify --compile` prove the toolkit against the card that is here, and stop blaming the host compiler for an architecture nvcc has never heard of | `tests/verify_arch_test.rs`, measured on 13.5.1 and 11.8.0 |
+| 0.31.0 | Answer "can this toolkit build for my card at all" from the toolkit's own list | `tests/verify_arch_test.rs`, `nvcc --list-gpu-arch` on both toolkits |
+| 0.32.0 | Stop calling a GPU that cannot be named a GPU that is not there | `tests/verify_arch_test.rs`, a fake `lspci` without `nvidia-smi` |
+| 0.33.0 | Let `doctor` say whether the selected toolkit fits the card, without compiling anything | `tests/doctor_toolkit_test.rs`, a fake Blackwell card and 11.8.0 |
+| 0.34.0 | Make the roadmap a fact a test holds, so the plan cannot drift from the crate | `tests/roadmap_test.rs`, checked by breaking both tables on purpose |
+
+## Planned
+
+These are intentions with an objective and a way to check it, not promises with dates.
+Each one is small enough to ship in a day and to prove with a command in this repository.
+An item leaves this table by shipping, not by being reworded.
+
+| Version | Objective | Done when |
+|---|---|---|
+| 0.35.0 | Let one command answer "is every toolkit on this machine still good", instead of a person running `verify` in a loop | `verify --all` over a registry of three trees, exit non-zero if any fails, one line each |
+| 0.36.0 | Turn the `doctor` warning about a card the selected toolkit cannot build for into an action: name the newest installed toolkit that can | measured on a host with 11.8.0 and 13.5.1 selected in turn; the suggestion names a version that is on disk |
+| 0.37.0 | Carry the card-versus-toolkit facts into `cudamgr bugreport`, so a Blackwell report answers the first question a maintainer asks | the report contains the `toolkit_arch` block, and a test asserts it survives redaction |
+
+Two things are deliberately not on this list. A macOS build, because CUDA left macOS after
+10.2 and NVIDIA publishes nothing modern for it. And a compiler of our own: `nvcc` is
+NVIDIA's, and a reimplementation would be a second source of truth about a target that
+already has one. What this project can own is the *find, install, prove and explain* part
+of the toolchain, and that is what the planned rows are.
+
+## Where the plan comes from
+
+Not from a calendar. Every row above started as one of these:
+
+- A user-visible lie, found by running the released binary somewhere it had not been run
+  before. 0.30.0 to 0.33.0 all came from one afternoon of measuring `verify --compile` on
+  a real toolkit pair.
+- An invariant the knowledge base already stated and the code did not hold. `docs/kb/`
+  is the maintainer's memory; when a page says "silence is not evidence", a release that
+  prints an invented pass is overdue.
+- An upstream change. NVIDIA's version index, the redist URL layout, a driver rename
+  (`KMD Version:` replaced `Driver Version:` in the 620 series) and a new architecture
+  each cost a release when they landed.
+
+`docs/kb/process.md` holds the release mechanics: the objective line, the gates that must
+pass, and the two rules the release workflow learned the hard way.

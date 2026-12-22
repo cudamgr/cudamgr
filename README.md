@@ -58,6 +58,7 @@ right shape for a front door. Pick your row.
 | Contributing a change | [CONTRIBUTING.md](CONTRIBUTING.md), then `./scripts/get-maintainer.sh <file>` |
 | Maintaining an area | [MAINTAINERS](MAINTAINERS) and [docs/kb/process.md](docs/kb/process.md) |
 | Packaging, auditing or shipping the binary | [docs/kb/releasing.md](docs/kb/releasing.md) and [SECURITY.md](SECURITY.md) |
+| Wondering what ships next, and what the last ten releases proved | [ROADMAP.md](ROADMAP.md) |
 
 The rest of this file is the tour. Every claim in it was produced by a command whose
 output is in the repository, and `docs/kb/` is where the reasoning lives.
@@ -392,7 +393,8 @@ cargo test
 ```
 
 See [DEVELOPER.md](DEVELOPER.md) for architecture and [CONTRIBUTING.md](CONTRIBUTING.md) before
-opening a PR. [LAUNCH.md](LAUNCH.md) tracks release and launch readiness.
+opening a PR. [ROADMAP.md](ROADMAP.md) says what shipped and what is planned, and a test
+holds it to the crate version. [LAUNCH.md](LAUNCH.md) tracks release and launch readiness.
 
 How decisions are made is in [GOVERNANCE.md](GOVERNANCE.md): one maintainer today, a
 kernel-style [MAINTAINERS](MAINTAINERS) map, and tests as the contract. The maintainer's

@@ -6,6 +6,32 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.34.0] - 2026-12-22
+
+**Objective:** Publish the plan as a file the code holds to the crate version, so a reader can tell what shipped from what is next.
+
+### Added
+
+- **`ROADMAP.md`.** The last ten releases with the objective each one had and the test
+  that proves it, then the next four with an objective and the condition that would
+  finish it. It is linked from the README's "start here" table, so a reader looking for
+  direction finds it in one hop.
+- **`tests/roadmap_test.rs` holds it to the crate version.** The shipped table must name
+  the current release, the planned table may not name a release at or below it, and
+  every row must say what would prove it. Both failure modes were provoked by hand
+  before the guard was committed: deleting the newest shipped row and planting a planned
+  row for an old version, each failing with the sentence a maintainer needs.
+
+### Changed
+
+- **The plan is no longer only in a conversation.** Two things came off the list before
+  it was published: a macOS build, because CUDA left macOS and NVIDIA publishes nothing
+  modern for it, and a compiler of our own, because a second implementation of `nvcc`
+  would be a second source of truth about a target that already has one. The roadmap says
+  where the remaining rows came from instead: a user-visible lie found by measuring, an
+  invariant the knowledge base already stated, or an upstream change in NVIDIA's index,
+  URL layout or driver output.
+
 ## [0.33.0] - 2026-12-22
 
 **Objective:** Let `doctor` answer "can the toolkit I selected build for this card" without compiling anything.
