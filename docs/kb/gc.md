@@ -80,3 +80,38 @@ named in `skipped_in_use`, and only removed on the run after the lock is dropped
 `src/cli/commands.rs::gc_tests` covers the size walker (a symlink out of the tree counts as
 zero), the partial filter (only `*.part`, only inside `downloads/`), and the
 `is_direct_child` guard refusing a path one level down.
+
+## The other direction: `cudamgr adopt`
+
+`gc` answers "this tree is unclaimed, make it go away". The same situation has a second
+answer, and 0.16.0 gave it a command. A corrupt `registry.json` is quarantined to
+`registry.json.corrupt` and the tool carries on, which is the right behaviour, but it also
+turns every installed toolkit into an orphan. Before `adopt` the only remedy was
+`cudamgr install <version> --force`, which downloads the whole toolkit again to recover a
+500-byte file.
+
+```console
+$ cudamgr adopt 12.6
+✅ Adopted CUDA 12.6.3 at /home/u/.cudamgr/versions/12.6.3 (1.2 GB)
+  tree: /home/u/.cudamgr/versions/12.6.3
+  nvcc: Cuda compilation tools, release 12.6, V12.6.77
+  header: /home/u/.cudamgr/versions/12.6.3/include/cuda_runtime.h
+  runtime: /home/u/.cudamgr/versions/12.6.3/lib64/libcudart.so
+  Nothing was downloaded and nothing in the tree changed.
+```
+
+Adoption is explicit, per version, and gated:
+
+- The tree must be **unregistered**. Registering twice is refused, not tolerated.
+- The name must be **digits and dots**, the same rule the registry loader applies, so a
+  directory called `backup` cannot become a version row.
+- The tree must **pass the required checks `verify` runs** (nvcc answers, header present,
+  runtime library present). A tree that fails is refused with the failing checks named, and
+  `gc` remains the command that removes it.
+- The match is by exact name or unique prefix: `adopt 12.6` finds `12.6.3`, and an ambiguous
+  prefix names both candidates instead of picking one.
+- The tree must not be **held by a live install lock**; that install writes its own entry
+  when it finishes.
+- Nothing inside the tree is written. Adoption is one registry row.
+
+`--json` emits `{ version, path, size_bytes, size_human, checks }`.

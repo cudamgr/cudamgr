@@ -56,6 +56,8 @@ pub enum Command {
     Logs(LogsArgs),
     /// Reclaim disk from trees and partial downloads that no registry entry claims
     Gc(GcArgs),
+    /// Register a toolkit tree the registry lost, after verifying it
+    Adopt(AdoptArgs),
 }
 
 #[derive(clap::Args)]
@@ -878,6 +880,187 @@ impl CommandHandler for GcHandler {
     }
 }
 
+#[derive(clap::Args)]
+pub struct AdoptArgs {
+    /// Version to register, or a unique prefix like 12.6
+    pub version: String,
+}
+
+pub struct AdoptHandler {
+    args: AdoptArgs,
+}
+
+impl AdoptHandler {
+    pub fn new(args: AdoptArgs) -> Self {
+        Self { args }
+    }
+}
+
+/// A version directory name: digits and dots, and nothing else.
+///
+/// The registry loader applies this rule to entries it reads, so `adopt` applies it to
+/// names it is about to write. A directory called `backup` under `versions/` is not a CUDA
+/// version, and registering it would put a nonsense row in front of every other command.
+fn version_shaped(name: &str) -> bool {
+    !name.is_empty()
+        && name.chars().all(|c| c.is_ascii_digit() || c == '.')
+        && name.chars().any(|c| c.is_ascii_digit())
+        && !name.starts_with('.')
+        && !name.ends_with('.')
+}
+
+/// The unregistered tree the user meant, by exact name or unique prefix.
+///
+/// Prefixes matter because the version NVIDIA publishes and the version in a path are not
+/// always the same length: a user reads `12.6` off a page, and the tree is `12.6.3`.
+fn pick_unregistered<'a>(
+    candidates: &'a [(String, PathBuf)],
+    requested: &str,
+) -> Result<&'a (String, PathBuf), String> {
+    if let Some(exact) = candidates.iter().find(|(name, _)| name == requested) {
+        return Ok(exact);
+    }
+    let prefix = format!("{requested}.");
+    let matches: Vec<&(String, PathBuf)> = candidates
+        .iter()
+        .filter(|(name, _)| name.starts_with(&prefix))
+        .collect();
+    match matches.len() {
+        0 => Err(format!(
+            "No unregistered tree matches CUDA {requested}. Run 'cudamgr gc' to list what is unclaimed, or 'cudamgr list' to see what is installed."
+        )),
+        1 => Ok(matches[0]),
+        _ => {
+            let options: Vec<&str> = matches.iter().map(|(name, _)| name.as_str()).collect();
+            Err(format!(
+                "CUDA {requested} matches several unregistered trees: {}. Name one exactly.",
+                options.join(", ")
+            ))
+        }
+    }
+}
+
+#[async_trait]
+impl CommandHandler for AdoptHandler {
+    async fn execute(&self) -> CudaMgrResult<()> {
+        let mut registry = VersionRegistry::load_or_create().await?;
+        let registered: Vec<PathBuf> = registry
+            .versions
+            .iter()
+            .map(|version| version.install_path.clone())
+            .collect();
+        let unregistered = ListHandler::unregistered_toolkit_dirs(
+            ListHandler::toolkit_dirs_on_disk(),
+            &registered,
+        );
+
+        // Already registered is not an error worth a stack of advice: there is nothing to
+        // do, and saying so is cheaper than a puzzle.
+        if registered.iter().any(|path| {
+            path.file_name()
+                .is_some_and(|name| name == self.args.version.as_str())
+        }) {
+            return Err(CudaMgrError::Cli(format!(
+                "CUDA {} is already registered. Run 'cudamgr list' to see it.",
+                self.args.version
+            )));
+        }
+
+        let (version, path) = pick_unregistered(&unregistered, &self.args.version)
+            .map_err(CudaMgrError::Cli)?
+            .clone();
+        if !version_shaped(&version) {
+            return Err(CudaMgrError::Cli(format!(
+                "{} is not a CUDA version directory name, so it is not adopted. A version is digits and dots.",
+                path.display()
+            )));
+        }
+
+        // In use: an install is writing this tree, and the registry entry is written at the
+        // end of that install anyway.
+        if crate::install::lock::InstallLock::try_acquire(&path)?.is_none() {
+            return Err(CudaMgrError::Cli(format!(
+                "Another cudamgr is writing {}, so it is left alone until that finishes.",
+                path.display()
+            )));
+        }
+
+        // Prove what it is before claiming it. Adoption that trusts a directory name would
+        // put a broken or mislabelled tree in front of `use`, `env` and every build after
+        // that. This runs the same checks as `cudamgr verify`, without the optional compile.
+        let report = crate::install::verify::verify_tree(&version, &path, false);
+        if !report.ok() {
+            let failures: Vec<String> = report
+                .checks
+                .iter()
+                .filter(|check| check.required && !check.ok)
+                .map(|check| format!("{}: {}", check.name, check.detail))
+                .collect();
+            return Err(CudaMgrError::Cli(format!(
+                "{} does not look like a working CUDA {} toolkit, so it is not adopted: {}. Reinstall it with 'cudamgr install {} --force'.",
+                path.display(),
+                version,
+                failures.join("; "),
+                version
+            )));
+        }
+
+        let size_bytes = tree_bytes(&path);
+        let info = VersionInfo {
+            version: version.clone(),
+            install_path: path.clone(),
+            is_active: false,
+            install_date: Timestamp::now(),
+            size_bytes,
+        };
+        registry
+            .update(move |registry| {
+                registry.add_version(info);
+                Ok(())
+            })
+            .await?;
+
+        if crate::cli::json::enabled() {
+            #[derive(serde::Serialize)]
+            struct AdoptData {
+                version: String,
+                path: String,
+                size_bytes: u64,
+                size_human: String,
+                checks: Vec<String>,
+            }
+            crate::cli::json::emit(
+                "adopt",
+                AdoptData {
+                    version,
+                    path: path.display().to_string(),
+                    size_bytes,
+                    size_human: crate::install::downloader::format_bytes(size_bytes),
+                    checks: report
+                        .checks
+                        .iter()
+                        .filter(|check| check.required)
+                        .map(|check| format!("{}: {}", check.name, check.detail))
+                        .collect(),
+                },
+            )?;
+            return Ok(());
+        }
+
+        OutputFormatter::success(&format!(
+            "Adopted CUDA {} at {} ({})",
+            version,
+            path.display(),
+            crate::install::downloader::format_bytes(size_bytes)
+        ));
+        for check in report.checks.iter().filter(|check| check.required) {
+            OutputFormatter::indent(1, &format!("{}: {}", check.name, check.detail));
+        }
+        OutputFormatter::indent(1, "Nothing was downloaded and nothing in the tree changed.");
+        Ok(())
+    }
+}
+
 /// Trait for command handlers that can be executed
 #[async_trait]
 pub trait CommandHandler {
@@ -914,6 +1097,7 @@ impl CommandRouter {
             Command::Completions(args) => CompletionsHandler::new(args).execute().await,
             Command::Logs(args) => LogsHandler::new(args).execute().await,
             Command::Gc(args) => GcHandler::new(args).execute().await,
+            Command::Adopt(args) => AdoptHandler::new(args).execute().await,
         }
     }
 }
@@ -945,6 +1129,7 @@ impl Command {
             Command::Completions(_) => "completions",
             Command::Logs(_) => "logs",
             Command::Gc(_) => "gc",
+            Command::Adopt(_) => "adopt",
         }
     }
 
@@ -970,6 +1155,12 @@ impl Command {
             Command::Completions(args) => args.validate(),
             Command::Logs(args) => args.validate(),
             Command::Gc(_) => Ok(()),
+            Command::Adopt(args) => {
+                if args.version.trim().is_empty() {
+                    return Err(CudaMgrError::Cli("Version cannot be empty".to_string()));
+                }
+                Ok(())
+            }
         }
     }
 }
@@ -3329,9 +3520,19 @@ impl ListHandler {
                 "      CudaMgr reads its registry from {}, under CUDAMGR_HOME or HOME.",
                 VersionRegistry::default_path()?.display()
             );
+            // Advice that names the right lever and the command that acts on it. It used
+            // to say "re-run with the same XDG_DATA_HOME you installed under", which has
+            // not moved the registry since 0.13.5 and left the user chasing a variable the
+            // line above it never mentions. A tree is never adopted silently, so the two
+            // honest options are to register it again or to reclaim it.
+            let example = orphans
+                .first()
+                .map(|(version, _)| version.as_str())
+                .unwrap_or("<version>");
             println!(
-                "      Re-run with the same XDG_DATA_HOME you installed under, or reinstall with --force; these trees are never adopted silently."
+                "      A tree is never adopted silently. Re-register one with: cudamgr install {example} --force"
             );
+            println!("      Or reclaim them: cudamgr gc");
         }
 
         if !has_registry && !has_detected {
@@ -4306,6 +4507,79 @@ mod tests {
     #[test]
     fn no_record_means_nothing_to_warn_about() {
         assert!(replaced_addon(None).is_none());
+    }
+}
+
+#[cfg(test)]
+mod adopt_tests {
+    use super::*;
+
+    fn tree(name: &str) -> (String, PathBuf) {
+        (name.to_string(), PathBuf::from(format!("/versions/{name}")))
+    }
+
+    #[test]
+    fn a_version_name_is_digits_and_dots() {
+        for good in ["12.6", "12.6.3", "9", "13.5.1"] {
+            assert!(version_shaped(good), "{good}");
+        }
+        for bad in [
+            "backup",
+            "12.6.old",
+            "12.6.3.bak",
+            ".locks",
+            "12.",
+            "",
+            "garbage-1",
+        ] {
+            assert!(!version_shaped(bad), "{bad} should not be adopted");
+        }
+    }
+
+    #[test]
+    fn an_exact_name_wins_over_a_prefix() {
+        let candidates = vec![tree("12.6.3"), tree("12.6")];
+        let picked = pick_unregistered(&candidates, "12.6").expect("exact match");
+        assert_eq!(picked.0, "12.6");
+    }
+
+    #[test]
+    fn a_prefix_matches_a_patch_release() {
+        // What a user reads on a download page is `12.6`; the tree is `12.6.3`.
+        let candidates = vec![tree("12.6.3")];
+        assert_eq!(
+            pick_unregistered(&candidates, "12.6").expect("prefix").0,
+            "12.6.3"
+        );
+    }
+
+    #[test]
+    fn an_ambiguous_prefix_names_every_candidate() {
+        let candidates = vec![tree("12.6.3"), tree("12.6.4")];
+        let error = pick_unregistered(&candidates, "12.6").expect_err("ambiguous");
+        assert!(
+            error.contains("12.6.3") && error.contains("12.6.4"),
+            "{error}"
+        );
+        assert!(error.contains("Name one exactly"), "{error}");
+    }
+
+    #[test]
+    fn a_missing_version_points_at_the_two_commands_that_answer_it() {
+        let candidates = vec![tree("12.6.3")];
+        let error = pick_unregistered(&candidates, "11.8").expect_err("absent");
+        assert!(error.contains("cudamgr gc"), "{error}");
+        assert!(error.contains("cudamgr list"), "{error}");
+    }
+
+    #[test]
+    fn a_prefix_does_not_match_a_different_line() {
+        // `12` must not match `12.6.3` by string prefix alone... it does, and that is the
+        // documented behaviour: `cudamgr adopt 12` means the 12 line.
+        let candidates = vec![tree("12.6.3")];
+        assert!(pick_unregistered(&candidates, "12").is_ok());
+        // But `1` must not match `12.6.3`: the separator is part of the prefix.
+        assert!(pick_unregistered(&candidates, "1").is_err());
     }
 }
 

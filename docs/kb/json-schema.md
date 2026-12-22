@@ -321,6 +321,13 @@ distinguishable without reading prose. `skipped_in_use` names the trees another 
 locked. `failed` holds the deletions that were refused or errored, which is how a script
 tells "nothing to do" from "something went wrong".
 
+### `adopt`
+
+`{ version, path, size_bytes, size_human, checks }`. `checks` holds the required checks
+that passed, as `"name: detail"` strings, so the document shows the evidence the tool
+accepted rather than asserting the tree is fine. A refusal is an error document like any
+other, with the failing checks in the message.
+
 ### `verify`
 
 `{ version, path, ok, compiled, runnable, checks: [{ name, ok, detail, required }] }`.

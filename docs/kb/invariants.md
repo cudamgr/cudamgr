@@ -328,6 +328,14 @@ writes its entry. (An earlier note in this repo claimed otherwise; it was wrong.
 The registry entry that appeared to prove adoption was written by an install
 process that was still running.)
 
+**Silent is the word that matters, and 0.16.0 made the explicit version a command.**
+A corrupt `registry.json` is quarantined to `registry.json.corrupt` and the tool carries
+on, which is right, but it also turns every installed toolkit into an orphan: a 500-byte
+file failing cost a re-download of every gigabyte on the disk. `cudamgr adopt <version>`
+claims one tree, by name, after running the same checks `verify` runs, and refuses the
+tree if it cannot prove what it is. Nothing is adopted because it happens to be lying
+around; something is adopted because a person asked for it, once, with a version in hand.
+
 **What that means in practice:** an interrupted install leaves an unregistered
 tree, and the next `install` of that version clears and rebuilds it, because of the
 invariant above. A *registered* tree that loses `bin/nvcc` is repaired rather than

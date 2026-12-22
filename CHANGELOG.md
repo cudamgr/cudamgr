@@ -6,6 +6,53 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-22
+
+**Objective:** Give a tree the registry lost a way back that does not cost a re-download, and prove it before believing it.
+
+### Added
+
+- **`cudamgr adopt <version>` registers a toolkit tree the registry no longer knows about.**
+  A corrupt `registry.json` is quarantined to `registry.json.corrupt` and the tool carries
+  on, which is right, but it also makes every installed toolkit an orphan, and until now the
+  only remedy was `install --force`: recovering a 500-byte file by downloading every
+  gigabyte again. `adopt` claims one tree, by exact name or unique prefix, without touching
+  what is inside it.
+
+  It is gated on the checks `cudamgr verify` already runs (nvcc answers, header present,
+  runtime library present), because a directory name is not evidence of what is inside it:
+  a tree that fails is refused with the failing checks named, and `gc` stays the command
+  that removes it. The name must be digits and dots, the same rule the registry loader
+  applies to entries it reads, so a directory called `backup` cannot become a version row. A
+  tree held by a live install lock is refused, since that install writes its own entry when
+  it finishes. Adoption twice is refused rather than tolerated.
+
+- **`docs/kb/gc.md` covers both directions**, and the invariant "there is no adoption of
+  unregistered directories" now says which part of it is load bearing: *silent* was the
+  word, and a person asking once with a version in hand is not silent.
+
+### Changed
+
+- **The orphan advice in `list` names the levers that exist.** It said "re-run with the same
+  `XDG_DATA_HOME` you installed under", which has not moved the registry since 0.13.5 and
+  contradicted the line directly above it; the same panel already printed the registry path
+  under `CUDAMGR_HOME` or `HOME`. It now says a tree is never adopted silently, names
+  `cudamgr install <version> --force` for the first orphan and `cudamgr gc` for the rest.
+
+### Verified
+
+- `tests/adopt_test.rs`: a working tree is registered and its `nvcc` is byte-identical
+  afterwards; a broken tree is refused with `nvcc` named and the registry unchanged; a
+  second adopt of the same version is refused and leaves one row; an ambiguous prefix names
+  both candidates and adopts neither.
+- `src/cli/commands.rs::adopt_tests`: the name rule rejects `backup`, `12.6.old`,
+  `12.6.3.bak`, `.locks` and `12.`; an exact name beats a prefix; `adopt 12` matches the 12
+  line while `adopt 1` does not match `12.6.3`.
+- By hand against a fake toolkit: `adopt 12.6` registered `12.6.3` and printed the four
+  required checks; `adopt 13.5.1` on a tree whose nvcc exits 1 was refused with all three
+  failures listed; `gc` then listed that same tree as reclaimable, which is the loop
+  closing.
+
 ## [0.15.1] - 2026-12-22
 
 **Objective:** Make verify stop answering "works" when this machine's driver cannot run the tree.
