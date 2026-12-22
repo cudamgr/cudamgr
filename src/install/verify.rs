@@ -39,6 +39,12 @@ pub enum CompileFailure {
     HostCompiler,
     /// The toolkit does not know this `-arch`, so it predates the GPU.
     Architecture,
+    /// There is no host compiler to run: nvcc looked and did not find one.
+    ///
+    /// On Windows this is the first failure most people meet, because `cl.exe` is only on
+    /// `PATH` inside a Developer Command Prompt. Telling them the tree is damaged sends
+    /// them to reinstall a toolkit that is fine.
+    NoHostCompiler,
     /// Anything else, including errors nobody has classified yet.
     Other,
 }
@@ -164,6 +170,15 @@ impl VerifyReport {
                     "{} does not know {}. The toolkit is older than that architecture, so a newer CUDA is the fix; the host compiler is not involved. Drop --arch to test the GPU this machine actually has.",
                     self.version,
                     self.compile_arch.as_deref().unwrap_or("that -arch")
+                ),
+                Some(CompileFailure::NoHostCompiler) => format!(
+                    "The toolkit is installed and its files are present, but nvcc found no host compiler to run, so nothing was compiled. {}. Reinstalling {} will not help.",
+                    if cfg!(windows) {
+                        "Open a Developer Command Prompt, or run vcvars64.bat, and try again"
+                    } else {
+                        "Install gcc or g++, or put the compiler you want on PATH"
+                    },
+                    self.version
                 ),
                 Some(CompileFailure::HostCompiler) => format!(
                     "The toolkit is installed and its files are present. The host compiler is what failed, so an older g++ or a newer CUDA is the fix; reinstalling {} will not change either.",
@@ -407,6 +422,7 @@ impl CompileFailure {
         match self {
             CompileFailure::HostCompiler => "host_compiler",
             CompileFailure::Architecture => "architecture",
+            CompileFailure::NoHostCompiler => "no_host_compiler",
             CompileFailure::Other => "other",
         }
     }
@@ -431,6 +447,15 @@ fn classify_compile_failure(message: &str) -> CompileFailure {
         || lower.contains("unsupported gpu architecture")
     {
         return CompileFailure::Architecture;
+    }
+    // "Cannot find compiler 'cl.exe' in PATH" on Windows, and "Failed to find
+    // compilation tools" on Linux. Both mean nvcc never reached a compiler, which is a
+    // different fix from a compiler it reached and refused.
+    if lower.contains("cannot find compiler")
+        || lower.contains("failed to find compilation tools")
+        || lower.contains("is not found in path")
+    {
+        return CompileFailure::NoHostCompiler;
     }
     if lower.contains("unsupported gnu version")
         || lower.contains("host compiler")
@@ -905,6 +930,70 @@ esac
         let mut perms = std::fs::metadata(&path).expect("stat").permissions();
         perms.set_mode(0o755);
         std::fs::set_permissions(&path, perms).expect("chmod");
+    }
+
+    /// The most common Windows first run: nvcc is there, `cl.exe` is not on `PATH`
+    /// because the shell is not a Developer Command Prompt.
+    #[test]
+    fn a_missing_host_compiler_is_its_own_failure() {
+        // Both messages are quoted from nvcc: the Windows one is the shape a plain
+        // PowerShell produces, the Linux one appears on a minimal image.
+        let windows = "nvcc fatal   : Cannot find compiler 'cl.exe' in PATH\n";
+        let linux = "nvcc fatal   : Failed to find compilation tools, please make sure \
+                     'gcc' is in PATH\n";
+
+        assert_eq!(
+            classify_compile_failure(windows),
+            CompileFailure::NoHostCompiler
+        );
+        assert_eq!(
+            classify_compile_failure(linux),
+            CompileFailure::NoHostCompiler
+        );
+        assert_eq!(
+            classify_compile_failure("cl.exe is not found in path"),
+            CompileFailure::NoHostCompiler
+        );
+        assert_eq!(
+            classify_compile_failure(windows).tag(),
+            "no_host_compiler",
+            "the JSON name is stable"
+        );
+    }
+
+    /// And the remedy is about the prompt, not the tree.
+    #[test]
+    fn a_missing_host_compiler_says_where_to_find_one() {
+        let report = VerifyReport {
+            version: "12.6.3".to_string(),
+            path: PathBuf::from("/tmp/tree"),
+            checks: vec![Check {
+                name: "compile",
+                ok: false,
+                detail: "nvcc failed: Cannot find compiler 'cl.exe' in PATH".to_string(),
+                required: true,
+            }],
+            compiled: false,
+            compile_failure: Some(CompileFailure::NoHostCompiler),
+            compile_arch: None,
+            target_arch: None,
+        };
+
+        let remedy = report.remedy();
+        assert!(
+            remedy.contains("found no host compiler"),
+            "it has to say what happened: {remedy}"
+        );
+        assert!(
+            remedy.contains("Reinstalling 12.6.3 will not help"),
+            "and rule out the download: {remedy}"
+        );
+        if cfg!(windows) {
+            assert!(remedy.contains("Developer Command Prompt"), "{remedy}");
+            assert!(remedy.contains("vcvars64.bat"), "{remedy}");
+        } else {
+            assert!(remedy.contains("gcc or g++"), "{remedy}");
+        }
     }
 
     /// The toolkit does not list the card, and that is answered without a compiler.

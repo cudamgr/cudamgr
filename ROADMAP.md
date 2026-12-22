@@ -36,6 +36,7 @@ The ten releases below are one arc: three commands a person runs when something 
 | 0.35.0 | Let one command answer "is every toolkit on this machine still good" | `tests/verify_all_test.rs`, a registry of two fakes, one of them failing |
 | 0.36.0 | Turn the `doctor` warning about a card the selected toolkit cannot build for into the command that fixes it | `tests/doctor_toolkit_test.rs`, a fake Blackwell card with 11.8.0 selected and 13.5.1 installed |
 | 0.37.0 | Put the facts a maintainer reads first at the top of a bug report, instead of 200 lines into an embedded document | `tests/bugreport_test.rs` and the `at_a_glance` unit tests, including what a missing value does |
+| 0.38.0 | Answer a Windows first run with the prompt that has a compiler, instead of calling a healthy toolkit damaged | the `no_host_compiler` unit tests and `tests/verify_arch_test.rs`, over nvcc's own message |
 
 ## Planned
 
@@ -45,10 +46,10 @@ An item leaves this table by shipping, not by being reworded.
 
 | Version | Objective | Done when |
 |---|---|---|
-| 0.38.0 | Make the card-versus-toolkit checks work where the compiler is `nvcc.exe`, instead of being trusted to | a `#[cfg(windows)]` test in `tests/doctor_toolkit_test.rs` passes in the `windows-latest` CI job |
 | 0.39.0 | Turn a pasted `nvcc` error into a cause and a fix, instead of a person re-reading the knowledge base | `cudamgr explain` classifies the three shapes already in `classify_compile_failure`, tested without a toolkit |
 | 0.40.0 | Check every installed toolkit on the weekly upstream run, so a broken redist is caught before a user finds it | `.github/workflows/upstream.yml` runs `verify --all`, and a dispatch run is green |
 | 0.41.0 | Answer the toolkit question on a machine with toolkits installed and nothing selected | `doctor` names the newest installed toolkit that can build for the card, with a sandbox that has no active version |
+| 0.42.0 | Prove the card-versus-toolkit checks in the `windows-latest` job, where the compiler is `nvcc.exe` | a Windows-gated test builds a fake `nvcc.exe` and asserts the `doctor` line, green on `windows-latest` |
 
 Two things are deliberately not on this list. A macOS build, because CUDA left macOS after
 10.2 and NVIDIA publishes nothing modern for it. And a compiler of our own: `nvcc` is

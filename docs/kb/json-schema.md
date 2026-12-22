@@ -413,10 +413,11 @@ The three optional fields are about the compile check, and all three are **absen
   `--arch` said). It is the field a build host asserts on when it pins a toolkit for a GPU
   the runner does not have. With no GPU and no `--arch` it is absent, and the `compile`
   detail says the kernel went to nvcc's default architecture.
-- `compile_failure` is the kind of failure, one of `host_compiler`, `architecture` or
-  `other`, so a job can tell "this toolkit predates the card" from "this GCC is too new"
-  without matching prose. The three remedies are different sentences and only the first
-  is about the compiler.
+- `compile_failure` is the kind of failure, one of `host_compiler`, `architecture`,
+  `no_host_compiler` or `other`, so a job can tell "this toolkit predates the card" from
+  "this GCC is too new" from "there was no compiler to run" without matching prose. The
+  remedies are different sentences, and `no_host_compiler` is the one that names a
+  Developer Command Prompt on Windows.
 - `remedy` is that sentence, present only when the verdict is bad. It is in the document
   because JSON mode is read by people in CI logs, and the prose branch that prints it is
   the branch that does not run there.

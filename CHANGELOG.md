@@ -6,6 +6,36 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.38.0] - 2026-12-22
+
+**Objective:** Answer a Windows first run with the prompt that has a compiler, instead of calling a healthy toolkit damaged.
+
+### Fixed
+
+- **`Cannot find compiler 'cl.exe' in PATH` was classified as "no idea".** On Windows `cl.exe`
+  is only on `PATH` inside a Developer Command Prompt, so a plain PowerShell produced the
+  most common first failure there, and `verify --compile` answered it with "the compile
+  failed for a reason this command does not classify", which reads like a damaged tree and
+  sends people to reinstall one whose files are all present. There is now a fourth kind,
+  `no_host_compiler`, and its remedy says nvcc found no compiler to run, names the prompt
+  on Windows and `gcc or g++` elsewhere, and rules the download out: `Reinstalling 12.6.3
+  will not help.`
+- **The Linux shape is covered by the same branch.** `Failed to find compilation tools,
+  please make sure 'gcc' is in PATH` is the message a minimal image produces, and it means
+  the same thing.
+
+### Changed
+
+- **A classifier with four answers instead of three.** The three sentences that existed were
+  each wrong for one failure, and this was the fourth: architecture, a compiler that was
+  found and refused, a compiler that was never found, and everything else. `--json` carries
+  the new name, `no_host_compiler`, so a job can gate on it without reading prose.
+- **The roadmap row was re-scoped before the work, not after.** It said "make the
+  card-versus-toolkit checks work where the compiler is `nvcc.exe`", and reading the code
+  showed those checks already build `bin/nvcc.exe` and read `nvcc.exe --list-gpu-arch`; what
+  no test proved was the classification above. The `#[cfg(windows)]` proof moved to its own
+  row, and this release fixed the failure the Windows job could not have caught anyway.
+
 ## [0.37.0] - 2026-12-22
 
 **Objective:** Put the five facts a maintainer reads first at the top of a bug report, so triage does not start with a scroll.

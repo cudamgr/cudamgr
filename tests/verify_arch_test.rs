@@ -321,3 +321,32 @@ fn a_card_that_cannot_be_named_is_not_a_missing_card() {
         "the false sentence is gone: {stdout}"
     );
 }
+
+/// A Windows shell that is not a Developer Command Prompt: nvcc is installed and healthy,
+/// and it cannot find `cl.exe`. The verdict belongs to the prompt, not the tree, and the
+/// JSON has a stable name for it.
+#[cfg(unix)]
+#[test]
+fn a_missing_host_compiler_is_reported_as_that() {
+    let toolkit = FakeToolkit::new(
+        "no-compiler",
+        "#!/bin/sh\ncase \"$1\" in\n  --version) echo 'Cuda compilation tools, release 12.6, V12.6.85' ;;\n  --list-gpu-arch) printf 'compute_75\\n' ;;\n  *) echo \"nvcc fatal   : Cannot find compiler 'cl.exe' in PATH\" >&2; exit 1 ;;\nesac\n",
+    );
+    let (stdout, stderr, ok) =
+        toolkit.run(&["verify", "11.8.0", "--compile", "--arch", "sm_75", "--json"]);
+
+    assert!(!ok, "the compile failed, so the verdict is bad: {stderr}");
+    let value: serde_json::Value = serde_json::from_str(&stdout)
+        .unwrap_or_else(|e| panic!("stdout is one document ({e}): {stdout}"));
+    let data = &value["data"];
+    assert_eq!(data["compile_failure"], "no_host_compiler", "{stdout}");
+
+    let remedy = data["remedy"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{stdout}"));
+    assert!(remedy.contains("found no host compiler"), "{remedy}");
+    assert!(
+        remedy.contains("Reinstalling 11.8.0 will not help"),
+        "the download is not the fix: {remedy}"
+    );
+}

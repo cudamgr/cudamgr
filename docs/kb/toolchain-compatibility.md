@@ -398,8 +398,14 @@ classified from what nvcc said, and the three sentences are different:
 | nvcc said | Remedy |
 |---|---|
 | `unsupported gpu architecture` / `not defined for option 'gpu-architecture'` | this toolkit predates the card; a newer CUDA is the fix, the host compiler is not involved |
-| `unsupported GNU version` and the like | change the host compiler or the CUDA version (gate 2) |
+| `unsupported GNU version`, `Microsoft Visual Studio version` | change the host compiler or the CUDA version (gate 2) |
+| `Cannot find compiler 'cl.exe' in PATH`, `Failed to find compilation tools` | nvcc never reached a compiler; on Windows open a Developer Command Prompt, on Linux install gcc |
 | anything else | the tree is damaged; reinstall with `--force` |
+
+The third row is the one Windows users meet first, because `cl.exe` is only on `PATH` inside
+a Developer Command Prompt. It was answered with "the compile failed for a reason this
+command does not classify" until 0.38.0, which sends someone to reinstall a toolkit whose
+files are all present.
 
 ## Why `doctor` is the right place for this
 
