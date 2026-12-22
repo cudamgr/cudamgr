@@ -6,6 +6,26 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.40.0] - 2026-12-22
+
+**Objective:** Run the health check against NVIDIA's own toolkit on every upstream run, so `verify --all` is measured and not only trusted.
+
+### Added
+
+- **`verify --all` in the weekly upstream workflow, on Linux and on Windows.** The command
+  walks the registry, opens every tree and reads each `nvcc --list-gpu-arch`, which is a
+  different path from the single-version run the job already covered, and until now it had
+  only ever met fixtures. Both jobs assert the summary against the version they just
+  installed and print it in the step summary.
+- **The Windows job runs it too**, so the health check is exercised where the toolkit's
+  compiler is `nvcc.exe` and the registry lives under the profile.
+
+### Changed
+
+- **The workflow step says what it is for.** `verify --all` is the command a person runs
+  after a driver update; the job that installs a real toolkit is the only place it can be
+  measured against NVIDIA's own `nvcc` instead of a fake.
+
 ## [0.39.0] - 2026-12-22
 
 **Objective:** Turn a pasted `nvcc` error into a cause and a fix, so a support thread does not start with a trip through the knowledge base.

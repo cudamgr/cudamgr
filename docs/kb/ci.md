@@ -175,6 +175,13 @@ runner's own `gcc`. No GPU is involved, so it works on a hosted runner, and the
 no card to read. On a runner that has to prove a toolkit for a specific card, add
 `--arch sm_90` (see `toolchain-compatibility.md`).
 
+Since 0.40.0 it also runs `verify --all --json` on both jobs and asserts the summary
+against the version it just installed. That is the command a person runs after a driver
+update, and it had only ever been run against fixtures: `--all` walks the registry, opens
+each tree and reads each `nvcc --list-gpu-arch`, which is a different code path from the
+single-version run the job already covered. On Windows the same step proves the command
+works where the compiler is `nvcc.exe`.
+
 Measured twice on 2026-12-21, once here and once on the runner, because the
 difference between the two is larger than either number suggests:
 

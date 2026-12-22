@@ -149,6 +149,27 @@ jobs:
             jq -r '.data.checks[] | select(.name == "compile") | "\(.detail)"' "$RUNNER_TEMP/compile.json"
           } >> "$GITHUB_STEP_SUMMARY"
 
+      - name: verify --all answers for every installed toolkit
+        run: |
+          set -euo pipefail
+          export HOME="$RUNNER_TEMP/home"
+          # The command a person runs after a driver update, against a real toolkit rather
+          # than a fixture. One entry here, because this job installs one; the point is
+          # that the summary and the per-toolkit document agree about NVIDIA's own nvcc.
+          "$PWD/target/release/cudamgr" verify --all --json > "$RUNNER_TEMP/all.json"
+          jq -e --arg v "$CUDA_VERSION" \
+            '.ok and .data.count >= 1 and ([.data.toolkits[].version] | index($v) != null)' \
+            "$RUNNER_TEMP/all.json" > /dev/null
+          summary=$(jq -r '"verify --all: ok=\(.ok), \(.data.count) toolkit(s): \([.data.toolkits[].version] | join(", "))"' \
+            "$RUNNER_TEMP/all.json")
+          echo "$summary"
+          {
+            echo ""
+            echo "### verify --all"
+            echo ""
+            echo "$summary"
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: doctor still produces one document
         run: |
           set -uo pipefail
@@ -251,6 +272,28 @@ jobs:
           if (-not ($doc.data.checks | Where-Object { $_.name -eq "runtime" -and $_.ok })) {
             throw "the runtime DLL check did not pass"
           }
+
+      - name: verify --all answers on Windows too
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $bin = "$PWD\target\release\cudamgr.exe"
+          & $bin verify --all --json > "$env:RUNNER_TEMP\all.json"
+          if ($LASTEXITCODE -ne 0) {
+            Get-Content "$env:RUNNER_TEMP\all.json" -Raw
+            throw "verify --all exited $LASTEXITCODE"
+          }
+          $doc = Get-Content "$env:RUNNER_TEMP\all.json" -Raw | ConvertFrom-Json
+          if (-not $doc.ok) { throw "verify --all reported not ok" }
+          if ($doc.data.count -lt 1) { throw "verify --all counted no toolkits" }
+          if (-not ($doc.data.toolkits | Where-Object { $_.version -eq $env:CUDA_VERSION })) {
+            throw "$env:CUDA_VERSION is missing from verify --all"
+          }
+          $summary = "verify --all: ok=$($doc.ok), $($doc.data.count) toolkit(s): " +
+            (($doc.data.toolkits | ForEach-Object { $_.version }) -join ", ")
+          Write-Host $summary
+          "`n### verify --all (windows)`n`n$summary" |
+            Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
 
       - name: The activation code is real PowerShell, and it works
         shell: pwsh
