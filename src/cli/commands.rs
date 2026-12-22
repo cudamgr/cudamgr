@@ -1365,6 +1365,25 @@ impl CommandHandler for DoctorHandler {
             ),
             None => crate::system::path_shadow::inspect(None, None),
         });
+        // Can the selected toolkit build for the card at all? The card comes from the
+        // driver that was just read, and the list from the toolkit's own nvcc, so the
+        // answer costs one process and arrives without a compiler.
+        report.toolkit_arch = selected.as_ref().and_then(|resolved| {
+            crate::system::toolkit_arch::CardSupport::inspect(
+                &resolved.info.version,
+                &resolved
+                    .info
+                    .install_path
+                    .join("bin")
+                    .join(if cfg!(windows) { "nvcc.exe" } else { "nvcc" }),
+                report
+                    .system_info
+                    .gpu
+                    .as_ref()
+                    .and_then(|gpu| gpu.compute_capability),
+            )
+        });
+
         // The runtime half. Same selection, a different variable, and a failure
         // that surfaces in a program that compiled without complaint.
         report.lib_shadow = crate::system::lib_shadow::inspect(
@@ -1497,6 +1516,14 @@ impl DoctorHandler {
             }
         } else {
             println!("  Driver: ❌ Not detected");
+        }
+
+        // The toolkit answer goes under the driver: the driver says what can be
+        // installed, this says whether what is installed can build for the card.
+        if let Some(support) = &report.toolkit_arch {
+            if let Some(line) = support.sentence() {
+                println!("  Toolkit: {} {}", support.toolkit, line);
+            }
         }
 
         if let Some(compiler) = &report.system_info.compiler {

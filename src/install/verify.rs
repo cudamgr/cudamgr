@@ -412,53 +412,12 @@ impl CompileFailure {
     }
 }
 
-/// The architectures this `nvcc` says it knows, read from its own `--list-gpu-arch`.
+/// The list of architectures an `nvcc` publishes, and the version parse behind it.
 ///
-/// Measured rather than tabulated. "CUDA 12.8 is the first that knows `sm_120`" is a
-/// fact about a release this binary may never hear about, and a table in the source
-/// goes stale in exactly the direction that costs a Blackwell buyer an afternoon. The
-/// flag needs no host compiler and no GPU, so a build host can ask the same question.
-///
-/// `None` means nvcc did not answer (an old or a fake build), and then no claim is made.
-pub fn supported_archs(nvcc: &Path) -> Option<Vec<(String, (u32, u32))>> {
-    let output = Command::new(nvcc).arg("--list-gpu-arch").output().ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    let text = String::from_utf8_lossy(&output.stdout);
-    let mut archs: Vec<(String, (u32, u32))> = Vec::new();
-    for line in text.lines() {
-        let token = line.trim();
-        if !token.starts_with("compute_") {
-            continue;
-        }
-        if let Some(key) = arch_key(token) {
-            if !archs.iter().any(|(name, _)| name == token) {
-                archs.push((token.to_string(), key));
-            }
-        }
-    }
-    if archs.is_empty() {
-        return None;
-    }
-    archs.sort_by_key(|(_, key)| *key);
-    Some(archs)
-}
-
-/// `sm_120` is 12.0 and `sm_75` is 7.5: the last digit is the minor version.
-///
-/// `compute_90a` carries a suffix for a variant and still targets 9.0a, which is the
-/// same verdict question as 9.0 for "can this toolkit build for that card".
-pub fn arch_key(value: &str) -> Option<(u32, u32)> {
-    let number = value.split_once('_').map(|(_, rest)| rest)?;
-    let digits: String = number.chars().take_while(|c| c.is_ascii_digit()).collect();
-    if digits.len() < 2 {
-        return None;
-    }
-    let major: u32 = digits[..digits.len() - 1].parse().ok()?;
-    let minor: u32 = digits[digits.len() - 1..].parse().ok()?;
-    Some((major, minor))
-}
+/// The implementation lives in `system::toolkit_arch` because `doctor` asks the same
+/// question about the selected toolkit, and one copy of "12.0 is newer than 9.0" is
+/// enough.
+pub use crate::system::toolkit_arch::{arch_key, supported_archs};
 
 /// Which kind of failure `nvcc` reported.
 ///
@@ -651,10 +610,10 @@ pub fn verify_tree(
     // discovered only when the compile failed, with `nvcc`'s message as the hint.
     if let Some(target) = target_arch {
         if let (Some(key), Some(list)) = (arch_key(target), supported_archs(&nvcc)) {
-            let known = list.iter().any(|(_, candidate)| *candidate == key);
+            let known = list.iter().any(|entry| entry.key == key);
             let newest = list
                 .last()
-                .map(|(name, _)| name.clone())
+                .map(|entry| entry.name.clone())
                 .unwrap_or_default();
             let count = list.len();
             if known {
@@ -1064,7 +1023,7 @@ esac
         );
         let nvcc = dir.join("bin").join("nvcc");
         let list = supported_archs(&nvcc).expect("the list parses");
-        let names: Vec<&str> = list.iter().map(|(name, _)| name.as_str()).collect();
+        let names: Vec<&str> = list.iter().map(|entry| entry.name.as_str()).collect();
         assert_eq!(
             names,
             ["compute_75", "compute_90", "compute_90a", "compute_120"],

@@ -6,6 +6,31 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.33.0] - 2026-12-22
+
+**Objective:** Let `doctor` answer "can the toolkit I selected build for this card" without compiling anything.
+
+### Added
+
+- **A `Toolkit` line in `doctor`, and `toolkit_arch` in its JSON.** Gate 1 says which
+  toolkit can run on this driver; it does not say whether that toolkit knows the card,
+  and the two came apart when `sm_120` shipped. The line is decided from the card's
+  compute capability and the toolkit's own `nvcc --list-gpu-arch`, so it needs neither a
+  host compiler nor a GPU and arrives on the machine where a user is stuck:
+  `Toolkit: 11.8.0 ⚠️ cannot build for this sm_120 card; the newest architecture it
+  knows is compute_90. A newer CUDA is the fix, and the host compiler is not involved`.
+- **`toolkit_arch: { toolkit, card, newest, count, card_supported }`** in `doctor
+  --json`, the same facts the sentence is built from, so a CI job asserts the pair
+  instead of reading prose. `card` and `card_supported` are absent when there is no card
+  to compare against, and then no line is printed: a build host and a container whose
+  card cannot be named would only get a hedge about hardware they do not have.
+
+### Changed
+
+- **The card-versus-toolkit comparison lives in `system::toolkit_arch`.** `verify` and
+  `doctor` now ask one implementation of "12.0 is newer than 9.0" rather than two, and
+  `install::verify` re-exports the helpers it used to own so nothing else moved.
+
 ## [0.32.0] - 2026-12-22
 
 **Objective:** Stop calling a GPU that cannot be named a GPU that is not there, which is the container everyone runs CUDA in.

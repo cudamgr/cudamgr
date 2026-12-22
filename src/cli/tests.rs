@@ -286,6 +286,7 @@ fn test_system_report_display() {
         errors: vec!["Test error".to_string()],
         path_shadow: None,
         lib_shadow: None,
+        toolkit_arch: None,
     };
 
     // Test that the report can be formatted without panicking

@@ -12,6 +12,7 @@ pub mod report;
 pub mod security;
 pub mod storage;
 pub mod timestamp;
+pub mod toolkit_arch;
 pub mod visual_studio;
 pub mod wsl;
 

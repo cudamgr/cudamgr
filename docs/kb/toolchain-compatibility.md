@@ -231,6 +231,31 @@ cudamgr doctor --json | jq '.data.system_info | {
 musl hosts, Windows and macOS, where this conflict does not exist. Absent means
 "not applicable", never "fine".
 
+### The fourth question: can the selected toolkit build for this card
+
+Gate 1 says which toolkit can run here. It does not say whether that toolkit knows the
+card, and those came apart the day `sm_120` shipped: a 620 driver runs CUDA 13.5 and
+CUDA 11.8 equally well, and 11.8 cannot emit code for a 5090. Since 0.33.0 `doctor`
+answers it from two measured facts, the card's compute capability and the toolkit's own
+`nvcc --list-gpu-arch`:
+
+```
+  GPU: NVIDIA GeForce RTX 5090 (Compute 12.0)
+  Driver: ✅ NVIDIA 620.85.02 — supports CUDA up to 13.5
+  Toolkit: 11.8.0 ⚠️  cannot build for this sm_120 card; the newest architecture it knows is
+                    compute_90. A newer CUDA is the fix, and the host compiler is not involved
+```
+
+and on a machine where the pair does work, the same line reads
+`Toolkit: 13.5.1 ✅ can build for this sm_75 card (newest it knows: compute_121)`. The
+JSON carries `toolkit_arch: { toolkit, card, newest, count, card_supported }`, so a CI
+job can assert the pair instead of reading prose.
+
+No line is printed when there is no card to compare against, which covers a build host
+and a container whose card cannot be named. The sentence would have to hedge in both,
+and neither is worth a line about hardware they do not have; `verify --arch` is the
+command that answers a question about somebody else's card.
+
 ## Proving gate 2 after the install
 
 `doctor` predicts gate 2 from the host. `cudamgr verify <version> --compile` proves

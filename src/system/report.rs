@@ -26,6 +26,14 @@ pub struct SystemReport {
     /// no meaning.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lib_shadow: Option<super::lib_shadow::LibShadow>,
+    /// Can the selected toolkit build for the card in this machine? `None` when there
+    /// is no selection, or when the toolkit's `nvcc` will not answer.
+    ///
+    /// This is the question a Blackwell buyer asks first, and it used to be answerable
+    /// only by compiling something and reading nvcc's complaint. The list comes from
+    /// `nvcc --list-gpu-arch`, so it needs neither a host compiler nor a GPU.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub toolkit_arch: Option<super::toolkit_arch::CardSupport>,
 }
 
 /// Overall compatibility status
@@ -149,6 +157,8 @@ impl SystemReportGenerator {
         );
 
         Ok(SystemReport {
+            // Filled by `doctor`, which is the command that knows the selection.
+            toolkit_arch: None,
             system_info,
             cuda_detection,
             compatibility_status,
@@ -1082,6 +1092,7 @@ mod tests {
             errors,
             path_shadow: None,
             lib_shadow: None,
+            toolkit_arch: None,
         };
         let rendered = report.to_string();
 
@@ -1111,6 +1122,7 @@ mod tests {
             errors: Vec::new(),
             path_shadow: None,
             lib_shadow: None,
+            toolkit_arch: None,
         };
         let rendered = report.to_string();
 
