@@ -60,9 +60,7 @@ use crate::error::{CudaMgrError, CudaMgrResult, InstallError};
 use crate::system::timestamp::Timestamp;
 use crate::version::registry::version_key;
 use serde::{Deserialize, Serialize};
-use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
 
 /// File recording which TensorRT was merged into a CUDA version directory.
 ///
@@ -918,43 +916,18 @@ pub async fn install(
         plan.wheel.size_label(plan.download_bytes)
     );
 
-    let interactive = std::io::stderr().is_terminal();
-    let mut last_report = Instant::now();
+    let mut progress =
+        crate::install::progress::Progress::new(format!("[1/2] {}", plan.wheel.filename));
     let downloaded = downloader
         .download_with_progress(
             &plan.wheel.url,
             &archive,
             Some(&plan.wheel.sha256),
             plan.download_bytes,
-            |done, total| {
-                if !interactive {
-                    return;
-                }
-                let finished = total.is_some_and(|total| done >= total);
-                if !finished && last_report.elapsed() < Duration::from_millis(150) {
-                    return;
-                }
-                last_report = Instant::now();
-                let pct = total
-                    .filter(|total| *total > 0)
-                    .map(|done_total| (done as f64 / done_total as f64 * 100.0).min(100.0))
-                    .unwrap_or(0.0);
-                eprint!(
-                    "\r  [1/2] {} {:>5.1}%  {}{}",
-                    plan.wheel.filename,
-                    pct,
-                    downloader::format_bytes(done),
-                    total
-                        .map(|total| format!(" / {}", downloader::format_bytes(total)))
-                        .unwrap_or_default()
-                );
-                let _ = std::io::stderr().flush();
-            },
+            |done, total| progress.tick(done, total),
         )
         .await;
-    if interactive {
-        eprintln!();
-    }
+    progress.finish();
     downloaded?;
 
     let staging = cache_dir.join(format!("tensorrt-{}-extract", plan.version));

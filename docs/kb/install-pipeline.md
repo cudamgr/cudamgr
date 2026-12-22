@@ -135,6 +135,33 @@ A manifest entry with no `sha256` is still not refused: it logs "integrity is pr
 only" and proceeds. That invariant is absolute for `install.sh` (`install.sh:98-115`), not for an
 artifact with no checksum.
 
+## The progress line
+
+`install`, `cudnn install` and `tensorrt install` download through one renderer
+(`src/install/progress.rs`) instead of three copies of the same closure. The copy was the
+problem: the same 150 ms throttle and the same `Option<u64>` percentage arithmetic existed
+three times, and the three had already drifted on what preceded the numbers.
+
+The line is written to stderr, only when stderr is a terminal, at most every 150 ms and
+always on the final chunk:
+
+```text
+  [4/6] cuda_nvrtc-linu….6.85-archive.tar.xz  87.0%  28.5 MB / 32.8 MB  8.0 MB/s  ETA 00:01
+```
+
+Percentage, transferred and total, throughput, and how long is left. Throughput and the
+estimate are the reason it exists: a TensorRT wheel is over 4 GB, and a percentage that
+inches up says nothing about whether to wait. A long filename is cut in the middle so the
+start and the extension both survive, which keeps the redraw on one row.
+
+The first call always draws, even inside the throttle window. That call carries the resume
+offset, and a download that picks up at 80% must say 80% before it says anything else; the
+first version of this module swallowed exactly that report.
+
+A redirected stream draws nothing: measured with `install ... > log 2>&1`, zero `\r` bytes
+and zero rate lines. A progress line in a log is one enormous line, and CI has no human
+waiting on a percentage.
+
 ## Extraction
 
 `extract_and_merge` (`install/mod.rs:282`) unpacks into a sibling staging dir `<archive

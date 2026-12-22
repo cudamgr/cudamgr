@@ -3,6 +3,7 @@ pub mod downloader;
 pub mod lock;
 pub mod marker;
 pub mod mirror;
+pub mod progress;
 pub mod redist;
 pub mod tensorrt;
 pub mod verify;
@@ -17,7 +18,6 @@ use crate::error::{CudaMgrError, CudaMgrResult, InstallError};
 use crate::system::timestamp::Timestamp;
 use serde::{Deserialize, Serialize};
 use std::io;
-use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
 
 /// Hard ceiling on bytes extracted from a single archive. CUDA redist archives
@@ -288,47 +288,21 @@ async fn download_and_extract(
         "  [{}/{}] Downloading {}{} ...",
         index, total, filename, label
     );
-    // Live progress only when a human is watching: redirected output would
-    // otherwise fill a log with carriage returns.
-    let interactive = std::io::stderr().is_terminal();
-    let mut last_report = std::time::Instant::now();
+    // Live progress only when a human is watching: redirected output would otherwise
+    // fill a log with carriage returns. The line itself lives in `install::progress`, so
+    // this command, `cudnn` and `tensorrt` cannot drift apart on the numbers they show.
+    let mut progress =
+        crate::install::progress::Progress::new(format!("[{index}/{total}] {filename}"));
     downloader
         .download_with_progress(
             &artifact.url()?,
             &dest_file,
             artifact.sha256.as_deref(),
             artifact.size,
-            |done, total_bytes| {
-                if !interactive {
-                    return;
-                }
-                let finished = total_bytes.is_some_and(|t| done >= t);
-                if !finished && last_report.elapsed() < std::time::Duration::from_millis(150) {
-                    return;
-                }
-                last_report = std::time::Instant::now();
-                let pct = total_bytes
-                    .filter(|t| *t > 0)
-                    .map(|t| (done as f64 / t as f64 * 100.0).min(100.0))
-                    .unwrap_or(0.0);
-                eprint!(
-                    "\r  [{}/{}] {} {:>5.1}%  {}{}",
-                    index,
-                    total,
-                    filename,
-                    pct,
-                    downloader::format_bytes(done),
-                    total_bytes
-                        .map(|t| format!(" / {}", downloader::format_bytes(t)))
-                        .unwrap_or_default()
-                );
-                let _ = std::io::stderr().flush();
-            },
+            |done, total_bytes| progress.tick(done, total_bytes),
         )
         .await?;
-    if interactive {
-        eprintln!();
-    }
+    progress.finish();
 
     eprintln!(
         "  [{}/{}] Verifying and extracting {} ...",

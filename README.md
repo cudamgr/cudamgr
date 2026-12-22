@@ -141,7 +141,7 @@ write, it says so and points at `install.sh`.
 | `cudamgr init [shell]` | Print the shell hook for bash, zsh, fish or PowerShell |
 | `cudamgr list` | Installed versions (including system-detected ones) |
 | `cudamgr list --available` | Versions available to install |
-| `cudamgr verify <version>` | Prove an installed tree works: `nvcc`, header, runtime, and `--compile` to build a kernel |
+| `cudamgr verify <version>` | Prove an installed tree works: `nvcc`, header, runtime, whether this driver can run it, and `--compile` to build a kernel |
 | `cudamgr update` | Replace this binary with the newest release (`--check` to only ask) |
 | `cudamgr logs` | Print the end of the log file this tool keeps (`--path` to find it) |
 | `cudamgr cudnn install <version>` | Install cuDNN into a toolkit, verified, no root |
@@ -154,6 +154,8 @@ write, it says so and points at `install.sh`.
 | `cudamgr completions <shell>` | Print a completion script for bash, zsh, fish, PowerShell or elvish |
 | `cudamgr download <version>...` | Fetch redistributables without installing |
 | `cudamgr uninstall <version>` | Remove a version |
+| `cudamgr adopt <version>` | Register a tree the registry lost, after verifying it, without downloading anything |
+| `cudamgr gc [--yes]` | Reclaim disk from trees and partial downloads no registry entry claims. Reports unless `--yes` |
 
 ### Environment
 

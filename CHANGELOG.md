@@ -6,6 +6,44 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-22
+
+**Objective:** Say how fast a download is going and how long is left, and say it from one place instead of three.
+
+### Changed
+
+- **The download progress line reports throughput and an estimate.** It showed a percentage
+  and a byte count, which on a 4 GB TensorRT wheel or a 1.1 GB cuDNN archive says nothing
+  about whether to wait or go to lunch. It now carries `8.0 MB/s  ETA 00:01`, derived from
+  bytes and one clock reading, with a long filename cut in the middle so the extension
+  survives and the redraw stays on one row.
+
+- **One renderer instead of three copies.** `install`, `cudnn install` and `tensorrt
+  install` each had their own closure: the same 150 ms throttle, the same percentage
+  arithmetic over `Option<u64>`, the same `\r` and the same closing newline. They had
+  already drifted on what preceded the numbers. All three now call
+  `src/install/progress.rs`.
+
+### Fixed
+
+- **The first progress report was dropped when it arrived inside the throttle window.** That
+  report carries the resume offset, so a download picking up at 80% could spend its first
+  150 ms showing nothing at all. The window is now backdated at construction, and a test
+  asserts that the first call draws and that the last chunk is never dropped.
+
+### Verified
+
+- In a real pseudo-terminal (`script -qec`, so `stderr.is_terminal()` is true), installing
+  12.6 minimal printed
+  `[4/6] cuda_nvrtc-linu….6.85-archive.tar.xz  87.0%  28.5 MB / 32.8 MB  8.0 MB/s  ETA 00:01`
+  and the install completed.
+- Redirected (`install ... > log 2>&1`): zero carriage returns and zero rate lines, which is
+  the CI and log-file case.
+- Eight unit tests over the pure renderer: a known total, an unknown total (no percentage,
+  no estimate), a zero-duration first chunk that must not divide by zero, mid-truncation
+  that keeps the extension, the throttle dropping repeats but never the final chunk, and
+  `mm:ss` versus `h:mm:ss` estimates.
+
 ## [0.16.1] - 2026-12-22
 
 **Objective:** Accept the `.cuda-version` that a Windows editor actually writes, instead of a version that cannot exist.

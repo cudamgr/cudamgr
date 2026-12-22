@@ -29,9 +29,7 @@ use crate::version::registry::version_key;
 use crate::version::VersionInfo;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::io::{IsTerminal, Write};
 use std::path::{Component, Path, PathBuf};
-use std::time::{Duration, Instant};
 
 /// Platform keys NVIDIA publishes under `cudnn` in the cuDNN manifest.
 ///
@@ -636,45 +634,17 @@ pub async fn install(
         format!(" (released {})", plan.release_date)
     };
     eprintln!("  [1/1] Downloading {}{} ...", file_name, released);
-    // Live progress only when a human is watching: redirected output would
-    // otherwise fill a log with carriage returns.
-    let interactive = std::io::stderr().is_terminal();
-    let mut last_report = Instant::now();
+    let mut progress = crate::install::progress::Progress::new(format!("[1/1] {file_name}"));
     let downloaded = downloader
         .download_with_progress(
             &url,
             &archive,
             Some(&plan.artifact.sha256),
             Some(plan.artifact.size),
-            |done, total| {
-                if !interactive {
-                    return;
-                }
-                let finished = total.is_some_and(|total| done >= total);
-                if !finished && last_report.elapsed() < Duration::from_millis(150) {
-                    return;
-                }
-                last_report = Instant::now();
-                let pct = total
-                    .filter(|total| *total > 0)
-                    .map(|total| (done as f64 / total as f64 * 100.0).min(100.0))
-                    .unwrap_or(0.0);
-                eprint!(
-                    "\r  [1/1] {} {:>5.1}%  {}{}",
-                    file_name,
-                    pct,
-                    downloader::format_bytes(done),
-                    total
-                        .map(|total| format!(" / {}", downloader::format_bytes(total)))
-                        .unwrap_or_default()
-                );
-                let _ = std::io::stderr().flush();
-            },
+            |done, total| progress.tick(done, total),
         )
         .await;
-    if interactive {
-        eprintln!();
-    }
+    progress.finish();
     // Verification happened inside the downloader; a failure removed the partial
     // file, and the CUDA tree was never opened.
     downloaded?;
