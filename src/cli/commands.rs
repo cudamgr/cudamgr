@@ -490,12 +490,27 @@ pub struct VerifyArgs {
     /// Compile a kernel as part of the check (needs no GPU)
     #[arg(long)]
     pub compile: bool,
+
+    /// Architecture to compile for, e.g. sm_75 (default: this machine's GPU)
+    #[arg(long, value_name = "ARCH")]
+    pub arch: Option<String>,
 }
 
 impl VerifyArgs {
     pub fn validate(&self) -> CudaMgrResult<()> {
         if let Some(version) = &self.cuda_version {
             validate_version_string(version)?;
+        }
+        if let Some(arch) = &self.arch {
+            // Only meaningful with `--compile`; passing it alone would be a flag the
+            // user believes did something.
+            if !self.compile {
+                return Err(CudaMgrError::Cli(format!(
+                    "--arch {arch} only applies with --compile: it sets the -arch nvcc \
+                     is given for the test kernel."
+                )));
+            }
+            crate::install::verify::validate_arch(arch).map_err(CudaMgrError::Cli)?;
         }
         Ok(())
     }
@@ -1108,7 +1123,7 @@ impl CommandHandler for AdoptHandler {
         // Prove what it is before claiming it. Adoption that trusts a directory name would
         // put a broken or mislabelled tree in front of `use`, `env` and every build after
         // that. This runs the same checks as `cudamgr verify`, without the optional compile.
-        let report = crate::install::verify::verify_tree(&version, &path, false);
+        let report = crate::install::verify::verify_tree(&version, &path, false, None);
         if !report.ok() {
             let failures: Vec<String> = report
                 .checks
@@ -4183,7 +4198,24 @@ impl CommandHandler for VerifyHandler {
     async fn execute(&self) -> CudaMgrResult<()> {
         let registry = VersionRegistry::load_or_create().await?;
         let (version, path) = self.resolve(&registry)?;
-        let mut report = crate::install::verify::verify_tree(&version, &path, self.args.compile);
+        // Which GPU is here decides the `-arch` the compile check targets. A GPU the
+        // user names wins, so a build host can prove a toolkit for a card it does not
+        // have; with neither, nvcc's default is used and the detail line says so.
+        let arch = match &self.args.arch {
+            Some(requested) => Some(requested.clone()),
+            None => crate::install::verify::arch_for(
+                crate::system::gpu::GpuInfo::detect()
+                    .ok()
+                    .flatten()
+                    .and_then(|gpu| gpu.compute_capability),
+            ),
+        };
+        let mut report = crate::install::verify::verify_tree(
+            &version,
+            &path,
+            self.args.compile,
+            arch.as_deref(),
+        );
 
         // The tree can be perfect and the host unable to run it. `verify` is the command
         // that claims an install "actually works", so it says which side of that line this
@@ -4223,6 +4255,18 @@ impl CommandHandler for VerifyHandler {
                 /// False when the tree passes but this host's driver cannot run it. The
                 /// verdict (`ok`) still describes the tree; this describes the machine.
                 runnable: bool,
+                /// The architecture the test kernel was compiled for, and the kind of
+                /// failure when it did not compile. Both absent when `--compile` was not
+                /// asked for, because then nothing was proved about a card at all.
+                #[serde(skip_serializing_if = "Option::is_none")]
+                compile_arch: Option<String>,
+                #[serde(skip_serializing_if = "Option::is_none")]
+                compile_failure: Option<&'static str>,
+                /// The sentence a human needs when the verdict is bad. It is in the
+                /// document because JSON mode is also read by people, in a CI log, and
+                /// the prose path is the branch that never runs there.
+                #[serde(skip_serializing_if = "Option::is_none")]
+                remedy: Option<String>,
                 checks: Vec<CheckJson>,
             }
             let data = VerifyJson {
@@ -4236,6 +4280,13 @@ impl CommandHandler for VerifyHandler {
                     .find(|check| check.name == "driver")
                     .map(|check| check.ok)
                     .unwrap_or(true),
+                compile_arch: report.compile_arch.clone(),
+                compile_failure: report.compile_failure.as_ref().map(|f| f.tag()),
+                remedy: if report.ok() {
+                    None
+                } else {
+                    Some(report.remedy())
+                },
                 checks: report
                     .checks
                     .iter()

@@ -170,7 +170,10 @@ manifest has changed shape, and both of those break users before they break us.
 `.github/workflows/upstream.yml` is the answer. It runs weekly and on dispatch, and it
 does what a user does: `install 12.6.3 --minimal`, then `verify`, then
 `verify --compile`, which builds a kernel with the `nvcc` it just downloaded and the
-runner's own `gcc`. No GPU is involved, so it works on a hosted runner.
+runner's own `gcc`. No GPU is involved, so it works on a hosted runner, and the
+`compile` line says the kernel went to `nvcc`'s default architecture because there is
+no card to read. On a runner that has to prove a toolkit for a specific card, add
+`--arch sm_90` (see `toolchain-compatibility.md`).
 
 Measured twice on 2026-12-21, once here and once on the runner, because the
 difference between the two is larger than either number suggests:

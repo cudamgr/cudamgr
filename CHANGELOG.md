@@ -6,6 +6,48 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.30.0] - 2026-12-22
+
+**Objective:** Make `verify --compile` prove the toolkit against the card that is in the machine, and stop blaming the host compiler for an architecture nvcc has never heard of.
+
+### Added
+
+- **`verify --arch <arch>`.** `--compile` compiled the test kernel with no `-arch`,
+  so it proved the toolkit for nvcc's **default** architecture rather than for the
+  GPU present. It now reads the card's compute capability (`sm_75` here) and passes
+  it on; the `compile` line names it, `kernel.cu compiled for sm_75 to 4240 bytes`.
+  A host with no GPU keeps nvcc's default and says so, because that is the honest
+  sentence there: `for nvcc's default architecture (no GPU detected)`.
+- **The `verify --json` document says what was tested.** `compile_arch` names the
+  architecture the kernel was built for, `compile_failure` names the kind of failure
+  (`host_compiler`, `architecture`, `other`) so a CI job can tell the two apart
+  without matching prose, and `remedy` carries the sentence a human needs. All three
+  are absent when `--compile` was not passed, and `compile_arch` stays absent then
+  even though the machine's card is known, because that run proved nothing about it.
+  Until 0.30.0 JSON mode printed no remedy at all: the sentence lived in the prose
+  branch, which is the branch a CI log never reaches.
+- **A build host can prove a toolkit for a card it does not have.** That is the
+  reason `--arch` exists: CI runners have no GPU, and a release artefact has to be
+  checked for the card that will run it. It takes `sm_75`, `compute_75` or `sm_90a`;
+  `75`, `sm75`, `sm_` and `sm_75b` are refused with the shape to copy instead of
+  being handed to nvcc, and `--arch` without `--compile` is refused rather than
+  silently ignored, because a flag the user believes did something is worse than a
+  flag that is missing.
+
+### Fixed
+
+- **An unsupported architecture was answered with compiler advice.** Every compile
+  failure produced the GCC sentence, so `verify 11.8.0 --compile --arch sm_120` said
+  `nvcc fatal : Value 'sm_120' is not defined for option 'gpu-architecture'` and then
+  told the reader to reinstall a compiler that was never involved. Failures are now
+  classified from what nvcc actually said, and the three remedies are different: an
+  architecture this toolkit predates means a newer CUDA is the fix; an unsupported
+  host compiler means change the compiler or the CUDA version; anything else means
+  the tree is damaged and `--force` is the fix.
+- **A failure with no known cause no longer borrows a cause.** When the message
+  matches nothing, the report says so and keeps nvcc's own words instead of
+  inventing a diagnosis.
+
 ## [0.29.0] - 2026-12-22
 
 **Objective:** Make a bug report safe to paste in public, so the facts a maintainer needs stop competing with the things a user cannot publish.

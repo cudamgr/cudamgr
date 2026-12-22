@@ -404,7 +404,22 @@ other, with the failing checks in the message.
 
 ### `verify`
 
-`{ version, path, ok, compiled, runnable, checks: [{ name, ok, detail, required }] }`.
+`{ version, path, ok, compiled, runnable, compile_arch?, compile_failure?, remedy?, checks: [{ name, ok, detail, required }] }`.
+
+The three optional fields are about the compile check, and all three are **absent** when
+`--compile` was not passed, because then nothing was proved about a card:
+
+- `compile_arch` is the architecture the test kernel was built for (`sm_75`, or whatever
+  `--arch` said). It is the field a build host asserts on when it pins a toolkit for a GPU
+  the runner does not have. With no GPU and no `--arch` it is absent, and the `compile`
+  detail says the kernel went to nvcc's default architecture.
+- `compile_failure` is the kind of failure, one of `host_compiler`, `architecture` or
+  `other`, so a job can tell "this toolkit predates the card" from "this GCC is too new"
+  without matching prose. The three remedies are different sentences and only the first
+  is about the compiler.
+- `remedy` is that sentence, present only when the verdict is bad. It is in the document
+  because JSON mode is read by people in CI logs, and the prose branch that prints it is
+  the branch that does not run there.
 
 Two booleans because there are two questions. `ok` is the tree: it is what decides the exit
 code, and a failed required check fails the command. `runnable` is the host: it is false

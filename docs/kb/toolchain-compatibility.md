@@ -266,6 +266,54 @@ Two design points are worth keeping:
 - `marker` is reported and is not required, because every tree installed before
   0.6.17 legitimately has no marker.
 
+### The kernel is compiled for the card in the machine, as of 0.30.0
+
+`--compile` ran `nvcc` with no `-arch`, so it compiled for nvcc's **default**
+architecture. On a workstation that is close enough by luck; on a build host that
+proves a toolkit for a card it does not have, it proved nothing about that card. The
+check now reads the GPU's compute capability (`sm_75` here) and passes it on, and the
+`compile` line says which architecture it used:
+
+```
+  ok       compile  kernel.cu compiled for sm_75 to 4240 bytes
+```
+
+A host with no GPU keeps the old behaviour and says so, because the only honest
+sentence there is the one that admits it did not test a card:
+
+```
+  ok       compile  kernel.cu compiled for nvcc's default architecture (no GPU detected)
+```
+
+`--arch` sets the architecture by hand, which is what a build host needs to prove a
+toolkit for the card that will run the binary:
+
+```
+cudamgr verify 12.6 --compile --arch sm_120
+```
+
+It has to name an architecture (`sm_75`, `compute_75`, `sm_90a`); `75` and `sm75` are
+refused with the shape to copy instead of being handed to nvcc, and `--arch` without
+`--compile` is refused rather than silently ignored.
+
+### An architecture nvcc does not know is not a host-compiler problem
+
+Before 0.30.0 every compile failure produced the GCC advice, so asking an old toolkit
+for a new card sent people to reinstall a compiler that was never involved:
+
+```
+nvcc fatal : Value 'sm_120' is not defined for option 'gpu-architecture'
+```
+
+That message is quoted from CUDA 11.8.0 asked for `sm_120`. The failure is now
+classified from what nvcc said, and the three sentences are different:
+
+| nvcc said | Remedy |
+|---|---|
+| `unsupported gpu architecture` / `not defined for option 'gpu-architecture'` | this toolkit predates the card; a newer CUDA is the fix, the host compiler is not involved |
+| `unsupported GNU version` and the like | change the host compiler or the CUDA version (gate 2) |
+| anything else | the tree is damaged; reinstall with `--force` |
+
 ## Why `doctor` is the right place for this
 
 Both compile gates are decided by the **host**, and both are cheap to detect,

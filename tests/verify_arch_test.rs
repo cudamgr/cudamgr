@@ -1,0 +1,209 @@
+//! `verify --compile` used to compile the test kernel for whatever architecture
+//! nvcc defaults to, not for the GPU in the machine. On a build host that
+//! proved nothing about the card it was meant to serve, and on an old toolkit
+//! the "unsupported architecture" error came back as advice about the host
+//! compiler, which sent people to reinstall GCC for a CUDA problem.
+//!
+//! `--arch` is the flag that lets a machine compile for a card it does not
+//! have. These tests cover the part that needs no toolkit at all, so CI can
+//! hold the contract: a flag that cannot do anything is refused, and a typo is
+//! named rather than handed to nvcc.
+
+use std::process::Command;
+
+fn cudamgr() -> Command {
+    Command::new(env!("CARGO_BIN_EXE_cudamgr"))
+}
+
+fn run(args: &[&str]) -> (String, String, bool) {
+    let out = cudamgr()
+        .args(args)
+        // A scratch home keeps the real registry out of the picture; these
+        // errors are decided before any version is looked up.
+        .env(
+            "CUDAMGR_HOME",
+            std::env::temp_dir().join("cudamgr-verify-arch"),
+        )
+        .output()
+        .expect("cudamgr runs");
+    (
+        String::from_utf8_lossy(&out.stdout).into_owned(),
+        String::from_utf8_lossy(&out.stderr).into_owned(),
+        out.status.success(),
+    )
+}
+
+#[test]
+fn arch_without_compile_is_refused_before_anything_runs() {
+    let (stdout, stderr, ok) = run(&["verify", "--arch", "sm_75"]);
+    assert!(!ok, "verify --arch alone should fail, stdout: {stdout}");
+    let text = format!("{stdout}{stderr}");
+    assert!(
+        text.contains("only applies with --compile"),
+        "the refusal has to say why: {text}"
+    );
+    assert!(
+        text.contains("sm_75"),
+        "the refusal has to repeat the value it refused: {text}"
+    );
+    assert!(
+        !stdout.contains('{'),
+        "a refusal is not a JSON document: {stdout}"
+    );
+}
+
+#[test]
+fn a_typo_in_arch_names_the_example_instead_of_reaching_nvcc() {
+    for typo in ["75", "sm75", "sm_", "sm_7x", "sm_75b", "compute"] {
+        let (stdout, stderr, ok) = run(&["verify", "--compile", "--arch", typo]);
+        assert!(!ok, "{typo:?} should be refused, stdout: {stdout}");
+        let text = format!("{stdout}{stderr}");
+        assert!(
+            text.contains("is not an architecture"),
+            "{typo:?} should be named as a bad architecture: {text}"
+        );
+        assert!(
+            text.contains("sm_75"),
+            "{typo:?} should come with the shape to copy: {text}"
+        );
+    }
+}
+
+#[test]
+fn the_arch_flag_is_documented_as_taking_one() {
+    let (stdout, _, ok) = run(&["verify", "--help"]);
+    assert!(ok, "verify --help should succeed");
+    assert!(
+        stdout.contains("--arch"),
+        "the flag has to be discoverable: {stdout}"
+    );
+    assert!(
+        stdout.contains("ARCH"),
+        "the flag has to say what it takes: {stdout}"
+    );
+}
+
+/// A tree with a fake `nvcc` that answers `--version` and then refuses the
+/// architecture it was asked for, exactly as CUDA 11.8.0 did when this was found.
+#[cfg(unix)]
+struct FakeToolkit {
+    root: std::path::PathBuf,
+}
+
+#[cfg(unix)]
+impl FakeToolkit {
+    fn new(tag: &str, nvcc_body: &str) -> Self {
+        use std::os::unix::fs::PermissionsExt;
+        let root =
+            std::env::temp_dir().join(format!("cudamgr-arch-json-{}-{tag}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let tree = root.join("home/versions/11.8.0");
+        std::fs::create_dir_all(tree.join("bin")).expect("bin");
+        std::fs::create_dir_all(tree.join("include")).expect("include");
+        std::fs::create_dir_all(tree.join("lib64")).expect("lib64");
+        std::fs::write(tree.join("include/cuda_runtime.h"), "// header").expect("header");
+        std::fs::write(tree.join("lib64/libcudart.so"), "// runtime").expect("runtime");
+        let nvcc = tree.join("bin/nvcc");
+        std::fs::write(&nvcc, nvcc_body).expect("nvcc");
+        let mut perms = std::fs::metadata(&nvcc).expect("stat").permissions();
+        perms.set_mode(0o755);
+        std::fs::set_permissions(&nvcc, perms).expect("chmod");
+        let registry = format!(
+            r#"{{"versions":[{{"version":"11.8.0","install_path":"{}","is_active":true,"install_date":"2026-01-01T00:00:00Z","size_bytes":1}}],"active_version":"11.8.0"}}"#,
+            tree.display()
+        );
+        std::fs::write(root.join("home/registry.json"), registry).expect("registry");
+        Self { root }
+    }
+
+    fn run(&self, args: &[&str]) -> (String, String, bool) {
+        let out = cudamgr()
+            .args(args)
+            .env("CUDAMGR_HOME", self.root.join("home"))
+            .env("HOME", self.root.join("home"))
+            .env("XDG_DATA_HOME", self.root.join("data"))
+            .env_remove("CUDAMGR_JSON")
+            .output()
+            .expect("cudamgr runs");
+        (
+            String::from_utf8_lossy(&out.stdout).into_owned(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+            out.status.success(),
+        )
+    }
+}
+
+#[cfg(unix)]
+impl Drop for FakeToolkit {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+
+/// The JSON document has to say which architecture was tested and, when the compile
+/// failed, which kind of failure it was. A CI job that pins a toolkit for a card the
+/// runner does not have needs to assert on that, and a `compile` line of prose is not
+/// something a script can read.
+#[cfg(unix)]
+#[test]
+fn the_json_names_the_architecture_and_the_kind_of_failure() {
+    let toolkit = FakeToolkit::new(
+        "arch",
+        "#!/bin/sh\ncase \"$1\" in\n  --version) echo 'Cuda compilation tools, release 11.8, V11.8.89' ;;\n  *) echo \"nvcc fatal   : Value 'sm_120' is not defined for option 'gpu-architecture'\" >&2; exit 1 ;;\nesac\n",
+    );
+    let (stdout, stderr, ok) = toolkit.run(&[
+        "verify",
+        "11.8.0",
+        "--compile",
+        "--arch",
+        "sm_120",
+        "--json",
+    ]);
+
+    assert!(!ok, "a failed compile should not exit 0, stdout: {stdout}");
+    assert!(
+        stderr.contains("11.8.0"),
+        "the error still has to name the version: {stderr}"
+    );
+    let value: serde_json::Value = serde_json::from_str(&stdout)
+        .unwrap_or_else(|e| panic!("stdout is one document ({e}): {stdout}"));
+    let data = &value["data"];
+    assert_eq!(data["compile_arch"], "sm_120", "{stdout}");
+    assert_eq!(data["compile_failure"], "architecture", "{stdout}");
+    assert_eq!(data["compiled"], false, "{stdout}");
+    // JSON mode is read by people in a CI log too, and the prose branch that carries
+    // this sentence never runs there.
+    let remedy = data["remedy"]
+        .as_str()
+        .unwrap_or_else(|| panic!("a bad verdict carries its remedy: {stdout}"));
+    assert!(
+        remedy.contains("newer CUDA is the fix"),
+        "the remedy has to say what to do: {remedy}"
+    );
+    assert!(
+        remedy.contains("host compiler is not involved"),
+        "it has to rule the host compiler out: {remedy}"
+    );
+}
+
+/// Without `--compile` nothing was proved about a card, so the document must not
+/// carry a field that a script could mistake for an answer.
+#[cfg(unix)]
+#[test]
+fn no_compile_means_no_architecture_claim_in_the_json() {
+    let toolkit = FakeToolkit::new(
+        "nocompile",
+        "#!/bin/sh\ncase \"$1\" in\n  --version) echo 'Cuda compilation tools, release 11.8, V11.8.89' ;;\n  *) exit 0 ;;\nesac\n",
+    );
+    let (stdout, _, _) = toolkit.run(&["verify", "11.8.0", "--json"]);
+    let value: serde_json::Value = serde_json::from_str(&stdout)
+        .unwrap_or_else(|e| panic!("stdout is one document ({e}): {stdout}"));
+    assert!(
+        value["data"].get("compile_arch").is_none(),
+        "no compile, no architecture: {stdout}"
+    );
+    assert!(
+        value["data"].get("compile_failure").is_none(),
+        "no compile, no failure kind: {stdout}"
+    );
+}

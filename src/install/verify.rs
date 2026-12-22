@@ -26,6 +26,23 @@ pub struct Check {
     pub required: bool,
 }
 
+/// Why the compile check failed, when it did.
+///
+/// `remedy()` has to tell these apart: "install an older gcc" is the answer to a host
+/// compiler nvcc rejects, and it is nonsense for a toolkit that has never heard of the
+/// GPU's architecture. Telling them apart from prose would mean matching error text a
+/// second time, so the classification is made where the failure is, and the report
+/// carries it without changing the JSON.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CompileFailure {
+    /// nvcc refuses the host compiler (too new, too old, wrong vendor).
+    HostCompiler,
+    /// The toolkit does not know this `-arch`, so it predates the GPU.
+    Architecture,
+    /// Anything else, including errors nobody has classified yet.
+    Other,
+}
+
 /// Everything the command found.
 #[derive(Debug, Clone)]
 pub struct VerifyReport {
@@ -34,6 +51,10 @@ pub struct VerifyReport {
     pub checks: Vec<Check>,
     /// True when `--compile` was asked for and the compile succeeded.
     pub compiled: bool,
+    /// Set only when the compile check ran and failed.
+    pub compile_failure: Option<CompileFailure>,
+    /// The `-arch` the compile was given, so the remedy can name it.
+    pub compile_arch: Option<String>,
 }
 
 impl VerifyReport {
@@ -58,10 +79,25 @@ impl VerifyReport {
             return String::new();
         }
         if failed == ["compile"] {
-            return format!(
-                "The toolkit is installed and its files are present. The host compiler is what failed, so an older g++ or a newer CUDA is the fix; reinstalling {} will not change either.",
-                self.version
-            );
+            // The three failures want three different sentences, and this used to be
+            // one sentence that assumed the host compiler. `--arch sm_120` against a
+            // toolkit that predates Blackwell was answered with "install an older
+            // g++", which would not have changed anything.
+            return match self.compile_failure {
+                Some(CompileFailure::Architecture) => format!(
+                    "{} does not know {}. The toolkit is older than that architecture, so a newer CUDA is the fix; the host compiler is not involved. Drop --arch to test the GPU this machine actually has.",
+                    self.version,
+                    self.compile_arch.as_deref().unwrap_or("that -arch")
+                ),
+                Some(CompileFailure::HostCompiler) => format!(
+                    "The toolkit is installed and its files are present. The host compiler is what failed, so an older g++ or a newer CUDA is the fix; reinstalling {} will not change either.",
+                    self.version
+                ),
+                _ => "The toolkit is installed and its files are present, and the compile \
+                      failed for a reason this command does not classify. The line above is \
+                      nvcc's own message; `cudamgr bugreport` collects what a maintainer needs."
+                    .to_string(),
+            };
         }
         format!(
             "Reinstall with 'cudamgr install {} --force', or check the line above for what is missing.",
@@ -247,11 +283,93 @@ fn explain_compile_failure(stderr: &str, host: Option<&str>) -> String {
     format!("nvcc failed: {first}")
 }
 
+/// The `-arch` value for a compute capability, e.g. `sm_75`.
+///
+/// `nvcc` without `-arch` compiles for its own default set, which changes between
+/// releases and is not this machine: a Blackwell card with a toolkit that predates
+/// it passes a default-arch compile and fails the user's real build. `verify` is
+/// the command that claims an install works, so it compiles for the GPU that is
+/// here.
+pub fn arch_for(compute_capability: Option<(u32, u32)>) -> Option<String> {
+    compute_capability.map(|(major, minor)| format!("sm_{major}{minor}"))
+}
+
+/// Reject an `--arch` value that `nvcc` would not understand, before spawning it.
+///
+/// The accepted shapes are `sm_75`, `sm_90a`, `compute_75`; anything else is a
+/// typo, and nvcc's own error for a typo is far away from the flag that caused it.
+pub fn validate_arch(value: &str) -> Result<String, String> {
+    let trimmed = value.trim();
+    let Some((kind, number)) = trimmed.split_once('_') else {
+        return Err(format!(
+            "'{trimmed}' is not an architecture. Use sm_75 (or compute_75), as nvcc does."
+        ));
+    };
+    if kind != "sm" && kind != "compute" {
+        return Err(format!(
+            "'{trimmed}' is not an architecture. Use sm_75 (or compute_75), as nvcc does."
+        ));
+    }
+    let digits = number.trim_end_matches(|c: char| c.is_ascii_alphabetic());
+    let suffix = &number[digits.len()..];
+    let valid_digits = !digits.is_empty() && digits.chars().all(|c| c.is_ascii_digit());
+    let valid_suffix = suffix.is_empty() || suffix == "a";
+    if !valid_digits || !valid_suffix {
+        return Err(format!(
+            "'{trimmed}' is not an architecture. Use sm_75 (or compute_75), as nvcc does."
+        ));
+    }
+    Ok(trimmed.to_string())
+}
+
+impl CompileFailure {
+    /// The name this failure carries in the `--json` document.
+    ///
+    /// A stable string rather than a Rust variant name, because a CI job greps this
+    /// and a rename should not break it.
+    pub fn tag(&self) -> &'static str {
+        match self {
+            CompileFailure::HostCompiler => "host_compiler",
+            CompileFailure::Architecture => "architecture",
+            CompileFailure::Other => "other",
+        }
+    }
+}
+
+/// Which kind of failure `nvcc` reported.
+///
+/// Two sentences cover almost everything, and both are quoted from nvcc's own
+/// output in the tests below. The architecture one is checked first because a
+/// toolkit too old for a GPU also tends to be too old for the host compiler, and the
+/// architecture is the fact the user asked about.
+fn classify_compile_failure(message: &str) -> CompileFailure {
+    let lower = message.to_ascii_lowercase();
+    if lower.contains("is not defined for option 'gpu-architecture'")
+        || lower.contains("unsupported gpu architecture")
+    {
+        return CompileFailure::Architecture;
+    }
+    if lower.contains("unsupported gnu version")
+        || lower.contains("host compiler")
+        || lower.contains("is too new for this toolkit")
+        || lower.contains("is older than cuda")
+    {
+        return CompileFailure::HostCompiler;
+    }
+    CompileFailure::Other
+}
+
 /// Compile a trivial kernel, which proves the compiler and headers agree.
+///
+/// `arch` is the `-arch` value, when a GPU (or the user) named one. `None` keeps
+/// nvcc's default and says so in the detail line, because "compiled for whatever
+/// this nvcc defaults to" is a weaker claim and the report has to show which one
+/// it made.
 fn compile_kernel(
     nvcc: &Path,
     install_path: &Path,
     host_compiler: Option<&str>,
+    arch: Option<&str>,
 ) -> Result<u64, String> {
     // Unique per call, not per process: two verify runs in one process (a test suite,
     // or a future parallel caller) would otherwise share a directory and delete each
@@ -282,10 +400,12 @@ int main(void) { return 0; }
     } else {
         "verify"
     });
-    let result = Command::new(nvcc)
-        .arg("-o")
-        .arg(&output)
-        .arg(&source)
+    let mut command = Command::new(nvcc);
+    command.arg("-o").arg(&output).arg(&source);
+    if let Some(arch) = arch {
+        command.arg(format!("-arch={arch}"));
+    }
+    let result = command
         // The toolkit's own include and lib directories, so a copied tree without the
         // environment active still compiles.
         .arg(format!("-I{}", install_path.join("include").display()))
@@ -320,8 +440,9 @@ int main(void) { return 0; }
 }
 
 /// Check a toolkit tree. `compile` adds the kernel compile, which costs a second or two.
-pub fn verify_tree(version: &str, path: &Path, compile: bool) -> VerifyReport {
+pub fn verify_tree(version: &str, path: &Path, compile: bool, arch: Option<&str>) -> VerifyReport {
     let mut checks: Vec<Check> = Vec::new();
+    let mut failure: Option<CompileFailure> = None;
 
     checks.push(Check {
         name: "tree",
@@ -396,22 +517,30 @@ pub fn verify_tree(version: &str, path: &Path, compile: bool) -> VerifyReport {
     let mut compiled = false;
     if compile {
         let host = host_compiler();
-        match compile_kernel(&nvcc, path, host.as_deref()) {
+        match compile_kernel(&nvcc, path, host.as_deref(), arch) {
             Ok(size) => {
                 compiled = true;
+                let target = match arch {
+                    Some(arch) => format!("for {arch}"),
+                    // A weaker claim, and the reader gets to see which one was made.
+                    None => "for nvcc's default architecture (no GPU detected)".to_string(),
+                };
                 checks.push(Check {
                     name: "compile",
                     ok: true,
-                    detail: format!("kernel.cu compiled to {} bytes", size),
+                    detail: format!("kernel.cu compiled {target} to {size} bytes"),
                     required: true,
                 });
             }
-            Err(e) => checks.push(Check {
-                name: "compile",
-                ok: false,
-                detail: e,
-                required: true,
-            }),
+            Err(e) => {
+                failure = Some(classify_compile_failure(&e));
+                checks.push(Check {
+                    name: "compile",
+                    ok: false,
+                    detail: e,
+                    required: true,
+                });
+            }
         }
     }
 
@@ -420,6 +549,57 @@ pub fn verify_tree(version: &str, path: &Path, compile: bool) -> VerifyReport {
         path: path.to_path_buf(),
         checks,
         compiled,
+        compile_failure: failure,
+        // Only a compile proves anything about an architecture, so a report with no
+        // compile names none: the arch is resolved before this call even when the
+        // user did not ask for one, and a field that admits the wrong thing is worse
+        // than a field that is absent.
+        compile_arch: if compile {
+            arch.map(|value| value.to_string())
+        } else {
+            None
+        },
+    }
+}
+
+#[cfg(test)]
+mod arch_tests {
+    use super::{arch_for, validate_arch};
+
+    /// The value comes from the GPU, so a 1650 is `sm_75` and a 5090 would be
+    /// `sm_120`. Two digits each, no zero padding: `sm_75`, not `sm_075`.
+    #[test]
+    fn the_arch_follows_the_compute_capability() {
+        assert_eq!(arch_for(Some((7, 5))).as_deref(), Some("sm_75"));
+        assert_eq!(arch_for(Some((12, 0))).as_deref(), Some("sm_120"));
+        assert_eq!(arch_for(Some((8, 9))).as_deref(), Some("sm_89"));
+        assert_eq!(arch_for(None), None);
+    }
+
+    #[test]
+    fn arch_shapes_nvcc_accepts_are_accepted() {
+        for value in ["sm_75", "sm_90a", "compute_75", " sm_120 "] {
+            assert!(validate_arch(value).is_ok(), "{value} should parse");
+        }
+        assert_eq!(validate_arch(" sm_120 ").unwrap(), "sm_120");
+    }
+
+    /// A typo has to be caught here: nvcc's own complaint about `--arch=75` is far
+    /// from the flag a person actually typed.
+    #[test]
+    fn arch_typos_are_named_with_the_shape_to_use() {
+        for bad in [
+            "75",
+            "sm",
+            "sm_",
+            "gpu_75",
+            "sm_7x5",
+            "sm_75b",
+            "-arch=sm_75",
+        ] {
+            let error = validate_arch(bad).expect_err(bad);
+            assert!(error.contains("sm_75"), "{bad}: {error}");
+        }
     }
 }
 
@@ -540,6 +720,134 @@ esac
         std::fs::set_permissions(&path, perms).expect("chmod");
     }
 
+    /// The flag has to reach nvcc, and the detail has to say which architecture the
+    /// claim is about. A fake nvcc that records its argv proves both without a toolkit.
+    #[cfg(unix)]
+    #[test]
+    fn the_requested_arch_reaches_nvcc_and_the_detail_names_it() {
+        let dir = scratch("arch");
+        // A fake that records the arguments it was handed.
+        let nvcc = dir.join("bin").join("nvcc");
+        std::fs::write(
+            &nvcc,
+            format!(
+                "#!/bin/sh\ncase \"$1\" in\n  --version) echo \"Cuda compilation tools, release 12.6, V12.6.85\" ;;\n  *) printf '%s\\n' \"$@\" > {}/args.txt; out=\"\"; prev=\"\"\n     for a in \"$@\"; do if [ \"$prev\" = \"-o\" ]; then out=\"$a\"; fi; prev=\"$a\"; done\n     printf 'binary' > \"$out\" ;;\nesac\n",
+                dir.display()
+            ),
+        )
+        .expect("fake nvcc");
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mut perms = std::fs::metadata(&nvcc).expect("stat").permissions();
+            perms.set_mode(0o755);
+            std::fs::set_permissions(&nvcc, perms).expect("chmod");
+        }
+        std::fs::write(dir.join("include").join("cuda_runtime.h"), "").expect("header");
+        std::fs::write(dir.join("lib64").join("libcudart.so.12"), "").expect("lib");
+
+        let report = verify_tree("12.6.3", &dir, true, Some("sm_75"));
+        assert!(report.ok(), "reasons: {:#?}", report.checks);
+        let args = std::fs::read_to_string(dir.join("args.txt")).expect("argv recorded");
+        assert!(
+            args.lines().any(|line| line == "-arch=sm_75"),
+            "nvcc was not told the architecture: {args}"
+        );
+        let compile = report
+            .checks
+            .iter()
+            .find(|c| c.name == "compile")
+            .expect("compile");
+        assert!(
+            compile.detail.contains("for sm_75"),
+            "got: {}",
+            compile.detail
+        );
+
+        // Without a GPU the claim is weaker, and the report says which claim it made.
+        let report = verify_tree("12.6.3", &dir, true, None);
+        let compile = report
+            .checks
+            .iter()
+            .find(|c| c.name == "compile")
+            .expect("compile");
+        assert!(
+            compile.detail.contains("default architecture"),
+            "got: {}",
+            compile.detail
+        );
+        let args = std::fs::read_to_string(dir.join("args.txt")).expect("argv recorded");
+        assert!(
+            !args.contains("-arch="),
+            "no architecture was asked for, so none may be passed: {args}"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The two nvcc messages, quoted from real runs on this host, have to land in
+    /// different buckets: one wants an older gcc, the other wants a newer CUDA.
+    #[test]
+    fn compile_failures_are_classified_by_what_nvcc_said() {
+        assert_eq!(
+            classify_compile_failure(
+                "nvcc failed: nvcc fatal   : Value 'sm_120' is not defined for option 'gpu-architecture'"
+            ),
+            CompileFailure::Architecture
+        );
+        assert_eq!(
+            classify_compile_failure(
+                "g++ (GCC) 16.2.1 20260810 is too new for this toolkit (nvcc: unsupported GNU version! gcc versions later than 11 are not supported)."
+            ),
+            CompileFailure::HostCompiler
+        );
+        assert_eq!(
+            classify_compile_failure("nvcc failed: something nobody has seen before"),
+            CompileFailure::Other
+        );
+    }
+
+    /// The remedy names the thing that failed, and the old version named the host
+    /// compiler for all three.
+    #[test]
+    fn the_remedy_follows_the_classification() {
+        let base = VerifyReport {
+            version: "11.8.0".to_string(),
+            path: PathBuf::from("/nowhere"),
+            checks: vec![Check {
+                name: "compile",
+                ok: false,
+                detail: String::new(),
+                required: true,
+            }],
+            compiled: false,
+            compile_failure: Some(CompileFailure::Architecture),
+            compile_arch: Some("sm_120".to_string()),
+        };
+        let arch = base.remedy();
+        assert!(arch.contains("does not know sm_120"), "{arch}");
+        assert!(arch.contains("newer CUDA"), "{arch}");
+        assert!(
+            !arch.contains("older g++"),
+            "the host compiler is not involved here: {arch}"
+        );
+
+        let host = VerifyReport {
+            compile_failure: Some(CompileFailure::HostCompiler),
+            ..base.clone()
+        };
+        assert!(host.remedy().contains("older g++"), "{}", host.remedy());
+
+        let other = VerifyReport {
+            compile_failure: Some(CompileFailure::Other),
+            ..base
+        };
+        assert!(
+            other.remedy().contains("does not classify"),
+            "{}",
+            other.remedy()
+        );
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_healthy_tree_passes_every_required_check() {
@@ -548,7 +856,7 @@ esac
         std::fs::write(dir.join("include").join("cuda_runtime.h"), "").expect("header");
         std::fs::write(dir.join("lib64").join("libcudart.so.12"), "").expect("lib");
 
-        let report = verify_tree("12.6.3", &dir, true);
+        let report = verify_tree("12.6.3", &dir, true, None);
         assert!(report.ok(), "reasons: {:#?}", report.checks);
         assert!(report.compiled, "the compile check should have run");
         assert_eq!(
@@ -573,7 +881,7 @@ esac
         std::fs::write(dir.join("include").join("cuda_runtime.h"), "").expect("header");
         std::fs::write(dir.join("lib64").join("libcudart.so.12"), "").expect("lib");
 
-        let report = verify_tree("12.6.3", &dir, false);
+        let report = verify_tree("12.6.3", &dir, false, None);
         assert!(!report.ok());
         let nvcc = report
             .checks
@@ -593,7 +901,7 @@ esac
     #[cfg(unix)]
     #[test]
     fn a_missing_tree_fails_without_panicking() {
-        let report = verify_tree("12.6.3", Path::new("/nonexistent/cudamgr/tree"), true);
+        let report = verify_tree("12.6.3", Path::new("/nonexistent/cudamgr/tree"), true, None);
         assert!(!report.ok());
         assert!(!report.compiled);
         for check in &report.checks {
@@ -612,7 +920,7 @@ esac
         std::fs::write(dir.join("include").join("cuda_runtime.h"), "").expect("header");
         std::fs::write(dir.join("lib64").join("libcudart.so.12"), "").expect("lib");
 
-        let report = verify_tree("12.6.3", &dir, true);
+        let report = verify_tree("12.6.3", &dir, true, None);
         assert!(!report.ok());
         assert!(!report.compiled);
         let compile = report
@@ -639,6 +947,8 @@ esac
                 required: false,
             }],
             compiled: false,
+            compile_failure: None,
+            compile_arch: None,
         };
         assert!(report.ok());
     }
@@ -680,6 +990,10 @@ esac
                 required: true,
             }],
             compiled: false,
+            // The classification is what picks the sentence now, so the fixture has
+            // to say which failure it is modelling instead of relying on a default.
+            compile_failure: Some(CompileFailure::HostCompiler),
+            compile_arch: None,
         };
         let remedy = compile_only.remedy();
         assert!(remedy.contains("host compiler"), "got: {remedy}");
@@ -698,6 +1012,8 @@ esac
                 required: true,
             }],
             compiled: false,
+            compile_failure: None,
+            compile_arch: None,
         };
         assert!(
             damaged.remedy().contains("--force"),
@@ -710,6 +1026,8 @@ esac
             path: PathBuf::from("/tmp/x"),
             checks: vec![],
             compiled: false,
+            compile_failure: None,
+            compile_arch: None,
         };
         assert!(healthy.remedy().is_empty());
     }

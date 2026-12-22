@@ -55,17 +55,49 @@ fn the_release_link_under_it_points_at_the_same_version() {
 /// and Grace audience away at the door.
 #[test]
 fn the_launch_document_does_not_disown_the_arm_build() {
-    let text = launch_md().to_lowercase();
+    let text = normalized(&launch_md());
     for wrong in [
         "aarch64 is refused",
         "arm is not supported",
         "no aarch64 build",
+        // The paragraph that survived into 0.30.0 said this, because the source
+        // wrapped it across a line break and the first version of this check
+        // compared raw text. Any sentence with the same claim has to fail.
+        "aarch64 is refused, because",
     ] {
         assert!(
             !text.contains(wrong),
             "LAUNCH.md still says {wrong:?} while the release ships aarch64 binaries"
         );
     }
+}
+
+/// Lowercased, with every run of whitespace collapsed to one space.
+///
+/// Markdown is wrapped by hand, so a claim can be split mid-sentence: the paragraph
+/// that said aarch64 is refused sat in this file as two lines and the raw-text
+/// comparison walked straight past it for fifteen releases. Comparing the paragraph
+/// as a reader sees it is the only version of this check that can work.
+fn normalized(text: &str) -> String {
+    text.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase()
+}
+
+#[test]
+fn a_claim_split_across_a_line_break_is_still_found() {
+    // The shape of the paragraph that was missed. If this stops failing, the check
+    // above has quietly gone back to comparing raw text.
+    let wrapped = "What is still true: **no macOS build** and **aarch64 is\nrefused**, because NVIDIA's redistributables are x86_64.\n";
+    assert!(
+        !wrapped.to_lowercase().contains("aarch64 is refused"),
+        "the fixture has to reproduce the bug: raw text hides the claim"
+    );
+    assert!(
+        normalized(wrapped).contains("aarch64 is refused"),
+        "normalising has to expose the claim"
+    );
 }
 
 /// The installer has to keep choosing the ARM build for an ARM host.
