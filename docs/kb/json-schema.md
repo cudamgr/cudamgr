@@ -262,6 +262,15 @@ The guard runs before any network fetch: `install --dry-run --json` on a version
 with no redist manifest emits one failure document with `kind: "install"`, exit 1,
 and the human sentence on stderr.
 
+### `bugreport`
+
+`{ report, redactions_applied, uploaded }` when printed, `{ path, bytes,
+redactions_applied, uploaded }` with `--output`. `uploaded` is always `false`: the
+command produces text and stops. `redactions_applied` says whether the home
+directory, the username or a credential in a URL was actually found, so a script can
+tell a clean machine from an unredacted report. The `report` string is markdown with
+the three JSON contracts embedded as fenced blocks.
+
 ### `current`
 
 `{ active, path, selected_by, nvcc_present, missing, on_path, path_shadow }`, each nullable.

@@ -29,6 +29,7 @@ environment renderer, because both have already shipped a bug that broke users.
 | [self-update.md](self-update.md) | `cudamgr update`: which release, which asset, which bytes are trusted, and how the file is replaced |
 | [testing.md](testing.md) | What the suite covers, what it deliberately does not, how to reproduce a real install |
 | [triage.md](triage.md) | How to read a bug report, what to ask for, which logs answer which question |
+| [bugreport.md](bugreport.md) | `cudamgr bugreport`: what it collects, what it redacts, and what it deliberately keeps |
 | [cudnn-plan.md](cudnn-plan.md) | cuDNN: which manifest it actually lives in, how `cudnn install` was built, what was checked against NVIDIA's servers |
 | [performance.md](performance.md) | Time and disk: what was measured, what was not, and why a wall clock is the link and not the tool |
 | [gc.md](gc.md) | Unclaimed trees in both directions: what `cudamgr gc` reclaims, what `cudamgr adopt` re-registers, and what both refuse |

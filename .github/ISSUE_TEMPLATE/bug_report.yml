@@ -38,8 +38,23 @@ body:
     validations:
       required: true
   - type: textarea
+    id: bugreport
+    attributes:
+      label: cudamgr bugreport
+      description: |
+        Paste the output of `cudamgr bugreport`. It collects the version, the
+        `doctor --json` / `list --json` / `current --json` documents and the log
+        tail, and replaces your home directory, your username and any credentials
+        in URLs with `~`, `<user>` and `***` before printing. It uploads nothing.
+        Checksums are left in, because they are evidence.
+      render: shell
+    validations:
+      required: true
+  - type: textarea
     id: doctor
     attributes:
-      label: cudamgr doctor
-      description: Paste the output of `cudamgr doctor` if it runs.
+      label: Anything from cudamgr doctor that the report does not cover
+      description: Optional. `cudamgr doctor --verbose`, or a warning you want to point at.
       render: shell
+    validations:
+      required: false

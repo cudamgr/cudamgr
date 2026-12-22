@@ -58,6 +58,8 @@ pub enum Command {
     Gc(GcArgs),
     /// Register a toolkit tree the registry lost, after verifying it
     Adopt(AdoptArgs),
+    /// Print one redacted document to paste into a bug report
+    Bugreport(BugreportArgs),
 }
 
 #[derive(clap::Args)]
@@ -642,6 +644,13 @@ pub struct GcArgs {
     pub yes: bool,
 }
 
+#[derive(clap::Args)]
+pub struct BugreportArgs {
+    /// Write the report here instead of printing it
+    #[arg(short, long, value_name = "PATH")]
+    pub output: Option<PathBuf>,
+}
+
 pub struct GcHandler {
     args: GcArgs,
 }
@@ -1209,6 +1218,7 @@ impl CommandRouter {
             Command::Logs(args) => LogsHandler::new(args).execute().await,
             Command::Gc(args) => GcHandler::new(args).execute().await,
             Command::Adopt(args) => AdoptHandler::new(args).execute().await,
+            Command::Bugreport(args) => BugreportHandler::new(args).execute().await,
         }
     }
 }
@@ -1241,6 +1251,7 @@ impl Command {
             Command::Logs(_) => "logs",
             Command::Gc(_) => "gc",
             Command::Adopt(_) => "adopt",
+            Command::Bugreport(_) => "bugreport",
         }
     }
 
@@ -1272,6 +1283,7 @@ impl Command {
                 }
                 Ok(())
             }
+            Command::Bugreport(_) => Ok(()),
         }
     }
 }
@@ -3029,6 +3041,70 @@ impl CommandHandler for EnvHandler {
                 shell
             )
         );
+        Ok(())
+    }
+}
+
+pub struct BugreportHandler {
+    args: BugreportArgs,
+}
+
+impl BugreportHandler {
+    pub fn new(args: BugreportArgs) -> Self {
+        Self { args }
+    }
+}
+
+#[async_trait]
+impl CommandHandler for BugreportHandler {
+    async fn execute(&self) -> CudaMgrResult<()> {
+        let exe = std::env::current_exe().map_err(|error| {
+            CudaMgrError::Cli(format!(
+                "Cannot find this binary to collect from: {error}. \
+                 Run `cudamgr doctor --json` and `cudamgr list --json` by hand instead."
+            ))
+        })?;
+        let redaction = crate::cli::bugreport::Redaction::from_environment();
+        let body = crate::cli::bugreport::build(&exe, &redaction);
+
+        if let Some(path) = &self.args.output {
+            crate::cli::bugreport::write_report(path, &body)?;
+            // The path is worth printing; the report is not, it is in the file.
+            // `emit` writes JSON whether or not `--json` was asked for, so the
+            // prose path must not call it: the first version printed a stray
+            // envelope next to the success line.
+            if crate::cli::json::enabled() {
+                crate::cli::json::emit(
+                    "bugreport",
+                    serde_json::json!({
+                        "path": path.display().to_string(),
+                        "bytes": body.len(),
+                        "redactions_applied": redaction.changed(),
+                        "uploaded": false,
+                    }),
+                )?;
+            } else {
+                OutputFormatter::success(&format!(
+                    "Wrote {}. Nothing was uploaded.",
+                    path.display()
+                ));
+            }
+            return Ok(());
+        }
+
+        if crate::cli::json::enabled() {
+            crate::cli::json::emit(
+                "bugreport",
+                serde_json::json!({
+                    "report": body,
+                    "redactions_applied": redaction.changed(),
+                    "uploaded": false,
+                }),
+            )?;
+            return Ok(());
+        }
+
+        print!("{body}");
         Ok(())
     }
 }

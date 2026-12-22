@@ -1,3 +1,4 @@
+pub mod bugreport;
 pub mod commands;
 pub mod interactive;
 pub mod json;

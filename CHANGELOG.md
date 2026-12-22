@@ -6,6 +6,46 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.29.0] - 2026-12-22
+
+**Objective:** Make a bug report safe to paste in public, so the facts a maintainer needs stop competing with the things a user cannot publish.
+
+### Added
+
+- **`cudamgr bugreport`.** One markdown document containing the version, the
+  platform, `doctor --json`, `list --json`, `current --json` and the last 80 log
+  lines, with the private parts replaced before anything reaches stdout: the home
+  directory becomes `~`, a username in a path becomes `<user>`, and
+  `scheme://user:password@host` becomes `scheme://***@host`. `--output` writes a
+  file, `--json` carries `report`, `redactions_applied` and `uploaded: false`. It
+  uploads nothing.
+- **Checksums survive the redaction on purpose.** A digest in a report is evidence:
+  it is what a checksum-mismatch investigation needs. A redactor that eats hex
+  strings would make those bugs unreportable, which is worse than the leak it
+  prevents. There is a test that a 64-character SHA256 comes through untouched.
+- **The bug-report form asks for the report instead of a loose field.** The issue
+  template now has a required `cudamgr bugreport` box, with the redaction described
+  where the reporter reads it, and the old `doctor` box became optional.
+
+### Fixed
+
+- **A stray JSON envelope in prose mode.** `--output` called `cli::json::emit`,
+  which writes JSON whether or not `--json` was passed, so
+  `cudamgr bugreport --output report.md` printed a `}` above its success line. The
+  prose branch now prints only the sentence, and a test asserts the prose output
+  contains no brace at all.
+- **`~.cudamgr` instead of `~/.cudamgr`.** The first version of the home replacement
+  swallowed the trailing separator. Both separators are handled now, for the Windows
+  form as well, and two unit tests name the result they expect.
+
+### Verified
+
+- Spawned the real binary with `HOME=/tmp/.../alice-home`, `USER=alice` and
+  `HTTPS_PROXY=http://alice:<secret>@corp-proxy:3128`: the report contains no
+  `alice-home`, no `/home/alice`, no `alice:` and no secret, and does contain `~`
+  paths and the proxy host. Nine unit tests and five integration tests, including one
+  per redaction shape and one for each output mode.
+
 ## [0.28.0] - 2026-12-22
 
 **Objective:** Make `doctor` and `current` stop recommending a command that refuses, now that 0.27.0 made that command refuse.
