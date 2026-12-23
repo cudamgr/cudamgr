@@ -219,6 +219,19 @@ returned an error naming only the version, so a CI log showed a red job with no 
 it. Every sentence a human needs belongs in the document, not only on the terminal: JSON
 mode is read by people too, and the remedy is now a field that survives into the log.
 
+## A fourth, found three times in one evening
+
+**The fix sentence is the platform's, so an assertion written on Linux fails on Windows.**
+Three tests in a row asserted the Linux half of a two-platform answer: `-lcudart` where
+Windows says `cudart.lib`, `nvcc -o app app.cu` where Windows says `nvcc -o app.exe app.cu`,
+and `-L` / `lib64` where Windows says "library directories". Each passed locally and failed
+on `windows-latest`, which is the correct place for that failure to happen and a waste of a
+run every time.
+
+The rule: a test that reads a sentence built by `if cfg!(windows)` has to read the branch it
+is running in, with `cfg!(windows)` in the test as well. `tests/explain_test.rs` does that
+with a `(command, token)` pair selected at the top of the test, which is the shape to copy.
+
 ## Two traps when probing the released binary
 
 Both cost real time on 22 December 2026, and both look like a product bug until you

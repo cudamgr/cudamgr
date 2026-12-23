@@ -1353,8 +1353,16 @@ are not supported! The nvcc flag '-allow-unsupported-compiler' can be used to ov
 
         assert_eq!(explanation.kind, FailureKind::LinkerInput);
         assert_eq!(explanation.kind.tag(), "linker_input");
+        // The fix is the platform's own: a `-L` on Linux, a library directory in a Visual
+        // Studio project on Windows. Asserting one of them from a test that runs on both is
+        // how the Windows job found this, twice.
+        let fix_is_about_a_directory = if cfg!(windows) {
+            explanation.fix.contains("library directories")
+        } else {
+            explanation.fix.contains("-L") && explanation.fix.contains("lib64")
+        };
         assert!(
-            explanation.fix.contains("-L") && explanation.fix.contains("lib64"),
+            fix_is_about_a_directory,
             "the fix is a directory, not a library: {}",
             explanation.fix
         );
