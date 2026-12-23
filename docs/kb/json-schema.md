@@ -175,6 +175,11 @@ schema_version, tool, tool_version, command: "doctor", ok, data:
   recommendations[]  warnings[]  errors[]
 ```
 
+`cache_bytes` (0.85.0) is the size of `<root>/cache`, from the same walk `gc` reports as
+`caches[]`. It sits beside `reclaimable_archives_bytes` and `partial_downloads_bytes` so the
+three reclaimable kinds are three numbers a script can add, and the text view's `Reclaimable:`
+sentence is built from those same fields.
+
 `system_info.storage` carries `available_space_gb` and `total_space_gb` (the probe's answer
 divided by a gibibyte, kept because they were the original contract) beside
 `available_space_bytes` and `total_space_bytes`, added in `0.75.0`. A script that needs the

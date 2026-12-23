@@ -72,6 +72,7 @@ fn report_with(storage: StorageInfo) -> SystemReport {
         toolkits: Vec::new(),
         reclaimable_archives_bytes: 0,
         partial_downloads_bytes: 0,
+        cache_bytes: 0,
     }
 }
 

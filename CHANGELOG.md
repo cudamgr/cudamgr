@@ -6,6 +6,26 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.85.0] - 2026-12-24
+
+**Objective:** Have `doctor` name the cache the same way `gc` does, so the two commands that report reclaimable bytes keep agreeing after 0.84.0.
+
+### Fixed
+
+- **`doctor` counts the cache.** `gc` learned to name every cached file in 0.84.0 and the
+  `Reclaimable:` line did not, so two commands answering "what could I free" printed different
+  totals for one machine, the same drift 0.71.0 fixed for partial downloads. The sentence is
+  built once (`SystemReport::reclaimable_note`) and now has three clauses: archives, partial
+  downloads, cached manifests and indexes, with the flag each one needs.
+- **`cache_bytes` in `doctor --json`**, from the same walk `gc` reports as `caches[]`, so the
+  number a script reads and the number a reader sees come from one measurement.
+
+### Added
+
+- **`tests/doctor_cache_test.rs`**, four tests: 100 KiB named in the summary with
+  `--include-caches`, the identical sentence in `--verbose`, `cache_bytes` equal to the sum of
+  `gc`'s items, and no sentence at all on a machine with no cache.
+
 ## [0.84.0] - 2026-12-24
 
 **Objective:** Have `gc` account for the cache directory: the manifests, indexes and remembered sizes it could drop, so the one directory nobody looks at is not the one that grows forever.

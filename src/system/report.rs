@@ -50,6 +50,12 @@ pub struct SystemReport {
     /// view names both, and `gc` reports the same two lists from the same walks.
     #[serde(default)]
     pub partial_downloads_bytes: u64,
+    /// Bytes in `<root>/cache`: the manifests, indexes and remembered sizes.
+    ///
+    /// `gc` has named them since 0.84.0 and this line did not, so two commands that answer the
+    /// same question printed different totals for one machine. One walk feeds both.
+    #[serde(default)]
+    pub cache_bytes: u64,
 }
 
 /// One toolkit on this machine, and what it costs in disk.
@@ -192,6 +198,7 @@ impl SystemReportGenerator {
             toolkits: Vec::new(),
             reclaimable_archives_bytes: 0,
             partial_downloads_bytes: 0,
+            cache_bytes: 0,
             system_info,
             cuda_detection,
             compatibility_status,
@@ -632,7 +639,8 @@ impl SystemReport {
     pub fn reclaimable_note(&self) -> Option<String> {
         let archives = self.reclaimable_archives_bytes;
         let partials = self.partial_downloads_bytes;
-        if archives == 0 && partials == 0 {
+        let caches = self.cache_bytes;
+        if archives == 0 && partials == 0 && caches == 0 {
             return None;
         }
         let bytes = |value: u64| crate::install::downloader::format_bytes(value);
@@ -648,6 +656,10 @@ impl SystemReport {
         if partials > 0 {
             parts.push(format!("{} in partial downloads", bytes(partials)));
             flags.push("--include-partials");
+        }
+        if caches > 0 {
+            parts.push(format!("{} in cached manifests and indexes", bytes(caches)));
+            flags.push("--include-caches");
         }
         Some(format!(
             "{} (cudamgr gc --yes {})",
@@ -1236,6 +1248,7 @@ mod tests {
             toolkits: Vec::new(),
             reclaimable_archives_bytes: 0,
             partial_downloads_bytes: 0,
+            cache_bytes: 0,
         };
         let rendered = report.to_string();
 
@@ -1269,6 +1282,7 @@ mod tests {
             toolkits: Vec::new(),
             reclaimable_archives_bytes: 0,
             partial_downloads_bytes: 0,
+            cache_bytes: 0,
         };
         let rendered = report.to_string();
 

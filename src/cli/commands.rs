@@ -1842,6 +1842,16 @@ impl CommandHandler for DoctorHandler {
                         .sum()
                 })
                 .unwrap_or(0);
+            // The third kind of reclaimable byte, from the walk `gc` uses: the same files, the
+            // same sizes, so the two commands cannot print different totals for one machine.
+            report.cache_bytes = crate::config::cudamgr_root()
+                .map(|root| {
+                    cached_files(&root)
+                        .iter()
+                        .map(|(_, path)| std::fs::metadata(path).map(|m| m.len()).unwrap_or(0))
+                        .sum()
+                })
+                .unwrap_or(0);
         }
 
         // Display the report

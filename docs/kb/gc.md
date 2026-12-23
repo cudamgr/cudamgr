@@ -159,7 +159,9 @@ the wheel sizes learned from `HEAD` (0.80.0 to 0.83.0).
 
 One line per file, named relative to the cache, with the reason it stays: a reinstall reads it
 instead of the network, and `install --dry-run` cannot answer "does it fit" offline without it.
-`--include-caches` takes them, and only with `--yes`, like the other two flags. The guard is the
+`--include-caches` takes them, and only with `--yes`, like the other two flags. `doctor` reads
+the same walk into `cache_bytes` since 0.85.0 and names them in its `Reclaimable:` sentence,
+so the two commands that answer "what could I free" print one total for one machine. The guard is the
 `is_inside_tree` check `remove_partial` already used: a path that decides a delete is checked at
 the syscall that uses it, not at the place that built it.
 
