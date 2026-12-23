@@ -460,6 +460,25 @@ A message this version does not know is **not** a failure: the exit code stays 0
 command can be called on every line of a build log. Only an empty message is refused,
 because a confident answer about nothing is worse than no answer.
 
+### `env`
+
+`{ version, cuda_home, path_prepend, ld_library_path, active }`, and only when `--json` is
+**typed**. The command prints a shell fragment that the hook evaluates on every `cd`, so
+`CUDAMGR_JSON=1` in a profile is not enough to change it: the fragment wins, and a note on
+stderr says why. That is the one place where the variable and the flag are not the same
+answer, and it is deliberate, because a profile that opted into JSON for its other commands
+would otherwise break `PATH` on the next directory change.
+
+`path_prepend` is the `bin` directory to put in front of `PATH`, `ld_library_path` is the
+runtime directory and is **null on Windows**, which has no such variable, and `active` is
+true when the version is the one `cudamgr use` selected rather than one a `.cuda-version`
+file pinned.
+
+```console
+$ cudamgr env --json | jq -r '.data | "\(.version) \(.cuda_home)"'
+12.6.3 /home/you/.cudamgr/versions/12.6.3
+```
+
 ### `verify --all`
 
 `{ ok, count, failed, toolkits: [<the document above>], skipped: [{ version, path, reason }] }`.

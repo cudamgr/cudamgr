@@ -54,6 +54,7 @@ impl Cli {
         // Resolve before dispatch so every handler and OutputFormatter call sees
         // the same answer. The environment is read here, not read twice.
         let env_value = std::env::var(json::ENV_VAR).ok();
+        json::set_explicit(self.json);
         json::set_enabled(json::resolve(self.json, env_value.as_deref()));
         self.command.execute().await
     }

@@ -3312,6 +3312,45 @@ impl CommandHandler for EnvHandler {
         ensure_toolkit_on_disk(&resolved.info)?;
 
         let config = CudaMgrConfig::load()?;
+
+        // The document is for scripts, the fragment is for `eval`. Only the typed flag turns
+        // this into JSON: a profile that exports `CUDAMGR_JSON=1` for its other commands must
+        // not silently replace the fragment the shell hook evaluates on every `cd`.
+        if crate::cli::json::explicit() {
+            let lib = crate::config::session::library_dirs(&resolved.info.install_path)
+                .first()
+                .cloned()
+                .unwrap_or_else(|| resolved.info.install_path.join("lib"));
+            let active = VersionRegistry::load_or_create()
+                .await
+                .ok()
+                .and_then(|registry| registry.active_version)
+                .is_some_and(|version| version == resolved.info.version);
+            crate::cli::json::emit(
+                "env",
+                serde_json::json!({
+                    "version": resolved.info.version,
+                    "cuda_home": resolved.info.install_path,
+                    "path_prepend": resolved.info.install_path.join("bin"),
+                    // Windows has no `LD_LIBRARY_PATH`; the runtime is found beside the
+                    // executable. Null rather than a path a consumer might export.
+                    "ld_library_path": if cfg!(windows) {
+                        serde_json::Value::Null
+                    } else {
+                        serde_json::json!(lib)
+                    },
+                    "active": active,
+                }),
+            )?;
+            return Ok(());
+        }
+        if crate::cli::json::enabled() {
+            eprintln!(
+                "ℹ️  CUDAMGR_JSON is set, but `env` prints a shell fragment for `eval`. Pass \
+                 --json explicitly to get the document instead."
+            );
+        }
+
         print!(
             "{}",
             crate::config::session::render_env(

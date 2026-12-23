@@ -35,6 +35,8 @@ pub const ENV_VAR: &str = "CUDAMGR_JSON";
 /// after any subcommand and the value is known before any handler runs. Threading
 /// it through twelve handler constructors instead would buy nothing: there is
 /// exactly one process, one parse, and one output stream.
+static EXPLICIT: AtomicBool = AtomicBool::new(false);
+
 static JSON_MODE: AtomicBool = AtomicBool::new(false);
 
 /// Set once a document has reached stdout. A command can succeed at producing
@@ -53,6 +55,21 @@ pub fn set_enabled(on: bool) {
 /// Read the flag that was resolved at startup (flag or [`ENV_VAR`]).
 pub fn enabled() -> bool {
     JSON_MODE.load(Ordering::Relaxed)
+}
+
+/// Whether `--json` was typed, rather than implied by `CUDAMGR_JSON`.
+///
+/// One command needs the difference: `cudamgr env` prints a shell fragment that the hook
+/// evaluates on every `cd`. A profile that exports `CUDAMGR_JSON=1` for its other commands
+/// would otherwise turn that fragment into a JSON document and quietly break `PATH`, so
+/// `env` emits JSON only when the flag was typed.
+pub fn explicit() -> bool {
+    EXPLICIT.load(Ordering::Relaxed)
+}
+
+/// Record the explicit flag, called once before dispatch.
+pub fn set_explicit(flag: bool) {
+    EXPLICIT.store(flag, Ordering::Relaxed);
 }
 
 /// Resolve the effective mode from an explicit flag and the environment.

@@ -983,3 +983,88 @@ fn a_cuda_home_that_is_not_a_toolkit_is_named_with_the_one_to_use() {
 
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// `env --json` is the document a script can read, and the fragment still wins for `eval`.
+///
+/// The hook evaluates `env`'s stdout on every `cd`, so the one thing this command must never
+/// do is answer a shell with a JSON document. `CUDAMGR_JSON=1` in a profile would do exactly
+/// that if the variable were enough, so only the typed flag turns the answer into JSON, and
+/// the variable-only case says so on stderr.
+#[test]
+fn env_answers_scripts_with_json_and_shells_with_a_fragment() {
+    let root = std::env::temp_dir().join(format!("cudamgr-env-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let tree = root.join("home/versions/12.6.3");
+    std::fs::create_dir_all(tree.join("bin")).expect("bin");
+    let nvcc = if cfg!(windows) { "nvcc.exe" } else { "nvcc" };
+    std::fs::write(tree.join("bin").join(nvcc), "#!/bin/sh\n").expect("nvcc");
+    std::fs::create_dir_all(tree.join("lib64")).expect("lib64");
+    std::fs::write(tree.join("lib64/libcudart.so.12"), "").expect("runtime");
+    let registry = serde_json::json!({
+        "versions": [{
+            "version": "12.6.3",
+            "install_path": tree.to_string_lossy(),
+            "is_active": true,
+            "install_date": "2026-01-01T00:00:00Z",
+            "size_bytes": 1
+        }],
+        "active_version": "12.6.3"
+    });
+    std::fs::write(root.join("home/registry.json"), registry.to_string()).expect("registry");
+
+    let document = cudamgr()
+        .args(["env", "--json"])
+        .env("CUDAMGR_HOME", root.join("home"))
+        .env_remove("CUDAMGR_JSON")
+        .output()
+        .expect("run env --json");
+    let stdout = stdout_of(&document);
+    let value: serde_json::Value = serde_json::from_str(&stdout)
+        .unwrap_or_else(|e| panic!("one document ({e}): {stdout}{}", stderr_of(&document)));
+    let data = &value["data"];
+    assert_eq!(data["version"], "12.6.3", "{stdout}");
+    assert_eq!(
+        data["cuda_home"].as_str().unwrap_or_default(),
+        tree.display().to_string(),
+        "{stdout}"
+    );
+    assert_eq!(
+        data["path_prepend"].as_str().unwrap_or_default(),
+        tree.join("bin").display().to_string(),
+        "{stdout}"
+    );
+    assert_eq!(data["active"], true, "{stdout}");
+    if cfg!(windows) {
+        assert!(data["ld_library_path"].is_null(), "{stdout}");
+    } else {
+        assert_eq!(
+            data["ld_library_path"].as_str().unwrap_or_default(),
+            tree.join("lib64").display().to_string(),
+            "{stdout}"
+        );
+    }
+
+    // The variable alone is not enough: the shell hook must keep getting a fragment.
+    let fragment = cudamgr()
+        .args(["env"])
+        .env("CUDAMGR_HOME", root.join("home"))
+        .env("CUDAMGR_JSON", "1")
+        .output()
+        .expect("run env");
+    let out = stdout_of(&fragment);
+    assert!(
+        out.contains("CUDA_HOME"),
+        "a shell still gets a fragment: {out}"
+    );
+    assert!(
+        !out.trim_start().starts_with('{'),
+        "and never a JSON document: {out}"
+    );
+    assert!(
+        stderr_of(&fragment).contains("--json explicitly"),
+        "the variable being ignored has to be said out loud: {}",
+        stderr_of(&fragment)
+    );
+
+    let _ = std::fs::remove_dir_all(&root);
+}

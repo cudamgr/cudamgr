@@ -6,6 +6,27 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.49.0] - 2026-12-23
+
+**Objective:** Let `cudamgr env --json` be read by a script, so a CI job stops parsing a shell fragment.
+
+### Added
+
+- **`cudamgr env --json`**: `{ version, cuda_home, path_prepend, ld_library_path, active }`
+  in one document, so a job that needs the toolkit root, or the directory to prepend, stops
+  matching `export` lines out of a shell fragment. `ld_library_path` is null on Windows,
+  which has no such variable.
+- **The fragment is still the answer for a shell.** `env` emits JSON only when `--json` was
+  typed: `CUDAMGR_JSON=1` does not change it, because the hook evaluates this command's
+  stdout on every `cd` and a profile that opted into JSON for its other commands would
+  otherwise break `PATH` at the next directory change. The ignored variable is named on
+  stderr instead of being silently dropped.
+
+### Changed
+
+- **`--json` and `CUDAMGR_JSON` are now distinguishable.** `cli::json` records the flag
+  separately from the resolved mode, which is what lets one command treat them differently.
+
 ## [0.48.0] - 2026-12-23
 
 **Objective:** Make `doctor` say what a wrong `CUDA_HOME` costs, instead of leaving the variable to be discovered by a failing build.
