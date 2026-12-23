@@ -436,6 +436,11 @@ the same name. Before 0.22.0 it was the bare file name, and only files directly 
 `--dry-run`; `reclaimed_bytes` stays `0` until then, so a report and a deletion are
 distinguishable without reading prose.
 
+`registered` (0.70.0) lists the trees the registry owns, which this command never removes:
+each item is `{ version, path, bytes, remedy }`, and `remedy` is the command that does remove
+one, so a script does not have to reconstruct guidance from a number. The list is collected
+before anything is deleted, so it describes the machine as it was found.
+
 `archives` (0.64.0) lists the finished archives of an install this machine completed, one
 `{ version, path, bytes }` item per `downloads/<version>` directory; `archives_kept` lists the
 directories that stay as `{ version, bytes, reason }`, with the tree's own reason, so a script
