@@ -6,6 +6,29 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.82.0] - 2026-12-24
+
+**Objective:** Cache the TensorRT wheel index the way the CUDA and cuDNN manifests are cached, so a TensorRT install and its preview work with no network.
+
+### Added
+
+- **The TensorRT index is cached, one page per CUDA major.** Every successful fetch is written
+  to `<root>/cache/tensorrt_cu<major>_libs.index.html`, and a failed fetch falls back to it with
+  one line on stderr. One file per major because the page is per major: a merged file would
+  answer a CUDA 11 question from CUDA 12's list.
+- **A 404 is not cached and does not consult the cache.** "This major publishes no packages" is
+  an answer about today, not a network failure, and freezing it would hide the release NVIDIA
+  publishes next month.
+- **`tests/tensorrt_offline_test.rs`**, three tests against
+  `CUDAMGR_PYPI_MIRROR=https://pypi.invalid`: a seeded page answers newest first, an empty cache
+  is an error naming the index and its URL, and an unreachable mirror is not reported as an
+  empty index. The last one is the distinction the cache must not blur, because an empty list
+  resolves to a plan for nothing.
+
+### Changed
+
+- **`docs/kb/network.md`** records the third cache and the 404 rule.
+
 ## [0.81.0] - 2026-12-24
 
 **Objective:** Have the cuDNN preview answer whether the download fits, from the measurement its refusal reads, now that its manifest can be read offline.

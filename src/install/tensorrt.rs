@@ -393,35 +393,85 @@ pub struct TensorrtMetadata {
     pub installed_at: Option<Timestamp>,
 }
 
-/// Fetch and parse the index for one CUDA major.
+/// Where the TensorRT index for one CUDA major is cached, if there is a cache directory.
 ///
-/// A 404 here is a normal answer for a major NVIDIA does not build for, so it is
-/// reported as "no packages" rather than as a network failure.
+/// Same reason as the CUDA and cuDNN manifests: the index is the map to the files, it is small,
+/// and a machine that read it once should be able to read it again with no network. One file per
+/// major, because the page is per major and a merged file would answer 11 from 12's list.
+pub fn index_cache_path(cuda_major: u32) -> Option<std::path::PathBuf> {
+    let config = crate::config::CudaMgrConfig::load().ok()?;
+    Some(
+        config
+            .cache_dir
+            .join(format!("{}.index.html", package_name(cuda_major))),
+    )
+}
+
+/// Announce the TensorRT fallback once per process.
+static OFFLINE_NOTICE: std::sync::Once = std::sync::Once::new();
+
+/// Fetch and parse the index for one CUDA major, with the cached page as a fallback.
+///
+/// A 404 here is a normal answer for a major NVIDIA does not build for, so it is reported as
+/// "no packages" rather than as a network failure, and a 404 does not consult the cache: the
+/// published answer is the current one. Every other failure falls back to the page on disk,
+/// which is what makes `tensorrt install --dry-run` runnable offline.
 pub async fn fetch_index(client: &reqwest::Client, cuda_major: u32) -> CudaMgrResult<Vec<Wheel>> {
     let url = index_url(cuda_major)?;
-    let response = client.get(&url).send().await.map_err(|e| {
-        CudaMgrError::Install(InstallError::Download(format!(
-            "Fetch TensorRT index {}: {}",
-            url, e
-        )))
-    })?;
 
-    if response.status() == reqwest::StatusCode::NOT_FOUND {
-        return Ok(Vec::new());
+    // Every step produces an error rather than returning one, so the fallback is always
+    // reachable. The CUDA fetcher learned this the hard way; see `super::redist`.
+    let fetched: Result<String, InstallError> = async {
+        let response =
+            client.get(&url).send().await.map_err(|e| {
+                InstallError::Download(format!("Fetch TensorRT index {}: {}", url, e))
+            })?;
+
+        if response.status() == reqwest::StatusCode::NOT_FOUND {
+            return Ok(String::new());
+        }
+        let response = response
+            .error_for_status()
+            .map_err(|e| InstallError::Download(format!("Fetch TensorRT index {}: {}", url, e)))?;
+
+        response
+            .text()
+            .await
+            .map_err(|e| InstallError::Download(format!("Read TensorRT index {}: {}", url, e)))
     }
-    let response = response.error_for_status().map_err(|e| {
-        CudaMgrError::Install(InstallError::Download(format!(
-            "Fetch TensorRT index {}: {}",
-            url, e
-        )))
-    })?;
+    .await;
 
-    let body = response.text().await.map_err(|e| {
-        CudaMgrError::Install(InstallError::Download(format!(
-            "Read TensorRT index {}: {}",
-            url, e
-        )))
-    })?;
+    let body = match fetched {
+        Ok(body) => {
+            // A 404 answers "no packages" and is not cached: the empty page would outlive the
+            // release that a later major publishes.
+            if !body.is_empty() {
+                // Best effort: a read-only cache must not fail a merge that has the index.
+                if let Some(path) = index_cache_path(cuda_major) {
+                    if let Some(parent) = path.parent() {
+                        let _ = std::fs::create_dir_all(parent);
+                    }
+                    let _ = crate::fsutil::write_atomic(&path, &body);
+                }
+            }
+            body
+        }
+        Err(error) => match index_cache_path(cuda_major)
+            .and_then(|path| std::fs::read_to_string(&path).ok())
+        {
+            Some(cached) => {
+                OFFLINE_NOTICE.call_once(|| {
+                    eprintln!(
+                        "  PyPI is unreachable; using the cached TensorRT index for CUDA \
+                         {cuda_major}. Wheels still have to match their published digests."
+                    );
+                });
+                tracing::debug!("TensorRT index fallback: {error}");
+                cached
+            }
+            None => return Err(CudaMgrError::Install(error)),
+        },
+    };
 
     Ok(parse_index(&body, &url, &package_name(cuda_major)))
 }

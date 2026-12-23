@@ -227,6 +227,11 @@ answer for the other: `<root>/cache/manifests/cudnn_redistrib_<version>.json`
 fail on a flaky network minutes after the same manifest had been read successfully, and
 `cudnn install --dry-run` could not be run offline at all.
 
+TensorRT has the third cache since `0.82.0`: one page per CUDA major at
+`<root>/cache/tensorrt_cu<major>_libs.index.html` (`index_cache_path` in
+`src/install/tensorrt.rs`). A 404 is not cached and does not consult the cache, because "this
+major publishes no packages" is a real answer about today, not a network failure.
+
 Note that `CUDAMGR_MIRROR` must be `https` before the client will talk to it, which is also
 how this path is tested: `https://127.0.0.1:1` is a closed port, so a fetch fails at the
 socket in a millisecond and the fallback is the only way the install can proceed.
