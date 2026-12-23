@@ -6,6 +6,34 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.51.0] - 2026-12-23
+
+**Objective:** Health-check the toolkit the registry does not own, which is what an `apt` or NVIDIA-runfile user has.
+
+### Added
+
+- **`cudamgr verify --all --include-system`**: the same checks against every toolkit the
+  machine has, including the ones `cudamgr install` did not write. Until 0.45.0 those were
+  left out of the answer; since then they were named as skipped with the reason, which is
+  honest but is not a health check, and a distro package under `/opt/cuda` or a `.run` tree
+  is the only toolkit most Linux NVIDIA users have. The flag is opt-in, so `verify --all`
+  keeps meaning "the trees in the registry", and it needs `--all`, because a single-version
+  run only ever answers for a registry entry.
+- **`managed`** in every `verify` document, so a script can tell a tree it may repair from
+  one it must not touch instead of inferring ownership from a path. Always true for
+  `verify <version>`; false for the extra rows `--include-system` adds.
+- **An empty registry is not a refusal when there is something to check.** `verify --all
+  --include-system` on a machine with no cudamgr installs but a distro toolkit checks that
+  toolkit and exits on its verdict, instead of answering "nothing is installed".
+
+### Changed
+
+- **The `verify --all` prose says whose tree each row is, and where.** A system row carries
+  `(not installed by cudamgr: /opt/cuda)`, path included, because two 13.5 trees on one
+  machine differ only in where they came from and a flag alone would not tell them apart.
+  The heading counts them separately, since "Verifying 3 installed toolkits" would be a lie
+  about a list where two of them are not.
+
 ## [0.50.0] - 2026-12-23
 
 **Objective:** Answer "which toolkit will this shell get" for a directory passed as an argument, without a `cd`.

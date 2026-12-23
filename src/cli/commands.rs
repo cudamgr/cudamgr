@@ -501,6 +501,11 @@ pub struct VerifyArgs {
     /// Check every installed toolkit instead of one
     #[arg(long, conflicts_with = "cuda_version")]
     pub all: bool,
+
+    /// With --all, also check toolkits on this machine that cudamgr did not install,
+    /// such as a distro package under /opt/cuda or an NVIDIA runfile tree
+    #[arg(long, requires = "all")]
+    pub include_system: bool,
 }
 
 impl VerifyArgs {
@@ -4658,12 +4663,19 @@ impl VerifyHandler {
         registry: &VersionRegistry,
         target: &crate::install::verify::CompileTarget,
     ) -> CudaMgrResult<()> {
-        // What this command covers is the registry, and a machine can have CUDA on it that
-        // the registry has never heard of: a distro package under `/opt/cuda`, a runfile
-        // tree. It used to leave those out of the answer, which reads as "checked and
-        // fine", so every one of them is named with the reason it was not checked.
-        let skipped = Self::detected_but_unregistered(registry);
-        if registry.versions.is_empty() {
+        // What this command covers is the registry by default, and a machine can have CUDA
+        // on it that the registry has never heard of: a distro package under `/opt/cuda`, a
+        // runfile tree. It used to leave those out of the answer, which reads as "checked
+        // and fine", so every one of them is named with the reason it was not checked, or
+        // checked with `--include-system`, which is what an `apt` user has.
+        let unregistered = Self::detected_but_unregistered(registry);
+        let include_system = self.args.include_system;
+        let skipped = if include_system {
+            Vec::new()
+        } else {
+            unregistered.clone()
+        };
+        if registry.versions.is_empty() && !(include_system && !unregistered.is_empty()) {
             // Every one of them, not the first: a machine with two distro toolkits is a
             // machine whose owner needs to know both are outside this command.
             let found = if skipped.is_empty() {
@@ -4688,19 +4700,30 @@ impl VerifyHandler {
         // think they are using at the top.
         let mut versions: Vec<_> = registry.versions.iter().collect();
         versions.sort_by_key(|info| std::cmp::Reverse(version_key(&info.version)));
+        let mut trees: Vec<(String, PathBuf, bool)> = versions
+            .into_iter()
+            .map(|info| (info.version.clone(), info.install_path.clone(), true))
+            .collect();
+        if include_system {
+            // The same newest-first order, and `false` for owned: what a reader needs is one
+            // list, ordered by version, that says which entries this tool did not write.
+            let mut system: Vec<(String, PathBuf, bool)> = unregistered
+                .iter()
+                .map(|entry| (entry.version.clone(), entry.path.clone(), false))
+                .collect();
+            system.sort_by_key(|(version, _, _)| std::cmp::Reverse(version_key(version)));
+            trees.extend(system);
+        }
 
         let driver = crate::system::driver::DriverInfo::detect()
             .ok()
             .flatten()
             .map(|info| info.version);
-        let mut reports = Vec::with_capacity(versions.len());
-        for info in versions {
-            let mut report = crate::install::verify::verify_tree(
-                &info.version,
-                &info.install_path,
-                self.args.compile,
-                target,
-            );
+        let mut reports = Vec::with_capacity(trees.len());
+        let mut managed_flags = Vec::with_capacity(trees.len());
+        for (version, path, managed) in trees {
+            let mut report =
+                crate::install::verify::verify_tree(&version, &path, self.args.compile, target);
             let support = REGISTRY.driver_support(&report.version, driver.as_deref());
             let (driver_ok, driver_detail) =
                 crate::system::compatibility::driver_check(&support, &report.version);
@@ -4711,6 +4734,7 @@ impl VerifyHandler {
                 required: false,
             });
             reports.push(report);
+            managed_flags.push(managed);
         }
 
         let failed: Vec<String> = reports
@@ -4720,25 +4744,53 @@ impl VerifyHandler {
             .collect();
         let all_ok = failed.is_empty();
 
+        let system_count = managed_flags.iter().filter(|managed| !**managed).count();
+
         if crate::cli::json::enabled() {
             let data = VerifyAllJson {
                 ok: all_ok,
                 count: reports.len(),
                 failed: failed.clone(),
-                toolkits: reports.iter().map(report_json).collect(),
+                toolkits: reports
+                    .iter()
+                    .zip(&managed_flags)
+                    .map(|(report, managed)| report_json_as(report, *managed))
+                    .collect(),
                 skipped: skipped.clone(),
             };
             crate::cli::json::emit("verify", &data)?;
         } else {
-            OutputFormatter::section(&format!("Verifying {} installed toolkits", reports.len()));
-            for report in &reports {
+            // The heading says what is in the list. "N installed toolkits" would be a lie
+            // once one of them is a tree this tool never wrote.
+            let heading = if system_count == 0 {
+                format!("Verifying {} installed toolkits", reports.len())
+            } else {
+                format!(
+                    "Verifying {} toolkits, {} of them not installed by cudamgr",
+                    reports.len(),
+                    system_count
+                )
+            };
+            OutputFormatter::section(&heading);
+            for (report, managed) in reports.iter().zip(&managed_flags) {
+                // The suffix is on every system row, not only the first, because a reader
+                // scrolling a list of five should not have to remember which one it was.
+                // The path, not just the flag: a machine with two 13.5 trees is common
+                // (the distro one and the one a runfile left behind), and two rows that
+                // differ only in their provenance would not say which is which.
+                let origin = if *managed {
+                    String::new()
+                } else {
+                    format!(" (not installed by cudamgr: {})", report.path.display())
+                };
                 if report.ok() {
                     let compiled = if report.compiled { ", compiled" } else { "" };
                     println!(
-                        "  {:<9} ok      {} checks{}",
+                        "  {:<9} ok      {} checks{}{}",
                         report.version,
                         report.checks.len(),
-                        compiled
+                        compiled,
+                        origin
                     );
                 } else {
                     // The first required failure is the one worth a line; the rest are
@@ -4749,7 +4801,7 @@ impl VerifyHandler {
                         .find(|check| check.required && !check.ok)
                         .map(|check| format!("{}  {}", check.name, check.detail))
                         .unwrap_or_else(|| "a required check failed".to_string());
-                    println!("  {:<9} FAIL    {}", report.version, first);
+                    println!("  {:<9} FAIL    {}{}", report.version, first, origin);
                 }
             }
             for skipped_toolkit in &skipped {
@@ -4762,8 +4814,13 @@ impl VerifyHandler {
             }
             println!();
             if all_ok {
+                let noun = if system_count == 0 {
+                    "installed toolkits"
+                } else {
+                    "toolkits"
+                };
                 OutputFormatter::success(&format!(
-                    "All {} installed toolkits pass verification",
+                    "All {} {noun} pass verification",
                     reports.len()
                 ));
             } else {
@@ -4829,6 +4886,11 @@ struct VerifyCheckJson {
 struct VerifyJson {
     version: String,
     path: String,
+    /// Whether cudamgr installed this tree. `verify <version>` only ever answers for a
+    /// registered toolkit, so it is always true there; `verify --all --include-system`
+    /// reports distro and runfile trees in the same list with this false, and a script
+    /// that has to act on one and not the other reads this instead of guessing from a path.
+    managed: bool,
     ok: bool,
     compiled: bool,
     /// False when the tree passes but this host's driver cannot run it. The verdict
@@ -4849,10 +4911,12 @@ struct VerifyJson {
     checks: Vec<VerifyCheckJson>,
 }
 
-fn report_json(report: &crate::install::verify::VerifyReport) -> VerifyJson {
+/// One report as the document shows it, with what the caller knows about who wrote the tree.
+fn report_json_as(report: &crate::install::verify::VerifyReport, managed: bool) -> VerifyJson {
     VerifyJson {
         version: report.version.clone(),
         path: report.path.display().to_string(),
+        managed,
         ok: report.ok(),
         compiled: report.compiled,
         runnable: report
@@ -4944,7 +5008,7 @@ impl CommandHandler for VerifyHandler {
         });
 
         if crate::cli::json::enabled() {
-            let data = report_json(&report);
+            let data = report_json_as(&report, true);
             // The document is printed whether or not the verdict is good, so a failing
             // verify still gives a CI job the checks that failed. Then the exit code
             // carries the verdict, the same way `doctor` does it.

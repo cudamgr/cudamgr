@@ -507,6 +507,20 @@ looks complete while half the machine is missing from it is worse than no list, 
 entry carries the reason in words plus the command that does answer for that toolkit
 (`cudamgr doctor`). An empty array means everything found was checked.
 
+`--include-system` (0.51.0) moves those trees into `toolkits` instead: the same checks
+against the same tree, so an `apt`, `.deb` or NVIDIA-runfile install is health checked by
+the command a person runs after a driver update, which is the only install most Linux NVIDIA
+users have. Every entry then carries `managed`: `true` when `cudamgr install` wrote the tree,
+`false` when it did not. `skipped` is empty in that run, because nothing found was left
+unchecked, and `count` counts what was actually checked. A script that acts on what it can
+repair reads `managed` rather than inferring ownership from a path under `/opt`.
+
+```console
+$ cudamgr verify --all --include-system --json | jq '.data.toolkits[] | {version, managed, ok}'
+{"version": "13.5.1", "managed": false, "ok": true}
+{"version": "12.6.3", "managed": true, "ok": true}
+```
+
 ```console
 $ cudamgr verify --all --arch sm_75 --json | jq '.data | {ok, failed}'
 {"ok": false, "failed": ["11.8.0"]}
@@ -514,7 +528,11 @@ $ cudamgr verify --all --arch sm_75 --json | jq '.data | {ok, failed}'
 
 An empty registry is an error, not an empty list: "nothing to check" and "everything is
 fine" are different answers, and a script that cannot tell them apart reports health it
-never measured.
+never measured. The exception is `--include-system` on a machine that has a toolkit the
+registry does not own: there is something to check, so it is checked.
+
+`managed` is in both documents, and says whether `cudamgr install` wrote the tree. It is
+always true for `verify <version>`, which only answers for a registry entry.
 
 Two booleans because there are two questions. `ok` is the tree: it is what decides the exit
 code, and a failed required check fails the command. `runnable` is the host: it is false

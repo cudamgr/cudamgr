@@ -180,7 +180,8 @@ against the version it just installed. That is the command a person runs after a
 update, and it had only ever been run against fixtures: `--all` walks the registry, opens
 each tree and reads each `nvcc --list-gpu-arch`, which is a different code path from the
 single-version run the job already covered. On Windows the same step proves the command
-works where the compiler is `nvcc.exe`.
+works where the compiler is `nvcc.exe`. A job that also wants the runner's own distro CUDA
+checked, rather than named as skipped, passes `--include-system`.
 
 Measured twice on 2026-12-21, once here and once on the runner, because the
 difference between the two is larger than either number suggests:

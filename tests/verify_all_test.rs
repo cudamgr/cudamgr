@@ -298,3 +298,177 @@ fn an_empty_registry_names_the_toolkit_it_cannot_check() {
         "and name what it found, with the command that answers for it: {stderr}"
     );
 }
+
+/// A `CUDA_HOME` tree that detection finds and the registry does not own, which is the
+/// shape an `apt`, `.deb` or NVIDIA-runfile install has.
+///
+/// The version is deliberately one no CI host ships, because detection always scans
+/// `/opt/cuda` and `/usr/local/cuda`: a host with a real toolkit there adds entries these
+/// tests did not write, and an assertion about "the" list would then measure the runner.
+fn distro_toolkit(sandbox: &Sandbox, version: &str, arch: &str) -> PathBuf {
+    let (major, minor) = version.split_once('.').unwrap_or((version, "0"));
+    let system = sandbox.root.join("system").join(version);
+    std::fs::create_dir_all(system.join("bin")).expect("bin");
+    std::fs::create_dir_all(system.join("include")).expect("include");
+    std::fs::create_dir_all(system.join("lib64")).expect("lib64");
+    std::fs::write(system.join("include/cuda.h"), "// header").expect("header");
+    std::fs::write(system.join("include/cuda_runtime.h"), "// header").expect("header");
+    std::fs::write(system.join("lib64/libcudart.so"), "// runtime").expect("runtime");
+    write_executable(
+        &system.join("bin/nvcc"),
+        &format!(
+            "#!/bin/sh\ncase \"$1\" in\n  --version) echo 'Cuda compilation tools, release {major}.{minor}, V{major}.{minor}.0' ;;\n  --list-gpu-arch) echo '{arch}' ;;\nesac\n"
+        ),
+    );
+    system
+}
+
+/// The entry for one tree, by path: the only assertion that survives a host with its own
+/// `/opt/cuda` on it.
+fn entry<'a>(data: &'a serde_json::Value, path: &Path) -> &'a serde_json::Value {
+    let wanted = path.display().to_string();
+    data["toolkits"]
+        .as_array()
+        .expect("an array")
+        .iter()
+        .find(|entry| entry["path"].as_str() == Some(wanted.as_str()))
+        .unwrap_or_else(|| panic!("no report for {wanted}: {data}"))
+}
+
+/// `--include-system` checks the tree the registry does not own instead of skipping it.
+///
+/// This is the whole point of the flag: many NVIDIA users on Linux installed the toolkit
+/// with `apt` or the `.run` file, so the registry is empty or short, and the tree that
+/// matters was the one the health check refused to look at.
+#[test]
+fn a_system_toolkit_is_checked_when_it_is_asked_for() {
+    let mut sandbox = Sandbox::new("include-system");
+    sandbox.toolkit("11.8.0", &["compute_75", "compute_90"]);
+    let system = distro_toolkit(&sandbox, "11.4", "compute_75");
+    let home = system.as_os_str();
+
+    let (stdout, stderr, ok) = sandbox.run_with(
+        &[
+            "verify",
+            "--all",
+            "--include-system",
+            "--arch",
+            "sm_75",
+            "--json",
+        ],
+        &[("CUDA_HOME", home)],
+    );
+    let value: serde_json::Value = serde_json::from_str(&stdout)
+        .unwrap_or_else(|e| panic!("one document ({e}): {stdout}{stderr}"));
+    let data = &value["data"];
+
+    let ours = entry(data, &system);
+    assert_eq!(ours["version"], "11.4", "{stdout}");
+    assert_eq!(
+        ours["managed"], false,
+        "a distro tree is not ours to claim: {stdout}"
+    );
+    assert_eq!(ours["ok"], true, "the fixture passes its checks: {stdout}");
+
+    let skipped = data["skipped"].as_array().expect("an array");
+    assert!(
+        !skipped
+            .iter()
+            .any(|skipped_entry| skipped_entry["path"] == system.display().to_string()),
+        "a toolkit that was checked is not skipped: {stdout}"
+    );
+    assert!(
+        ok || data["failed"]
+            .as_array()
+            .is_some_and(|failed| !failed.iter().any(|version| version == "11.4")),
+        "nothing about 11.4 may fail the run: {stdout}{stderr}"
+    );
+
+    // The prose has to say the same thing, on the row: a list of five where only one is
+    // marked is a list a reader misreads.
+    let (prose, prose_err, _) = sandbox.run_with(
+        &["verify", "--all", "--include-system", "--arch", "sm_75"],
+        &[("CUDA_HOME", home)],
+    );
+    let ours_line = prose
+        .lines()
+        .find(|line| line.contains("11.4") && !line.contains("skipped"))
+        .unwrap_or_else(|| panic!("no row for the distro toolkit: {prose}{prose_err}"));
+    assert!(
+        ours_line.contains("not installed by cudamgr"),
+        "the row has to say whose tree it is: {ours_line}"
+    );
+    assert!(ours_line.contains("ok"), "the fixture passes: {ours_line}");
+}
+
+/// Without the flag, the default answer does not change: the registry is what is checked,
+/// and the rest is named with the reason, so `verify --all` on a cudamgr-only machine
+/// keeps meaning what it meant.
+#[test]
+fn the_default_still_skips_with_the_reason() {
+    let mut sandbox = Sandbox::new("default-skips");
+    sandbox.toolkit("11.8.0", &["compute_75"]);
+    let system = distro_toolkit(&sandbox, "11.4", "compute_75");
+
+    let (stdout, _, _) = sandbox.run_with(
+        &["verify", "--all", "--arch", "sm_75", "--json"],
+        &[("CUDA_HOME", system.as_os_str())],
+    );
+    let value: serde_json::Value = serde_json::from_str(&stdout).expect("one document");
+    let data = &value["data"];
+    let skipped = data["skipped"].as_array().expect("an array");
+    let ours = skipped
+        .iter()
+        .find(|entry| entry["path"] == system.display().to_string())
+        .unwrap_or_else(|| panic!("the distro toolkit has to be named: {stdout}"));
+    assert_eq!(ours["version"], "11.4", "{stdout}");
+    assert!(
+        !data["toolkits"]
+            .as_array()
+            .expect("an array")
+            .iter()
+            .any(|toolkit| toolkit["path"] == system.display().to_string()),
+        "the default does not check it: {stdout}"
+    );
+}
+
+/// The flag is about `--all`, so on its own it is refused rather than quietly ignored.
+#[test]
+fn include_system_needs_all() {
+    let mut sandbox = Sandbox::new("include-system-alone");
+    sandbox.toolkit("11.8.0", &["compute_75"]);
+
+    let (stdout, stderr, ok) = sandbox.run(&["verify", "--include-system"]);
+
+    assert!(!ok, "the flag does nothing without --all: {stdout}{stderr}");
+    assert!(
+        stderr.contains("--all"),
+        "the refusal has to name the flag it needs: {stderr}"
+    );
+}
+
+/// An empty registry and a system toolkit: the machine has CUDA on it, so
+/// `--include-system` checks it instead of answering "nothing is installed".
+#[test]
+fn a_machine_with_only_a_distro_toolkit_can_be_checked() {
+    let sandbox = Sandbox::new("only-system");
+    let system = distro_toolkit(&sandbox, "11.4", "compute_75");
+
+    let (stdout, stderr, ok) = sandbox.run_with(
+        &["verify", "--all", "--include-system", "--arch", "sm_75"],
+        &[("CUDA_HOME", system.as_os_str())],
+    );
+
+    assert!(
+        ok,
+        "the only toolkit on the machine passes: {stdout}{stderr}"
+    );
+    assert!(
+        stdout.contains("11.4") && stdout.contains("not installed by cudamgr"),
+        "it has to be named for what it is: {stdout}"
+    );
+    assert!(
+        stdout.contains("pass verification"),
+        "the run has a verdict: {stdout}"
+    );
+}
