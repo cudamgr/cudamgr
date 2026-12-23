@@ -1,4 +1,5 @@
 use crate::error::{CudaMgrResult, SystemError};
+use crate::install::downloader::format_bytes;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -13,6 +14,19 @@ const REQUIRED_GIB: u64 = 6;
 pub struct StorageInfo {
     pub available_space_gb: u64,
     pub total_space_gb: u64,
+    /// The same two figures in the unit the probe returned.
+    ///
+    /// The gigabyte fields above are the probe's answer divided by a gibibyte, and every
+    /// printer formatted that integer: a volume with 900 MB free read `Storage: 0 GB
+    /// available`, and the error that blocks an install said `Available: 0 GB`. Zero is the
+    /// one answer a reader cannot act on, and a nearly full disk is exactly when the line is
+    /// read. Defaults are here for a report cached by an older build, which has the gigabyte
+    /// count and nothing else; zero means "not recorded", and the gigabyte count is the
+    /// fallback.
+    #[serde(default)]
+    pub available_space_bytes: u64,
+    #[serde(default)]
+    pub total_space_bytes: u64,
     pub install_path: String,
     pub has_sufficient_space: bool,
     /// Why the probe failed, when it did.
@@ -36,6 +50,9 @@ impl StorageInfo {
         Self {
             available_space_gb,
             total_space_gb,
+            // A caller that speaks in gigabytes gets the exact figure those gigabytes name.
+            available_space_bytes: available_space_gb.saturating_mul(GIB),
+            total_space_bytes: total_space_gb.saturating_mul(GIB),
             install_path,
             has_sufficient_space: available_space_gb >= required_space_gb,
             unknown_reason: None,
@@ -51,6 +68,8 @@ impl StorageInfo {
         Self {
             available_space_gb: 0,
             total_space_gb: 0,
+            available_space_bytes: 0,
+            total_space_bytes: 0,
             install_path: install_path.to_string(),
             has_sufficient_space: true,
             unknown_reason: Some(reason),
@@ -71,12 +90,15 @@ impl StorageInfo {
     }
 
     fn from_bytes(install_path: &str, (available, total): (u64, u64)) -> Self {
-        Self::new(
-            available / GIB,
-            total / GIB,
-            install_path.to_string(),
-            REQUIRED_GIB,
-        )
+        Self {
+            available_space_gb: available / GIB,
+            total_space_gb: total / GIB,
+            available_space_bytes: available,
+            total_space_bytes: total,
+            install_path: install_path.to_string(),
+            has_sufficient_space: available / GIB >= REQUIRED_GIB,
+            unknown_reason: None,
+        }
     }
 
     /// Probe `install_path`, never failing.
@@ -243,13 +265,43 @@ impl StorageInfo {
         self.unknown_reason.is_some() || self.available_space_gb >= required_gb
     }
 
+    /// The free space as a bare figure, for a sentence that supplies its own word.
+    ///
+    /// In the unit the probe measured, because the gigabyte count is the figure that turned
+    /// 900 MB into `0 GB`. The fallback is for a report cached before the byte fields
+    /// existed.
+    pub fn available_figure(&self) -> String {
+        if self.available_space_bytes > 0 {
+            format_bytes(self.available_space_bytes)
+        } else {
+            format!("{} GB", self.available_space_gb)
+        }
+    }
+
+    /// The clause `doctor` prints for this volume, in the unit it measured.
+    ///
+    /// One function for both text views: the summary printed the gigabyte count, the verbose
+    /// report printed `unknown` with the reason, and an unmeasured volume therefore read
+    /// `0 GB available` in one view and `unknown (...)` in the other.
+    pub fn available_line(&self) -> String {
+        match &self.unknown_reason {
+            Some(reason) => format!("unknown ({})", reason),
+            None => format!("{} available", self.available_figure()),
+        }
+    }
+
     /// Get human-readable space information
     pub fn format_space_info(&self) -> String {
         match &self.unknown_reason {
             Some(reason) => format!("unknown ({})", reason),
             None => format!(
-                "{:.1} GB available / {:.1} GB total",
-                self.available_space_gb as f64, self.total_space_gb as f64
+                "{} available / {} total",
+                self.available_figure(),
+                if self.total_space_bytes > 0 {
+                    format_bytes(self.total_space_bytes)
+                } else {
+                    format!("{} GB", self.total_space_gb)
+                }
             ),
         }
     }

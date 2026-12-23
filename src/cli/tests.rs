@@ -249,6 +249,8 @@ fn test_system_report_display() {
         storage: StorageInfo {
             available_space_gb: 100,
             total_space_gb: 200,
+            available_space_bytes: 100 * 1024 * 1024 * 1024,
+            total_space_bytes: 200 * 1024 * 1024 * 1024,
             install_path: "/tmp".to_string(),
             has_sufficient_space: true,
             unknown_reason: None,

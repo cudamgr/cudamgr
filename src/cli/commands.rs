@@ -2049,10 +2049,10 @@ impl DoctorHandler {
             println!("  Compiler: ❌ Not detected");
         }
 
-        println!(
-            "  Storage: {} GB available",
-            report.system_info.storage.available_space_gb
-        );
+        // One clause for both text views, in the unit the probe measured, and `unknown
+        // (reason)` for a volume that could not be read: the summary used to print
+        // `0 GB available` for that case while the verbose report said `unknown`.
+        println!("  Storage: {}", report.system_info.storage.available_line());
         // `has_admin_privileges` means "this process is root", which is not the
         // question a reader is asking. CudaMgr installs are user-scoped, so a
         // plain ❌ on every non-root box read like a blocker that is not real.

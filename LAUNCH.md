@@ -4,17 +4,17 @@ Everything here is scoped to what the code does today. Nothing describes a
 feature that does not exist, that is the single most common way a dev-tool
 launch loses the room in the first ten comments.
 
-## Release status: v0.74.0 published
+## Release status: v0.75.0 published
 
-<https://github.com/cudamgr/cudamgr/releases/tag/v0.74.0> is the release
+<https://github.com/cudamgr/cudamgr/releases/tag/v0.75.0> is the release
 `releases/latest` resolves to, so the one-liner installs the build the listing
-describes. Verified on this host against the published assets: `cudamgr 0.74.0`,
+describes. Verified on this host against the published assets: `cudamgr 0.75.0`,
 `readelf -d` reports **no `NEEDED` entries** in the musl build, and the gnu build
 asks for `GLIBC_2.39`.
 
 | Surface | State |
 |---|---|
-| `v0.74.0` binaries | gnu and musl for `x86_64` and `aarch64`, Windows `x86_64`, each with its archive, plus `SHA256SUMS` and `SHA256SUMS.sig` (10 assets) |
+| `v0.75.0` binaries | gnu and musl for `x86_64` and `aarch64`, Windows `x86_64`, each with its archive, plus `SHA256SUMS` and `SHA256SUMS.sig` (10 assets) |
 | `install.sh` | Serves the **static musl** build: `readelf -d` on the released file reports zero `NEEDED`, so it starts on any Linux. The gnu build needs glibc 2.39 and `liblzma`, so it will not start on Ubuntu 22.04, Debian 12 or RHEL 9. `CUDAMGR_LIBC=gnu` opts back in |
 | Linux aarch64 | Published and supported. The platform key is chosen per component: `linux-aarch64` for Jetson, `linux-sbsa` for Grace and Hopper. Verified under emulation, and a Jetson or Grace report is worth more than the emulation (see the platforms table in `README.md`) |
 | `install.ps1` | Preserves a `REG_EXPAND_SZ` PATH, sets TLS 1.2, and the documented one-liner carries `-UseBasicParsing` |
@@ -44,7 +44,7 @@ Verified on a clean machine, not asserted:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/cudamgr/cudamgr/main/install.sh | sh
-cudamgr --version          # cudamgr 0.74.0
+cudamgr --version          # cudamgr 0.75.0
 readelf -d ~/.local/bin/cudamgr | grep NEEDED   # nothing: fully static
 ```
 

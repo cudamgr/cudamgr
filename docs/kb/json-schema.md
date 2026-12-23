@@ -175,6 +175,13 @@ schema_version, tool, tool_version, command: "doctor", ok, data:
   recommendations[]  warnings[]  errors[]
 ```
 
+`system_info.storage` carries `available_space_gb` and `total_space_gb` (the probe's answer
+divided by a gibibyte, kept because they were the original contract) beside
+`available_space_bytes` and `total_space_bytes`, added in `0.75.0`. A script that needs the
+figure the text view prints wants the bytes: `doctor` prints `900.0 MB available` for a volume
+with 900 MB free, and `available_space_gb` is `0` for that same volume. Both byte fields are
+`serde(default)`, so a report cached by an older build has the counts and no bytes.
+
 Note `compatibility_status` serialises as its Rust variant name, which is what
 `jq` matches on. If it ever needs renaming, rename the enum, not the JSON.
 

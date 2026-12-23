@@ -6,6 +6,35 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.75.0] - 2026-12-24
+
+**Objective:** Print the free space `doctor` measured in the unit it measured, so a nearly full disk is not `0 GB available`.
+
+### Fixed
+
+- **`StorageInfo` keeps the bytes the probe returned.** The struct held only the probe's
+  answer divided by a gibibyte, and every printer formatted that integer, so a volume with
+  900 MB free printed `Storage: 0 GB available` and the error that blocks an install said
+  `Available: 0 GB`. Zero is the one answer a reader cannot act on, and a nearly full disk is
+  exactly when the line is read. The gigabyte counts stay, so nothing that consumed them
+  changes, and the byte fields are `serde(default)` because a report cached by an older build
+  has only the counts: zero means "not recorded" and the counts are the fallback.
+- **The summary no longer prints `0 GB available` for a volume it could not read.** It
+  formatted the count unconditionally while the verbose report said `unknown (reason)`, so one
+  probe failure was two different statements. Both views now print
+  `StorageInfo::available_line()`, which returns `unknown (reason)` or the measured figure.
+- **The insufficient-space error names the space it measured.** `Insufficient disk space.
+  Available: 0 GB` now reads `Available: 900.0 MB`, from the same figure as the line above it.
+
+### Added
+
+- **`available_space_bytes` and `total_space_bytes` in `doctor --json`**, so a script that
+  wants the exact figure does not parse `900.0 MB`.
+- **`tests/doctor_storage_unit_test.rs`**, three tests: 900 MB of free space stays 900 MB in
+  the rendered report, a legacy cache without the byte fields still renders its gigabytes, and
+  the document carries the bytes. The fixture is a report built in memory, because proving a
+  line about a full disk by finding a full disk is not a test that runs in CI.
+
 ## [0.74.0] - 2026-12-24
 
 **Objective:** Have `doctor --verbose` list the same toolkits, with the same units, as the summary, so one machine is not described two ways.

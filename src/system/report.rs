@@ -450,12 +450,12 @@ impl SystemReportGenerator {
             has_warnings = true;
         } else if !system_info.storage.has_sufficient_space {
             errors.push(format!(
-                "Insufficient disk space. Available: {} GB",
-                system_info.storage.available_space_gb
+                "Insufficient disk space. Available: {}",
+                system_info.storage.available_figure()
             ));
             has_errors = true;
         }
-        // Sufficient space is printed as "Storage: N GB available"; it is not a
+        // Sufficient space is printed as "Storage: <figure> available"; it is not a
         // step, and repeating it here evicted actionable advice from the list.
 
         // Check security settings
@@ -732,14 +732,9 @@ impl fmt::Display for SystemReport {
             }
         }
 
-        match &self.system_info.storage.unknown_reason {
-            Some(reason) => writeln!(f, "Storage: unknown ({reason})")?,
-            None => writeln!(
-                f,
-                "Storage: {} GB available",
-                self.system_info.storage.available_space_gb
-            )?,
-        }
+        // The measured unit, from the same clause the summary prints: this line used to divide
+        // by a gibibyte first, so 900 MB of free space read `0 GB available`.
+        writeln!(f, "Storage: {}", self.system_info.storage.available_line())?;
         writeln!(
             f,
             "Admin Privileges: {}",
@@ -1266,7 +1261,10 @@ mod tests {
         };
         let rendered = report.to_string();
 
-        assert!(rendered.contains("Storage: 100 GB available"), "{rendered}");
+        assert!(
+            rendered.contains("Storage: 100.0 GB available"),
+            "{rendered}"
+        );
         assert!(!rendered.contains("Storage: unknown"), "{rendered}");
     }
 }
