@@ -1423,7 +1423,7 @@ impl CommandHandler for DoctorHandler {
         // A `CUDA_HOME` that points at nothing is discovered by a failing build in some
         // other repository, weeks later. `doctor` has the variable and the selection in
         // one hand, so it can say it here and name the tree to point at instead.
-        if let Some(warning) = Self::cuda_home_warning(selected.as_ref()) {
+        if let Some(warning) = Self::cuda_home_warning(selected.as_ref(), installed.as_ref()) {
             report.warnings.push(warning);
         }
 
@@ -1542,7 +1542,10 @@ impl DoctorHandler {
     ///
     /// Absent when the variable is unset, empty, or points at a tree with `bin/nvcc` in it,
     /// because then there is nothing to say.
-    fn cuda_home_warning(selected: Option<&ResolvedVersion>) -> Option<String> {
+    fn cuda_home_warning(
+        selected: Option<&ResolvedVersion>,
+        installed: Option<&VersionRegistry>,
+    ) -> Option<String> {
         let value = std::env::var_os("CUDA_HOME")?;
         if value.is_empty() {
             return None;
@@ -1551,11 +1554,22 @@ impl DoctorHandler {
         if root.join("bin").join(nvcc_name()).is_file() {
             return None;
         }
-        let fix = match selected {
-            Some(resolved) => format!(
-                "The selected toolkit is {}, which is a root this variable could hold, and \
-                 `cudamgr env` exports it.",
-                resolved.info.install_path.display()
+        // A tree to point at, in order of how good it is: the selection, because that is
+        // what this shell is meant to use, then the newest toolkit on disk, which is what a
+        // machine with a stale variable usually still has. Only a machine with nothing
+        // installed gets the general answer.
+        let tree = selected
+            .map(|resolved| resolved.info.install_path.clone())
+            .or_else(|| {
+                let mut versions: Vec<_> = installed?.versions.iter().collect();
+                versions.sort_by_key(|info| std::cmp::Reverse(version_key(&info.version)));
+                versions.first().map(|info| info.install_path.clone())
+            });
+        let fix = match tree {
+            Some(path) => format!(
+                "A tree this variable could hold is {}, and `cudamgr env` exports the \
+                 right value.",
+                path.display()
             ),
             None => "Select a toolkit with `cudamgr use <version>`, and `cudamgr env` exports \
                      the right value."

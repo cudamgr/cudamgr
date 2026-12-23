@@ -914,7 +914,10 @@ fn a_cuda_home_that_is_not_a_toolkit_is_named_with_the_one_to_use() {
     let _ = std::fs::remove_dir_all(&root);
     let tree = root.join("home/versions/12.6.3");
     std::fs::create_dir_all(tree.join("bin")).expect("bin");
-    std::fs::write(tree.join("bin/nvcc"), "#!/bin/sh\n").expect("nvcc");
+    // The name the platform uses: `nvcc` here, `nvcc.exe` on Windows. A fixture that writes
+    // only the Unix name is a fixture that measures a different machine.
+    let nvcc = if cfg!(windows) { "nvcc.exe" } else { "nvcc" };
+    std::fs::write(tree.join("bin").join(nvcc), "#!/bin/sh\n").expect("nvcc");
     let registry = format!(
         r#"{{"versions":[{{"version":"12.6.3","install_path":"{}","is_active":true,"install_date":"2026-01-01T00:00:00Z","size_bytes":1}}],"active_version":"12.6.3"}}"#,
         tree.display()
