@@ -383,6 +383,18 @@ rather than being left out, so a gate can ask "does 12.6.3 have cuDNN" and get `
 instead of an absent row that looks like a broken filter. `with_cudnn` is the count, which is
 the one number a build script usually wants.
 
+### `tensorrt install` (dry run only)
+
+`{ dry_run, tensorrt_version, platform_tag, cuda_version, location, wheel, download_bytes,
+fits, needed_bytes, available_bytes, replaces }`, the same rule as `install` and `cudnn
+install`: the envelope exists only with `--dry-run`.
+
+The index publishes a digest but no size, so `download_bytes` came from a `HEAD` request and
+was `null` offline. Since `0.83.0` the number the server reported is remembered beside the
+cached index (`<root>/cache/tensorrt_cu<major>_libs.sizes.json`) and read back when there is no
+server, which is also what lets the other three fields be answered at all. `fits` is `null`,
+never `false`, when no size is known.
+
 ### `tensorrt list`
 
 `{ installed: [{ cuda_version, path, active, tensorrt_version, platform_tag, files,

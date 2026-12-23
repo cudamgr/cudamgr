@@ -407,6 +407,51 @@ pub fn index_cache_path(cuda_major: u32) -> Option<std::path::PathBuf> {
     )
 }
 
+/// Where the wheel sizes learned from `HEAD` are remembered, if there is a cache directory.
+///
+/// The index publishes a digest but no size, so the plan has always asked the server with a
+/// `HEAD` request. Offline that request fails and the plan carried `None`, which meant the
+/// preview could not answer "does it fit" and the space check never ran at all. The number is a
+/// fact about a file that does not change once published, so remembering it is enough.
+pub fn sizes_cache_path(cuda_major: u32) -> Option<std::path::PathBuf> {
+    let config = crate::config::CudaMgrConfig::load().ok()?;
+    Some(
+        config
+            .cache_dir
+            .join(format!("{}.sizes.json", package_name(cuda_major))),
+    )
+}
+
+/// The size last reported for one wheel, if it was ever learned.
+pub fn remembered_size(cuda_major: u32, filename: &str) -> Option<u64> {
+    let path = sizes_cache_path(cuda_major)?;
+    let body = std::fs::read_to_string(path).ok()?;
+    let sizes: serde_json::Value = serde_json::from_str(&body).ok()?;
+    sizes.get(filename).and_then(|value| value.as_u64())
+}
+
+/// Remember one wheel's size, best effort.
+///
+/// A read-modify-write, because one page can list many wheels and a later plan should not lose
+/// the numbers an earlier one learned. A cache that cannot be written must not fail a plan that
+/// already has the number in hand.
+fn remember_size(cuda_major: u32, filename: &str, bytes: u64) {
+    let Some(path) = sizes_cache_path(cuda_major) else {
+        return;
+    };
+    let mut sizes: serde_json::Map<String, serde_json::Value> = std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|body| serde_json::from_str(&body).ok())
+        .unwrap_or_default();
+    sizes.insert(filename.to_string(), serde_json::Value::from(bytes));
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    if let Ok(body) = serde_json::to_string(&serde_json::Value::Object(sizes)) {
+        let _ = crate::fsutil::write_atomic(&path, &body);
+    }
+}
+
 /// Announce the TensorRT fallback once per process.
 static OFFLINE_NOTICE: std::sync::Once = std::sync::Once::new();
 
@@ -557,7 +602,7 @@ pub async fn create_plan(
     // with an unknown total, since the digest is what correctness depends on.
     // Read the header rather than `Response::content_length`, which reports the
     // length of the body this response carries, and a HEAD response carries none.
-    let download_bytes = client
+    let measured = client
         .head(&wheel.url)
         .send()
         .await
@@ -570,6 +615,15 @@ pub async fn create_plan(
                 .and_then(|value| value.parse::<u64>().ok())
                 .filter(|bytes| *bytes > 0)
         });
+    // Remember what the server said, and read it back when there is no server: the size of a
+    // published wheel does not change, and without it the preview cannot say whether it fits.
+    let download_bytes = match measured {
+        Some(bytes) => {
+            remember_size(cuda_major, &wheel.filename, bytes);
+            Some(bytes)
+        }
+        None => remembered_size(cuda_major, &wheel.filename),
+    };
 
     Ok(TensorrtPlan {
         version,

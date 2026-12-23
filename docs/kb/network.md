@@ -232,6 +232,11 @@ TensorRT has the third cache since `0.82.0`: one page per CUDA major at
 `src/install/tensorrt.rs`). A 404 is not cached and does not consult the cache, because "this
 major publishes no packages" is a real answer about today, not a network failure.
 
+Beside it sits `<root>/cache/tensorrt_cu<major>_libs.sizes.json`, one number per wheel, learned
+from the `HEAD` request the index cannot supply (it publishes a digest but no size) and read
+back when there is no server. That is what lets `tensorrt install --dry-run` answer "does it
+fit" offline; without it the plan carried `null` and the space check never ran.
+
 Note that `CUDAMGR_MIRROR` must be `https` before the client will talk to it, which is also
 how this path is tested: `https://127.0.0.1:1` is a closed port, so a fetch fails at the
 socket in a millisecond and the fallback is the only way the install can proceed.

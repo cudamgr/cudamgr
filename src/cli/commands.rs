@@ -2980,6 +2980,12 @@ impl TensorrtHandler {
 
         let previous = tensorrt::read_metadata(&target.install_path)?;
 
+        // One measurement for the preview and the refusal, the same shape as `install` and
+        // `cudnn install`. `None` when no size is known, in which case nothing is claimed.
+        let space = plan
+            .download_bytes
+            .map(|bytes| SpaceCheck::for_bytes(&plan.cuda_dir, bytes));
+
         if args.dry_run && crate::cli::json::enabled() {
             #[derive(serde::Serialize)]
             struct TensorrtDryRunData {
@@ -2990,6 +2996,9 @@ impl TensorrtHandler {
                 location: String,
                 wheel: String,
                 download_bytes: Option<u64>,
+                fits: Option<bool>,
+                needed_bytes: Option<u64>,
+                available_bytes: Option<u64>,
                 replaces: Option<String>,
             }
             crate::cli::json::emit(
@@ -3002,6 +3011,12 @@ impl TensorrtHandler {
                     location: plan.library_dir().display().to_string(),
                     wheel: plan.wheel.filename.clone(),
                     download_bytes: plan.download_bytes,
+                    fits: space.as_ref().and_then(|check| check.fits()),
+                    needed_bytes: space.as_ref().map(|check| check.needed),
+                    available_bytes: space
+                        .as_ref()
+                        .and_then(|check| check.storage.as_ref())
+                        .map(|storage| storage.available_space_bytes),
                     replaces: previous
                         .as_ref()
                         .map(|metadata| metadata.tensorrt_version.clone()),
@@ -3020,6 +3035,9 @@ impl TensorrtHandler {
             plan.wheel.size_label(plan.download_bytes),
             plan.wheel.filename
         );
+        if let Some(check) = &space {
+            println!("  Space      {}", check.line());
+        }
         if let Some(previous) = &previous {
             println!("  Replacing  TensorRT {}", previous.tensorrt_version);
         }
@@ -3030,23 +3048,20 @@ impl TensorrtHandler {
             return Ok(());
         }
 
-        // The wheel is downloaded, extracted and copied, so three times the archive
-        // is the honest floor before starting a multi-gigabyte transfer.
-        match crate::system::StorageInfo::detect(&plan.cuda_dir) {
-            Ok(storage) => {
-                if let Some(bytes) = plan.download_bytes {
-                    let needed = bytes.saturating_mul(3);
-                    if !storage.has_room_for(needed) {
-                        return Err(CudaMgrError::Cli(format!(
-                            "Not enough free space at {}: need about {}, have {}. Free space and retry.",
-                            plan.cuda_dir.display(),
-                            crate::install::downloader::format_bytes(needed),
-                            storage.format_space_info()
-                        )));
-                    }
+        // The wheel is downloaded, extracted and copied, so three times the archive is the
+        // honest floor before starting a multi-gigabyte transfer. The measurement is the one the
+        // plan printed above, so the preview and this refusal cannot disagree.
+        if let Some(check) = &space {
+            if check.fits() == Some(false) {
+                if let Some(storage) = &check.storage {
+                    return Err(CudaMgrError::Cli(format!(
+                        "Not enough free space at {}: need about {}, have {}. Free space and retry.",
+                        plan.cuda_dir.display(),
+                        crate::install::downloader::format_bytes(check.needed),
+                        storage.format_space_info()
+                    )));
                 }
             }
-            Err(e) => tracing::warn!("Could not check free space: {}", e),
         }
 
         if !args.yes && std::io::stdin().is_terminal() {

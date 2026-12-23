@@ -6,6 +6,32 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.83.0] - 2026-12-24
+
+**Objective:** Have the TensorRT preview answer whether the wheel fits, from the measurement its refusal reads, now that its index can be read offline.
+
+### Added
+
+- **The wheel size is remembered, so the preview can answer offline.** The index publishes a
+  digest but no size, so the plan asked the server with a `HEAD` request; offline that failed,
+  `download_bytes` was `None`, and the space check (which runs after the preview returns) never
+  ran at all. Every size the server reports is now written to
+  `<root>/cache/tensorrt_cu<major>_libs.sizes.json` and read back when there is no server.
+- **`Space` on the TensorRT plan**, and `fits`, `needed_bytes` and `available_bytes` in the
+  document, the same three fields `install` and `cudnn install` carry. `fits` is `null` when no
+  size is known, never `false`.
+
+### Changed
+
+- **The TensorRT refusal reads the plan's measurement instead of probing the disk again**, the
+  same shape as the other two installs, so a preview and a refusal cannot disagree.
+
+### Added
+
+- **`tests/tensorrt_fit_test.rs`**, three tests over a seeded index and a seeded size, against
+  `CUDAMGR_PYPI_MIRROR=https://pypi.invalid`: a 300 MiB wheel fits and the line reads
+  `900.0 MB`, a 2 TiB wheel says it would be refused, and the document carries the three facts.
+
 ## [0.82.0] - 2026-12-24
 
 **Objective:** Cache the TensorRT wheel index the way the CUDA and cuDNN manifests are cached, so a TensorRT install and its preview work with no network.
