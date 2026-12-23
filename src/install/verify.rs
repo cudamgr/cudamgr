@@ -177,7 +177,7 @@ pub fn msvc_window(message: &str) -> Option<String> {
 
 /// Turn an `nvcc` failure into a cause and a fix, using the same classification `verify`
 /// uses so the two cannot disagree about what a message means.
-pub fn explain_compile_error(message: &str) -> Explanation {
+pub fn explain_compile_error(message: &str, host: Option<&str>) -> Explanation {
     let kind = classify_compile_failure(message);
     let window = msvc_window(message);
     let fix = match kind {
@@ -185,7 +185,12 @@ pub fn explain_compile_error(message: &str) -> Explanation {
              cudamgr read the GPU with `cudamgr verify <version> --compile`. \
              `nvcc --list-gpu-arch` prints what this toolkit does know."
             .to_string(),
-        CompileFailure::HostCompiler => host_compiler_fix(host_family(message), window.as_deref()),
+        CompileFailure::HostCompiler => host_compiler_fix(
+            host_family(message),
+            window.as_deref(),
+            host,
+            &gnu_reason(message),
+        ),
         CompileFailure::NoHostCompiler => if cfg!(windows) {
             "Open a Developer Command Prompt, or run vcvars64.bat, and try again."
         } else {
@@ -230,29 +235,74 @@ pub fn explain_compile_error(message: &str) -> Explanation {
 /// The window matters when nvcc states one, because the answer is then a command with a
 /// version in it: `vcvars64.bat -vcvars_ver=14.44.35207` passes nvcc's check on the image
 /// this was measured on, and "install an older compiler" sends the reader to download
-/// something that is already in `C:\Program Files\Microsoft Visual Studio`.
-fn host_compiler_fix(family: HostFamily, window: Option<&str>) -> String {
+/// something that is already in `C:\\Program Files\\Microsoft Visual Studio`.
+///
+/// `verify` and `explain` both call this. They used to hold two copies of these sentences,
+/// one written for a real compile and one for a pasted error, and the copies disagreed:
+/// the same nvcc output was answered with the Linux advice by one command and the toolset
+/// command by the other.
+fn host_compiler_fix(
+    family: HostFamily,
+    window: Option<&str>,
+    host: Option<&str>,
+    gnu_reason: &str,
+) -> String {
     let allow = "-allow-unsupported-compiler overrides nvcc's check at your own risk.";
+    let compiler = host.unwrap_or("the host compiler");
     match (family, window) {
         (HostFamily::Msvc, Some(window)) => format!(
-            "nvcc supports MSVC build {window}. A toolset inside that window is usually \
-             installed beside the new one: open a Developer Prompt that selects it, or run \
+            "{compiler} is newer than this toolkit accepts: nvcc supports MSVC build \
+             {window}. A toolset inside that window is usually installed beside the new \
+             one, so open a Developer Prompt that selects it, or run \
              `vcvars64.bat -vcvars_ver=<version>` before retrying. {allow}"
         ),
         (HostFamily::Msvc, None) => format!(
-            "This toolkit accepts an older MSVC than the one installed, and selecting one \
-             is the fix, not downloading anything: run `vcvars64.bat -vcvars_ver=<version>` \
-             for a toolset the toolkit accepts before retrying. {allow}"
+            "{compiler} is newer than this toolkit accepts. This toolkit takes an older \
+             MSVC than the one installed, and selecting one is the fix, not downloading \
+             anything: run `vcvars64.bat -vcvars_ver=<version>` for a toolset the toolkit \
+             accepts before retrying. {allow}"
+        ),
+        (HostFamily::Gnu, _) if !gnu_reason.is_empty() => format!(
+            "{compiler} is too new for this toolkit (nvcc: {gnu_reason}). Install an older \
+             gcc or clang that this toolkit accepts and point nvcc at it with \
+             `-ccbin /path/to/older/gcc`, or install a newer CUDA. {allow}"
         ),
         (HostFamily::Gnu, _) => format!(
-            "Install an older gcc or clang that this toolkit accepts and point nvcc at it \
-             with `-ccbin /path/to/older/gcc`, or install a newer CUDA. {allow}"
+            "{compiler} is too new for this toolkit. Install an older gcc or clang that \
+             this toolkit accepts and point nvcc at it with `-ccbin /path/to/older/gcc`, or \
+             install a newer CUDA. {allow}"
         ),
         (HostFamily::Unknown, _) => format!(
-            "Use a host compiler this toolkit accepts (an older gcc with `-ccbin` on Linux, a \
-             Developer Prompt toolset on Windows), or install a newer CUDA. {allow}"
+            "{compiler} is outside the versions this toolkit accepts. Use one it accepts \
+             (an older gcc with `-ccbin` on Linux, a Developer Prompt toolset on Windows), \
+             or install a newer CUDA. {allow}"
         ),
     }
+}
+
+/// The sentence nvcc writes when it refuses a GCC or clang, without the boilerplate.
+///
+/// nvcc's line is a paragraph: the error, then the workaround, then a warning about the
+/// workaround. The sentence that states the limit is the part worth repeating.
+fn gnu_reason(message: &str) -> String {
+    if !message.contains("unsupported GNU version")
+        && !message.contains("unsupported clang version")
+    {
+        return String::new();
+    }
+    let line = message
+        .lines()
+        .find(|line| line.contains("unsupported"))
+        .unwrap_or("")
+        .trim();
+    line.split("#error -- ")
+        .nth(1)
+        .unwrap_or(line)
+        .split("! The nvcc flag")
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_string()
 }
 
 /// Everything the command found.
@@ -457,63 +507,22 @@ fn host_compiler() -> Option<String> {
 }
 
 /// Turn nvcc's stderr into a sentence that says what to do.
+///
+/// The sentences live in [`explain_compile_error`] now. This used to be a second copy with
+/// its own if-chains, and a message could be read as one failure by `verify` and another by
+/// `explain`; the only thing left here is the quote for a failure nothing recognises, which
+/// is the one case where the raw line is the most useful answer.
 fn explain_compile_failure(stderr: &str, host: Option<&str>) -> String {
-    let first = stderr
-        .lines()
-        .find(|l| !l.trim().is_empty())
-        .unwrap_or("no output")
-        .trim();
-    if stderr.contains("unsupported Microsoft Visual Studio version")
-        || stderr.contains("Unsupported host compiler version")
-    {
-        // nvcc states the window it accepts and then a workaround, in one paragraph:
-        // "Only the versions between 2017 and 2022 (build versions 19.20 and 19.44) are
-        // supported!". A toolset inside that window is usually already installed beside
-        // the new one, so the fix is to select it, not to install anything.
-        let window = msvc_window(stderr);
-
-        return match window {
-            Some(window) => format!(
-                "{} is newer than this toolkit accepts. nvcc supports MSVC build {}; \
-                 install that toolset beside the current one and open a Developer Prompt \
-                 for it, or run `vcvars64.bat -vcvars_ver=<version>` before retrying. \
-                 -allow-unsupported-compiler overrides nvcc's check at your own risk.",
-                host.unwrap_or("the host compiler"),
-                window
-            ),
-            None => format!(
-                "{} is newer than this toolkit accepts. nvcc supports an older MSVC than \
-                 the one installed; select it with `vcvars64.bat -vcvars_ver=<version>` \
-                 before retrying. -allow-unsupported-compiler overrides nvcc's check at \
-                 your own risk.",
-                host.unwrap_or("the host compiler")
-            ),
-        };
-    }
-
-    if stderr.contains("unsupported GNU version") || stderr.contains("unsupported clang version") {
-        // nvcc's line is a paragraph: the error, then the workaround, then a warning
-        // about the workaround. Keep the sentence that states the limit.
-        let line = stderr
+    let explanation = explain_compile_error(stderr, host);
+    if explanation.kind == CompileFailure::Other {
+        let first = stderr
             .lines()
-            .find(|l| l.contains("unsupported"))
-            .unwrap_or("")
+            .find(|line| !line.trim().is_empty())
+            .unwrap_or("no output")
             .trim();
-        let reason = line
-            .split("#error -- ")
-            .nth(1)
-            .unwrap_or(line)
-            .split("! The nvcc flag")
-            .next()
-            .unwrap_or("")
-            .trim();
-        return format!(
-            "{} is too new for this toolkit (nvcc: {}). Use an older host compiler or a newer CUDA; -allow-unsupported-compiler overrides nvcc's check at your own risk.",
-            host.unwrap_or("the host compiler"),
-            reason
-        );
+        return format!("nvcc failed: {first}");
     }
-    format!("nvcc failed: {first}")
+    explanation.fix
 }
 
 /// The `-arch` value for a compute capability, e.g. `sm_75`.
@@ -627,7 +636,7 @@ fn compile_kernel(
     install_path: &Path,
     host_compiler: Option<&str>,
     arch: Option<&str>,
-) -> Result<u64, String> {
+) -> Result<u64, (String, CompileFailure)> {
     // Unique per call, not per process: two verify runs in one process (a test suite,
     // or a future parallel caller) would otherwise share a directory and delete each
     // other's source halfway through.
@@ -639,8 +648,12 @@ fn compile_kernel(
         sequence
     ));
     let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir)
-        .map_err(|e| format!("could not create {}: {}", dir.display(), e))?;
+    std::fs::create_dir_all(&dir).map_err(|e| {
+        (
+            format!("could not create {}: {}", dir.display(), e),
+            CompileFailure::Other,
+        )
+    })?;
 
     let source = dir.join("kernel.cu");
     std::fs::write(
@@ -650,7 +663,12 @@ __global__ void cudamgr_verify_kernel(float *out) { if (out) out[0] = 1.0f; }
 int main(void) { return 0; }
 "#,
     )
-    .map_err(|e| format!("could not write the test source: {}", e))?;
+    .map_err(|e| {
+        (
+            format!("could not write the test source: {}", e),
+            CompileFailure::Other,
+        )
+    })?;
 
     let output = dir.join(if cfg!(windows) {
         "verify.exe"
@@ -678,7 +696,10 @@ int main(void) { return 0; }
             let size = std::fs::metadata(&output).map(|m| m.len()).unwrap_or(0);
             cleanup(&dir);
             if size == 0 {
-                Err("the compiler reported success but produced no binary".to_string())
+                Err((
+                    "the compiler reported success but produced no binary".to_string(),
+                    CompileFailure::Other,
+                ))
             } else {
                 Ok(size)
             }
@@ -686,12 +707,21 @@ int main(void) { return 0; }
         Ok(out) => {
             let stderr = String::from_utf8_lossy(&out.stderr).to_string();
             let message = explain_compile_failure(&stderr, host_compiler);
+            // Classified from nvcc's own words, here, while they are still the raw ones.
+            // It used to be re-read from the explained sentence in the caller, which only
+            // worked while that sentence happened to repeat them: as soon as `verify` and
+            // `explain` shared one builder (0.47.0) the re-read called every refused
+            // compiler `other`.
+            let kind = classify_compile_failure(&stderr);
             cleanup(&dir);
-            Err(message)
+            Err((message, kind))
         }
         Err(e) => {
             cleanup(&dir);
-            Err(format!("could not run nvcc: {}", e))
+            Err((
+                format!("could not run nvcc: {}", e),
+                CompileFailure::NoHostCompiler,
+            ))
         }
     }
 }
@@ -844,12 +874,12 @@ pub fn verify_tree(
                     required: true,
                 });
             }
-            Err(e) => {
-                failure = Some(classify_compile_failure(&e));
+            Err((message, kind)) => {
+                failure = Some(kind);
                 checks.push(Check {
                     name: "compile",
                     ok: false,
-                    detail: e,
+                    detail: message,
                     required: true,
                 });
             }
@@ -948,6 +978,51 @@ mod arch_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every message the knowledge base quotes reaches one answer, whichever command reads
+    /// it.
+    ///
+    /// `verify` and `explain` used to hold separate copies of these sentences, and the
+    /// copies drifted: the same MSVC refusal got the Linux advice from one command and the
+    /// toolset command from the other. They share one builder now, so this test is what
+    /// holds that true if a second copy is ever added back.
+    #[test]
+    fn the_two_commands_read_every_quoted_message_the_same_way() {
+        // The four messages `docs/kb/toolchain-compatibility.md` quotes.
+        let quoted = [
+            "nvcc fatal   : Cannot find compiler 'cl.exe' in PATH",
+            "error: unsupported Microsoft Visual Studio version! Only the versions between \
+             2017 and 2022 (build versions 19.20 and 19.44) are supported! The nvcc flag \
+             '-allow-unsupported-compiler' can be used to override this version check.",
+            "error: #error -- unsupported GNU version! gcc versions later than 13 are not \
+             supported! The nvcc flag '-allow-unsupported-compiler' can be used to override.",
+            "nvcc fatal   : Unsupported host compiler version. Please check the host compiler \
+             version support.",
+        ];
+        let host = Some("Microsoft (R) C/C++ Optimizing Compiler Version 19.52.37032 for x64");
+
+        for message in quoted {
+            let from_verify = explain_compile_failure(message, host);
+            let from_explain = explain_compile_error(message, host);
+            assert_eq!(
+                from_verify, from_explain.fix,
+                "two answers for one message: {message}"
+            );
+            assert_ne!(
+                from_explain.kind,
+                CompileFailure::Other,
+                "the knowledge base quotes a message nothing classifies: {message}"
+            );
+            // Each one has to end in something a person can do.
+            assert!(
+                from_verify.contains("vcvars64.bat")
+                    || from_verify.contains("-ccbin")
+                    || from_verify.contains("Developer Command Prompt")
+                    || from_verify.contains("gcc"),
+                "no remedy in the answer for {message}: {from_verify}"
+            );
+        }
+    }
 
     #[test]
     fn an_msvc_that_is_too_new_names_the_window_and_how_to_select_it() {

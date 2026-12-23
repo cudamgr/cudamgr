@@ -6,6 +6,30 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.47.0] - 2026-12-23
+
+**Objective:** Let `explain` and `verify` name the same failure the same way when the message is about a toolkit's own files, not a compiler.
+
+### Changed
+
+- **One builder for a refused host compiler.** `verify --compile` and `explain` each held a
+  copy of the sentences for an MSVC or a GCC that nvcc refused, one written for a real
+  compile and one for a pasted error, and the copies drifted: the same MSVC refusal got the
+  Linux advice from one command and the toolset command from the other. `verify` now uses
+  the sentence `explain` prints, and the only thing it keeps for itself is the quote of the
+  raw line for a failure nothing classifies.
+- **The host compiler's own name reaches the sentence either way.** `explain` has no `cl.exe`
+  banner to read, so it says "the host compiler" where `verify` says
+  "Microsoft (R) C/C++ Optimizing Compiler Version 19.52.37032 for x64", and both name the
+  window and the command that selects a toolset inside it.
+
+### Fixed
+
+- **The MSVC and GCC refusals are classified once, not twice.** `classify_compile_failure`
+  gained the MSVC sentence in 0.43.0 while `verify` kept matching the string separately;
+  the duplicate match is gone, so a message cannot be one kind of failure for one command
+  and another kind for the other.
+
 ## [0.46.0] - 2026-12-22
 
 **Objective:** Hold `docs/kb/json-schema.md` to the documents the binary actually prints.

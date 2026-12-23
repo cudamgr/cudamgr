@@ -3371,7 +3371,7 @@ impl ExplainHandler {
 impl CommandHandler for ExplainHandler {
     async fn execute(&self) -> CudaMgrResult<()> {
         let text = self.text()?;
-        let explanation = crate::install::verify::explain_compile_error(&text);
+        let explanation = crate::install::verify::explain_compile_error(&text, None);
         let kind = explanation.kind.tag();
         let matched = explanation.kind != crate::install::verify::CompileFailure::Other;
 
