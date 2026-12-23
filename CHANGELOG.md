@@ -6,6 +6,25 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.86.1] - 2026-12-24
+
+**Objective:** Stop the cache grouping from reading only the Linux separator, so a Windows machine groups its manifests instead of calling them `other`.
+
+### Fixed
+
+- **`cache_kind` splits on both separators.** The name it classifies is a relative path rendered
+  by `Path::display`, so a Windows run hands it `manifests\redistrib_12.6.3.json`. Splitting on
+  `/` alone put every manifest on Windows in `other`, and the grouping that shipped in 0.86.0
+  was therefore invisible on the platform half the project's users run.
+- **A unit test feeds it a Windows-shaped name on any host.** The input that matters cannot come
+  from the machine the test runs on, which is why the rule is proven with a literal
+  `manifests\redistrib_12.6.3.json` rather than by running the walk.
+
+### Changed
+
+- **`docs/kb/testing.md`** records the rule: a function that classifies a rendered path splits on
+  both separators, and its test supplies the one the host does not produce.
+
 ## [0.86.0] - 2026-12-24
 
 **Objective:** Group the cache lines in `gc` by kind, so a machine with a year of cached manifests gets one line with a total instead of a wall of them.

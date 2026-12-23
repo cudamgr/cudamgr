@@ -916,8 +916,12 @@ pub(crate) fn cached_files(root: &Path) -> Vec<(String, PathBuf)> {
 /// kind in the name (`*.index.html`, `*.sizes.json`), and anything else falls back to its parent
 /// directory rather than being guessed at.
 pub(crate) fn cache_kind(name: &str) -> String {
-    if let Some((dir, _)) = name.split_once('/') {
-        return dir.to_string();
+    // Both separators: the name is a path built by `Path::display`, so on Windows it arrives as
+    // `manifests\redistrib_12.6.3.json`. Splitting on `/` alone put every Windows manifest in
+    // `other`, which the Windows job caught on the release that introduced this.
+    let first = name.split(['/', '\\']).next().unwrap_or(name);
+    if first != name {
+        return first.to_string();
     }
     if name.ends_with(".index.html") {
         return "TensorRT indexes".to_string();

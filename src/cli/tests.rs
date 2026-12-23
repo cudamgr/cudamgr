@@ -629,3 +629,29 @@ fn the_removal_note_does_not_claim_a_path_edit_it_cannot_make() {
         );
     }
 }
+
+/// The cache kind is a rule about a path, so it has to hold for both separators.
+///
+/// The name comes from `Path::display`, so a Windows run produces
+/// `manifests\redistrib_12.6.3.json`. The first version split on `/` alone and every manifest on
+/// Windows fell into `other`, which one release shipped before the Windows job said so. This
+/// test runs on Linux and in the Windows simulator target, which is the point: the rule does not
+/// depend on the host.
+#[test]
+fn the_cache_kind_reads_both_path_separators() {
+    assert_eq!(cache_kind("manifests/redistrib_12.6.3.json"), "manifests");
+    assert_eq!(
+        cache_kind(r"manifests\redistrib_12.6.3.json"),
+        "manifests",
+        "a Windows path is the same file"
+    );
+    assert_eq!(
+        cache_kind("tensorrt_cu12_libs.index.html"),
+        "TensorRT indexes"
+    );
+    assert_eq!(
+        cache_kind("tensorrt_cu12_libs.sizes.json"),
+        "TensorRT wheel sizes"
+    );
+    assert_eq!(cache_kind("something-else.json"), "other");
+}

@@ -86,6 +86,7 @@ The ten releases below are one arc: three commands a person runs when something 
 | 0.84.0 | Have `gc` account for the cache directory: the manifests, indexes and remembered sizes it could drop, so the one directory nobody looks at is not the one that grows forever | `tests/gc_cache_test.rs`, four tests: every cached file named with its size and kept by default, `--yes` alone keeping them, `--include-caches` taking 100 KiB and saying so, and the flag refused without `--yes` |
 | 0.85.0 | Have `doctor` name the cache the same way `gc` does, so the two commands that report reclaimable bytes keep agreeing after 0.84.0 | `tests/doctor_cache_test.rs`, four tests: 100.0 KB named in the summary with `--include-caches`, the same sentence in both views, `cache_bytes` equal to the sum of `gc`'s items, and no sentence on a machine with no cache |
 | 0.86.0 | Group the cache lines in `gc` by kind, so a machine with a year of cached manifests gets one line with a total instead of a wall of them | `tests/gc_cache_grouped_test.rs`, three tests: six manifests as one line with `60.0 KB`, `--include-caches` still taking all eight files, and `cache_groups` adding up to `caches[]` |
+| 0.86.1 | Stop the cache grouping from reading only the Linux separator, so a Windows machine groups its manifests instead of calling them `other` | `the_cache_kind_reads_both_path_separators` in `src/cli/tests.rs`, which feeds a Windows-shaped name on any host, and a green Windows job |
 
 ## Planned
 

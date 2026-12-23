@@ -396,3 +396,16 @@ Linux and failed on Windows for a reason that had nothing to do with the line un
 The rule: a test that fabricates a home asserts on the part of the sentence it is testing (the
 figure, and that a volume is named), never on the short form, which depends on a profile the
 test cannot set. Four test files were fixed by the release that found this.
+
+## A path formatted for display carries the host's separator
+
+`gc` groups cached files by the directory their name starts with. The name is the relative path
+rendered by `Path::display`, so on Linux it is `manifests/redistrib_12.6.3.json` and on Windows
+it is `manifests\redistrib_12.6.3.json`. The first version split on `/` alone, which put every
+manifest on Windows into a group called `other`, and the Windows job said so on the release that
+introduced the grouping.
+
+The rule: a function that classifies a rendered path splits on both separators, and a test over
+that rule feeds it a Windows-shaped string on whatever host the test runs. `cache_kind` has such
+a test in `src/cli/tests.rs` precisely because the interesting input cannot come from the machine
+the test runs on.

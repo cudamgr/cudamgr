@@ -310,7 +310,7 @@ dependencies = [
 
 [[package]]
 name = "cudamgr"
-version = "0.86.0"
+version = "0.86.1"
 dependencies = [
  "async-trait",
  "clap",
