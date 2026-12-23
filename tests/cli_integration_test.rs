@@ -918,11 +918,20 @@ fn a_cuda_home_that_is_not_a_toolkit_is_named_with_the_one_to_use() {
     // only the Unix name is a fixture that measures a different machine.
     let nvcc = if cfg!(windows) { "nvcc.exe" } else { "nvcc" };
     std::fs::write(tree.join("bin").join(nvcc), "#!/bin/sh\n").expect("nvcc");
-    let registry = format!(
-        r#"{{"versions":[{{"version":"12.6.3","install_path":"{}","is_active":true,"install_date":"2026-01-01T00:00:00Z","size_bytes":1}}],"active_version":"12.6.3"}}"#,
-        tree.display()
-    );
-    std::fs::write(root.join("home/registry.json"), registry).expect("registry");
+    // Built with serde_json, not a format string: a Windows install path dropped into a JSON
+    // string unescaped is the escape `\U`, the loader rightly quarantines it, and the test
+    // then measures an empty registry. That exact mistake cost a red job on 22 December.
+    let registry = serde_json::json!({
+        "versions": [{
+            "version": "12.6.3",
+            "install_path": tree.to_string_lossy(),
+            "is_active": true,
+            "install_date": "2026-01-01T00:00:00Z",
+            "size_bytes": 1
+        }],
+        "active_version": "12.6.3"
+    });
+    std::fs::write(root.join("home/registry.json"), registry.to_string()).expect("registry");
 
     let output = cudamgr()
         .args(["doctor", "--json"])
