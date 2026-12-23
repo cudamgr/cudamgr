@@ -12,7 +12,7 @@ use crate::install::downloader::PackageDownloader;
 use crate::install::redist;
 use crate::install::{cudnn, tensorrt, DefaultInstaller, Installer};
 use crate::system::compatibility::{
-    driver_support_warning, CompatibilityRegistry, DriverSupport, REGISTRY,
+    driver_support_warning, CompatibilityRegistry, DriverMoment, DriverSupport, REGISTRY,
 };
 use crate::system::cuda::CudaInstallation;
 use crate::version::registry::{version_key, VersionRegistry};
@@ -2028,7 +2028,9 @@ impl CommandHandler for InstallHandler {
                 .map(|info| info.version)
                 .as_deref(),
         );
-        if let Some(warning) = driver_support_warning(&driver_support, &plan.cuda_version) {
+        if let Some(warning) =
+            driver_support_warning(&driver_support, &plan.cuda_version, DriverMoment::Install)
+        {
             OutputFormatter::warning(&warning);
         }
 
@@ -3110,6 +3112,23 @@ impl CommandHandler for UseHandler {
         let bin_path = version_info.install_path.join("bin");
         let nvcc_path = bin_path.join(if cfg!(windows) { "nvcc.exe" } else { "nvcc" });
 
+        // The driver question, at the moment of selection. `install` warns before the
+        // download and `list` marks the row, but the person who just switched to a version
+        // this driver cannot run is the one who can change their mind in one line, and a
+        // program built against it would fail at run time with an error that names no
+        // version. Asked once, so the prose and the document cannot disagree.
+        let driver_version = crate::system::driver::DriverInfo::detect()
+            .ok()
+            .flatten()
+            .map(|info| info.version);
+        let driver_support =
+            REGISTRY.driver_support(&version_info.version, driver_version.as_deref());
+        let driver_note = driver_support_warning(
+            &driver_support,
+            &version_info.version,
+            DriverMoment::Selection,
+        );
+
         // The registry write above has already happened, so the document describes what
         // is true now, including `nvcc_present: false` for a version whose tree is
         // damaged. A caller that wants to fail its build can read that field; the exit
@@ -3128,6 +3147,14 @@ impl CommandHandler for UseHandler {
                 /// Which `nvcc` a shell would reach after this selection. Same
                 /// shape as `current`, so a caller reads one schema.
                 path_shadow: crate::system::path_shadow::PathShadow,
+                /// Whether this machine's driver can run the version just selected.
+                /// `None` when no driver could be read, which is every container: a
+                /// missing answer is not a `false`.
+                runnable: Option<bool>,
+                /// The sentence a person needs when it cannot, because the JSON path is
+                /// the branch that runs in CI and the prose one does not.
+                #[serde(skip_serializing_if = "Option::is_none")]
+                driver_warning: Option<String>,
             }
 
             crate::cli::json::emit(
@@ -3141,6 +3168,8 @@ impl CommandHandler for UseHandler {
                         Some(&bin_path),
                         Some(&version_info.version),
                     ),
+                    runnable: driver_support.adequate,
+                    driver_warning: driver_note.clone(),
                 },
             )?;
             return Ok(());
@@ -3170,6 +3199,10 @@ impl CommandHandler for UseHandler {
             crate::system::path_shadow::inspect(Some(&bin_path), Some(&version_info.version));
         if let Some(note) = shadow.note() {
             OutputFormatter::warning(&note);
+            println!();
+        }
+        if let Some(note) = &driver_note {
+            OutputFormatter::warning(note);
             println!();
         }
 

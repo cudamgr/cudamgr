@@ -59,6 +59,7 @@ The ten releases below are one arc: three commands a person runs when something 
 | 0.58.0 | Hold the README's command table to the subcommands the binary has | `every_subcommand_has_a_row` and `every_row_names_a_subcommand_that_exists`, both proved by editing the table |
 | 0.59.0 | Answer a whole build log instead of one message: name each failure it recognises, with the line it came from, and quote the rest | `a_log_with_two_failures_names_both_by_line`, over a log with an architecture refusal on line 3 and an undefined reference on line 8 |
 | 0.60.0 | Have `doctor` say which toolkit on this machine the driver cannot run, so an `apt` user gets that answer without `verify --all --include-system` | `a_detected_toolkit_the_driver_cannot_run_says_so` and `the_note_is_earned_twice`, against a stub `nvidia-smi` |
+| 0.61.0 | Warn at the moment of selection, when the version a person has just picked cannot run on this machine's driver | `selecting_a_version_the_driver_cannot_run_says_so` and `an_unreadable_driver_makes_no_claim`, against a stub `nvidia-smi` |
 
 ## Planned
 
@@ -68,14 +69,32 @@ An item leaves this table by shipping, not by being reworded.
 
 | Version | Objective | Done when |
 |---|---|---|
-| 0.61.0 | Let `install` resume an interrupted download instead of starting three gigabytes again | `tests/resume_test.rs`: a truncated cached archive is continued and verified against NVIDIA's checksum |
-| 0.62.0 | Put the driver ceiling in `bugreport` and in `doctor --verbose`, so a pasted report answers "can this machine run it" without a second command | `tests/bugreport_test.rs` over a stub driver: the ceiling is in the document, and absent when nothing could read it |
+| 0.62.0 | Stop `gc` from deleting a partial download that a resume would have used, and say how much it would have saved | `tests/gc_resume_test.rs`: a `.part` file survives a plain run with the reason on screen, and `--yes` removes it |
+| 0.63.0 | Refuse a version whose manifest has no entry for this platform, and name the platforms it does have | `tests/platform_gap_test.rs`: a manifest with only `linux-x86_64` on a `linux-sbsa` machine names both |
 
 Two things are deliberately not on this list. A macOS build, because CUDA left macOS after
 10.2 and NVIDIA publishes nothing modern for it. And a compiler of our own: `nvcc` is
 NVIDIA's, and a reimplementation would be a second source of truth about a target that
 already has one. What this project can own is the *find, install, prove and explain* part
 of the toolchain, and that is what the planned rows are.
+
+## How a row gets here, after two that should not have
+
+On 23 December the Planned table briefly held two rows for work that had already shipped: a
+resumable download (0.3.0, verified by killing a real 710 MB transfer at 205 MB) and the driver
+ceiling in the bug report (0.37.0's at-a-glance block). Both were written from memory by an
+author who had just spent a day in that code and did not check. The table is a public promise,
+and a promise about the past is the one kind of staleness a reader cannot forgive.
+
+So a row is written like this, in order:
+
+1. `grep -i "<the capability>" CHANGELOG.md`. If it is there, the row is a bug report, not a
+   plan, and the shipped code is what gets fixed.
+2. Read the command's own `--help` and its handler. A row that describes a flag the binary
+   already accepts is the same mistake one step further along.
+3. Name the test the row will add, and make sure that name does not exist yet.
+   `a_planned_row_cites_a_proof_that_does_not_exist_yet` in `tests/roadmap_test.rs` enforces
+   the third step and only the third step, which is why the first two are written down.
 
 ## Where the plan comes from
 

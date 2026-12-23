@@ -504,8 +504,26 @@ pub fn availability_cell(support: &DriverSupport) -> &'static str {
     }
 }
 
-/// The sentence `install` prints when the driver cannot run the toolkit, if it cannot.
-pub fn driver_support_warning(support: &DriverSupport, cuda: &str) -> Option<String> {
+/// Which command is speaking, because the same fact reads differently at each moment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DriverMoment {
+    /// Before the download: the toolkit is not on disk yet.
+    Install,
+    /// After the registry write: the toolkit is now the selected one.
+    Selection,
+}
+
+/// The sentence `install` or `use` prints when the driver cannot run the toolkit.
+///
+/// One builder, because the two commands answer the same question and a second copy of these
+/// sentences is how `explain` and `verify` drifted apart once already. Only the opening and
+/// the last clause change: at install time the choice is still ahead, at selection time it has
+/// just been made.
+pub fn driver_support_warning(
+    support: &DriverSupport,
+    cuda: &str,
+    moment: DriverMoment,
+) -> Option<String> {
     if !support.is_known_problem() {
         return None;
     }
@@ -515,12 +533,21 @@ pub fn driver_support_warning(support: &DriverSupport, cuda: &str) -> Option<Str
         Some(required) => format!(" needs driver {required}.xx or newer"),
         None => String::new(),
     };
+    let (opening, closing) = match moment {
+        DriverMoment::Install => (
+            format!("CUDA {cuda} will install, but driver {installed} can only run CUDA up to"),
+            "a toolkit is often installed to build for another machine",
+        ),
+        DriverMoment::Selection => (
+            format!("CUDA {cuda} is now selected, but driver {installed} can only run CUDA up to"),
+            "a toolkit is often selected to build for another machine",
+        ),
+    };
     Some(format!(
-        "CUDA {cuda} will install, but driver {installed} can only run CUDA up to \
-         {maximum}. CUDA {cuda}{required}. Builds will work; running them will fail with \
-         \"CUDA driver version is insufficient for CUDA runtime version\" until the driver \
-         is upgraded. This is a warning, not a refusal: a toolkit is often installed to \
-         build for another machine. To match this one instead: cudamgr list --available"
+        "{opening} {maximum}. CUDA {cuda}{required}. Builds will work; running them will fail \
+         with \"CUDA driver version is insufficient for CUDA runtime version\" until the \
+         driver is upgraded. This is a warning, not a refusal: {closing}. To match this one \
+         instead: cudamgr list --available"
     ))
 }
 
@@ -585,14 +612,15 @@ mod tests {
         assert_eq!(support.max_cuda.as_deref(), Some("13.5"));
         assert_eq!(support.required.as_deref(), Some("620"));
         assert_eq!(support.adequate, Some(true));
-        assert!(driver_support_warning(&support, "13.5.1").is_none());
+        assert!(driver_support_warning(&support, "13.5.1", DriverMoment::Install).is_none());
     }
 
     #[test]
     fn a_driver_below_the_line_is_a_problem_and_says_what_is_needed() {
         let support = REGISTRY.driver_support("13.5.1", Some("580.65.06"));
         assert_eq!(support.adequate, Some(false));
-        let warning = driver_support_warning(&support, "13.5.1").expect("a warning");
+        let warning =
+            driver_support_warning(&support, "13.5.1", DriverMoment::Install).expect("a warning");
         assert!(warning.contains("580.65.06"), "{warning}");
         assert!(warning.contains("13.0"), "names the ceiling: {warning}");
         assert!(
@@ -620,7 +648,7 @@ mod tests {
     fn an_unknown_driver_is_not_a_verdict() {
         let support = REGISTRY.driver_support("13.5.1", None);
         assert_eq!(support.adequate, None);
-        assert!(driver_support_warning(&support, "13.5.1").is_none());
+        assert!(driver_support_warning(&support, "13.5.1", DriverMoment::Install).is_none());
         assert_eq!(support.installed, None);
     }
 

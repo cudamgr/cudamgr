@@ -577,7 +577,7 @@ unknown driver is not a verdict.
 
 ### `use`
 
-`{ version, path, nvcc_present, shell_changed, path_shadow }`.
+`{ version, path, nvcc_present, shell_changed, path_shadow, runnable, driver_warning? }`.
 
 `shell_changed` is always `false`, and it is in the document on purpose: a child process
 cannot export into its parent shell, and a script that reads this cannot be left believing
@@ -586,7 +586,13 @@ damaged, which `install --force` repairs.
 
 `path_shadow` (0.19.0) is the same object `current` carries, with one difference that matters
 here: it is computed after the registry write, so it describes what a shell would reach with
-the new selection in place. `use` prints the warning at the moment of selection, because the
+the new selection in place.
+
+`runnable` (0.61.0) is the driver's verdict on the version just selected, three-valued like
+`list`'s: `false` means this machine's driver cannot run that CUDA line, `true` means it can,
+and `null` means no driver could be read. `driver_warning` is the sentence a person needs in
+that case, present only when there is one, because the JSON branch is the branch that runs in
+CI and the prose is the branch that does not. `use` prints the warning at the moment of selection, because the
 person who just chose the version is the one who can fix it in one line. The prose line goes
 through `outln!`, so in `--json` mode it lands on stderr and the document stays parsable.
 

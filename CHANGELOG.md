@@ -6,6 +6,38 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.61.0] - 2026-12-23
+
+**Objective:** Warn at the moment of selection, when the version a person has just picked cannot run on this machine's driver.
+
+### Added
+
+- **`use` says what the driver thinks about the version just selected.** `install` warns before
+  the download and `list` marks the row, but the person who has just switched is the one who
+  can change their mind in one line, and the failure would otherwise arrive at run time from a
+  program that built fine and names no version. The sentence is built with the same numbers
+  `doctor` prints: `CUDA 12.6.3 is now selected, but driver 550.54.14 can only run CUDA up to
+  12.4 ... CUDA 12.6.3 needs driver 560.xx or newer`.
+- **`use --json` carries `runnable` and `driver_warning`**, three-valued like everywhere else:
+  `null` means no driver could be read, which is every container, and the sentence is absent
+  rather than empty when there is nothing to warn about.
+
+### Changed
+
+- **One builder for the sentence, with the moment as an argument.** `install` and `use` answer
+  the same question, and the second copy of these sentences is how `explain` and `verify`
+  drifted apart once before. `DriverMoment` decides only the opening and the closing clause,
+  and a test holds both readings.
+
+### Fixed
+
+- **The plan said two things that had already shipped.** Planned rows for a resumable download
+  and for the driver ceiling in the bug report described 0.3.0 and 0.37.0. Both rows are gone,
+  `ROADMAP.md` now says how a row is checked before it is written, and
+  `a_planned_row_cites_a_proof_that_does_not_exist_yet` fails a row whose cited test already
+  exists. That guard is stated as half a check: it would not have caught the resume row, which
+  is why the rest is a written procedure rather than a test.
+
 ## [0.60.0] - 2026-12-23
 
 **Objective:** Have `doctor` say which toolkit on this machine the driver cannot run, so an `apt` user gets that answer without `verify --all --include-system`.

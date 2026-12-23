@@ -105,3 +105,74 @@ fn every_row_says_what_would_prove_it() {
         assert!(rows > 0, "{heading} has no rows");
     }
 }
+
+/// A planned row's proof has to be work that has not been done.
+///
+/// Two rows sat in Planned on 23 December describing work that had already shipped: a
+/// resumable download (0.3.0) and the driver ceiling in the bug report (0.37.0). The plan is a
+/// public promise, and a promise about the past is the one kind of staleness a reader cannot
+/// forgive, so there is a check now.
+///
+/// This is only half of one, and the limit is worth stating: it catches a row whose cited
+/// proof already exists, which is what a row written from memory about finished work looks
+/// like when it cites the test that finished it. It cannot catch a row whose capability
+/// shipped without the named proof, so the rule in `ROADMAP.md` (grep the changelog before
+/// writing a row) stays the first line and this is the second.
+#[test]
+fn a_planned_row_cites_a_proof_that_does_not_exist_yet() {
+    let text = roadmap();
+    let planned = section(&text, "## Planned");
+    let mut checked = 0;
+
+    for line in planned.lines() {
+        if !line.starts_with('|') || line.starts_with("|---") || line.starts_with("| Version") {
+            continue;
+        }
+        let cells: Vec<&str> = line.split('|').map(|cell| cell.trim()).collect();
+        let evidence = cells.get(3).copied().unwrap_or_default();
+        let cited: Vec<&str> = evidence
+            .split('`')
+            .skip(1)
+            .step_by(2)
+            .filter(|token| token.contains("_test") || token.contains("tests/"))
+            .collect();
+        assert!(
+            !cited.is_empty(),
+            "a planned row has to name the test that will prove it, in backticks: {line}"
+        );
+        assert!(
+            cited.iter().any(|token| !exists_in_the_tree(token)),
+            "every proof this row cites already exists, which is a plan for work that is \
+             done:\n  {line}\n  cited: {cited:?}"
+        );
+        checked += 1;
+    }
+
+    assert!(checked > 0, "the Planned table has no rows to check");
+}
+
+/// Whether a cited proof already appears in `tests/` or `src/`, by file name or by name.
+fn exists_in_the_tree(token: &str) -> bool {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let needle = token.rsplit('/').next().unwrap_or(token);
+    for dir in ["tests", "src"] {
+        let Ok(entries) = std::fs::read_dir(root.join(dir)) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_file() && path.file_name().is_some_and(|name| name == needle) {
+                return true;
+            }
+            // A test *name* lives inside a file, so the file's text is the index.
+            if path.is_file() {
+                if let Ok(contents) = std::fs::read_to_string(&path) {
+                    if contents.contains(needle) {
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+    false
+}
