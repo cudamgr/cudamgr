@@ -6,6 +6,27 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.70.0] - 2026-12-24
+
+**Objective:** Have `gc` name the toolkits it is not reclaiming and why, so a machine short of space gets a list instead of a total.
+
+### Added
+
+- **A `Registered toolkits (not touched)` section.** The command reported what it could
+  reclaim and stopped there, so a machine whose space is in toolkits rather than debris read
+  as "nothing here": true of `gc`'s remit and not true of the disk. Each registry entry is now
+  named with the size of its tree and the command that does remove it, `cudamgr uninstall
+  <version>`.
+- **`registered` in `gc --json`**, each item `{ version, path, bytes, remedy }`, so a script
+  gets the command and not only a number. The list is collected before anything is removed,
+  so it describes the machine as it was found.
+
+### Changed
+
+- **The section is not a warning.** A registered tree is what the tool is for, and the
+  remedy is a command rather than a flag; it prints after the totals, in the same shape as
+  the rest of the report.
+
 ## [0.69.0] - 2026-12-24
 
 **Objective:** Measure a tree with one walk that never follows a symlink, so a `lib64 -> .` layout cannot hang `doctor` and a `lib64 -> targets/...` cannot double the number.

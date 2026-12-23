@@ -740,6 +740,20 @@ struct Reclaimable {
     bytes: u64,
 }
 
+/// A toolkit the registry owns, which `gc` therefore never removes.
+///
+/// A machine short of space gets a total from `gc` and no idea where the rest of it went.
+/// The registered trees are the rest of it, and naming them, with the command that does
+/// remove one, is the difference between a report and an answer.
+#[derive(serde::Serialize)]
+struct RegisteredTree {
+    version: String,
+    path: String,
+    bytes: u64,
+    /// What removes it, in the same words the summary prints.
+    remedy: String,
+}
+
 /// An archive directory `gc` found and left alone, with the tree's reason.
 #[derive(serde::Serialize)]
 struct KeptArchive {
@@ -932,6 +946,19 @@ impl CommandHandler for GcHandler {
         // takes them, and only from a tree that records a completed install.
         let remove_archives = removing && self.args.include_archives;
 
+        // What this command is not going to touch, and why. Collected before anything is
+        // removed so the list is the machine as it was found, not after the run.
+        let registered_trees: Vec<RegisteredTree> = registry
+            .versions
+            .iter()
+            .map(|info| RegisteredTree {
+                version: info.version.clone(),
+                path: info.install_path.display().to_string(),
+                bytes: tree_bytes(&info.install_path),
+                remedy: format!("`cudamgr uninstall {}` removes it", info.version),
+            })
+            .collect();
+
         let mut orphan_items = Vec::new();
         let mut partial_items = Vec::new();
         let mut archive_items = Vec::new();
@@ -1036,6 +1063,9 @@ impl CommandHandler for GcHandler {
                 archives: Vec<Reclaimable>,
                 /// Archive directories that stay, each with the reason the tree gives.
                 archives_kept: Vec<KeptArchive>,
+                /// Trees the registry owns. They are never removed by this command, and
+                /// naming them is how a reader finds the space this run will not free.
+                registered: Vec<RegisteredTree>,
                 archives_reclaimed_bytes: u64,
                 skipped_in_use: Vec<String>,
                 reclaimed_bytes: u64,
@@ -1054,6 +1084,7 @@ impl CommandHandler for GcHandler {
                     archives: archive_items,
                     archives_kept: archive_kept,
                     archives_reclaimed_bytes: archives_reclaimed,
+                    registered: registered_trees,
                     skipped_in_use,
                     reclaimed_bytes: reclaimed,
                     reclaimed_human: crate::install::downloader::format_bytes(reclaimed),
@@ -1188,6 +1219,23 @@ impl CommandHandler for GcHandler {
                 "Install archives were kept on purpose: each one is what a reinstall \
                  reads instead of the network. `--yes --include-archives` deletes them.",
             );
+        }
+        if !registered_trees.is_empty() {
+            // Not a warning: these trees are exactly what the tool is for. They are the
+            // other half of a disk question, and the remedy is a command, not a flag.
+            OutputFormatter::section("Registered toolkits (not touched)");
+            for tree in &registered_trees {
+                OutputFormatter::indent(
+                    1,
+                    &format!(
+                        "{}  {}  ({}, {})",
+                        tree.version,
+                        tree.path,
+                        crate::install::downloader::format_bytes(tree.bytes),
+                        tree.remedy
+                    ),
+                );
+            }
         }
         Ok(())
     }

@@ -68,6 +68,7 @@ The ten releases below are one arc: three commands a person runs when something 
 | 0.67.0 | Let `doctor --json` carry each toolkit's disk use and the reclaimable archives, so a script does not parse the summary | `tests/doctor_json_space_test.rs`, three tests: both sizes in the document, the zero a markerless install leaves, and one size in both views |
 | 0.68.0 | Show each installed toolkit's size in `list`, measured on disk, so the three commands that report a tree size agree | `tests/list_size_test.rs`, three tests over a registry `size_bytes` that is wrong |
 | 0.69.0 | Measure a tree with one walk that never follows a symlink, so a `lib64 -> .` layout cannot hang `doctor` and a `lib64 -> targets/...` cannot double the number | `tests/size_walk_test.rs`, three Unix fixtures, plus `/opt/cuda` reading 17.5 GB before and 6.0 GB after against `du -sb`'s 6.39 GB |
+| 0.70.0 | Have `gc` name the toolkits it is not reclaiming and why, so a machine short of space gets a list instead of a total | `tests/gc_kept_trees_test.rs`: a tree with a marker, one without, and an orphan that does go, with `registered` in `--json` |
 
 ## Planned
 
@@ -77,7 +78,7 @@ An item leaves this table by shipping, not by being reworded.
 
 | Version | Objective | Done when |
 |---|---|---|
-| 0.70.0 | Have `gc` name the toolkits it is not reclaiming and why, so a machine short of space gets a list instead of a total | `tests/gc_kept_trees_test.rs`: a registered tree with a marker, one without, and one under another root, each named with its reason |
+| 0.71.0 | Have `doctor` count the partial downloads in its `Reclaimable:` line, so its number and `gc`'s cannot disagree | `tests/doctor_reclaimable_total_test.rs`: a `.part` and a marked archive set, with both commands naming the same total |
 
 Two things are deliberately not on this list. A macOS build, because CUDA left macOS after
 10.2 and NVIDIA publishes nothing modern for it. And a compiler of our own: `nvcc` is
