@@ -124,8 +124,9 @@ fn the_line_and_the_document_name_both_kinds_of_reclaimable_bytes() {
     sandbox.archive("12.6.3", "cudart.tar.xz", 3 * 1024 * 1024);
     sandbox.archive("12.6.3", "cublas.tar.xz.part", 512 * 1024);
 
-    let (output, text) = sandbox.run(&["doctor"], false);
-    assert!(output.status.success(), "{text}");
+    let (_output, text) = sandbox.run(&["doctor"], false);
+    // Not the exit code: `doctor` reports the machine's compatibility, and a CI runner with
+    // no GPU exits non-zero while printing every line this test is about.
     assert!(
         text.contains("3.0 MB in install archives"),
         "the archives are named with their size: {text}"
@@ -204,8 +205,7 @@ fn only_the_flag_that_applies_is_named() {
     sandbox.register("12.6.3", &tree);
     sandbox.archive("12.6.3", "cublas.tar.xz.part", 128 * 1024);
 
-    let (output, text) = sandbox.run(&["doctor"], false);
-    assert!(output.status.success(), "{text}");
+    let (_output, text) = sandbox.run(&["doctor"], false);
     assert!(
         text.contains("in partial downloads"),
         "the partials are named: {text}"

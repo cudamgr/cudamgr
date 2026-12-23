@@ -263,6 +263,17 @@ The general rule those two share: a probe asserts what it thinks it is asserting
 when the fixture is exactly what a user has. A missing `mkdir`, or the wrong profile,
 turns a real answer into a confident wrong one.
 
+## `doctor`'s exit code is about the machine, not about whether it ran
+
+`doctor` exits non-zero on a host whose compatibility status is `Incompatible`, and a hosted
+runner with no GPU is exactly that. A test that asserted `output.status.success()` on it would
+pass on the developer's machine and fail on every CI job, which is what happened to
+`tests/doctor_reclaimable_total_test.rs` on 2026-12-24: three jobs red, the local suite green.
+
+The rule: a test that is about what `doctor` prints asserts on the text or the document, never
+on the exit code. `tests/cli_integration_test.rs` accepts either outcome on purpose, and that
+is the pattern to copy.
+
 ## Three things the suite deliberately cannot cover
 
 1. **A GPU, a driver, or a working `nvcc`.** Hosted CI runners have none, so `doctor` is tested
