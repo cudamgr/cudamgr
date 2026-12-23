@@ -53,27 +53,37 @@ impl Sandbox {
         self.home.join(".cudamgr")
     }
 
-    fn wheel(&self) -> String {
-        "tensorrt_cu12_libs-11.5.0.63-py3-none-manylinux_2_28_x86_64.whl".to_string()
+    /// Both desktop platform tags, because `select_wheel` keeps the one this host can run and
+    /// a Linux-only fixture fails on Windows for a reason that is not under test.
+    fn wheels(&self) -> [String; 2] {
+        [
+            "tensorrt_cu12_libs-11.5.0.63-py3-none-manylinux_2_28_x86_64.whl".to_string(),
+            "tensorrt_cu12_libs-11.5.0.63-py3-none-win_amd64.whl".to_string(),
+        ]
     }
 
     /// Seed the cached index page, and the size the HEAD request would have reported.
     fn seed(&self, size_bytes: u64) {
         let digest = "02".repeat(32);
-        let page = format!(
-            "<html><body><a href=\"{wheel}#sha256={digest}\">{wheel}</a></body></html>",
-            wheel = self.wheel()
-        );
+        let links: String = self
+            .wheels()
+            .iter()
+            .map(|wheel| format!("<a href=\"{wheel}#sha256={digest}\">{wheel}</a>"))
+            .collect();
         std::fs::write(
             self.root().join("cache/tensorrt_cu12_libs.index.html"),
-            page,
+            format!("<html><body>{links}</body></html>"),
         )
         .expect("index");
 
-        let sizes = serde_json::json!({ self.wheel(): size_bytes });
+        let sizes: serde_json::Map<String, serde_json::Value> = self
+            .wheels()
+            .iter()
+            .map(|wheel| (wheel.clone(), serde_json::Value::from(size_bytes)))
+            .collect();
         std::fs::write(
             self.root().join("cache/tensorrt_cu12_libs.sizes.json"),
-            serde_json::to_string(&sizes).expect("sizes json"),
+            serde_json::to_string(&serde_json::Value::Object(sizes)).expect("sizes json"),
         )
         .expect("sizes");
     }

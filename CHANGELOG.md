@@ -19,6 +19,10 @@ All notable changes to this project are documented here. The format follows
   `tests/install_fit_test.rs`, `tests/addon_fit_test.rs`, `tests/tensorrt_fit_test.rs` and
   `tests/doctor_storage_volume_test.rs` failed on Windows for a reason unrelated to the lines
   they test. They now assert the figure and that a volume is named, which is the claim.
+- **`tests/tensorrt_fit_test.rs` also seeded one platform.** Its page named only
+  `manylinux_2_28_x86_64`, so `select_wheel` found nothing on Windows and the test failed before
+  reaching its assertion. The fixture publishes a `win_amd64` wheel beside it, which is what the
+  release it exercises would see.
 - **The gate was read from the wrong workflow.** Five releases, `0.79.0` to `0.83.0`, were
   published with a red Windows job and release notes that said the gates were green, because
   the check was `gh run list --branch main --limit 1`, which returns the newest run of *any*
