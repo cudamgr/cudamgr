@@ -203,8 +203,12 @@ impl SystemReportGenerator {
         })
     }
 
-    /// Analyze system compatibility and generate recommendations
-    fn analyze_compatibility(
+    /// Analyze system compatibility and generate recommendations.
+    ///
+    /// Public because it is the verdict `doctor` prints, and a verdict is worth testing from
+    /// outside the module that computes it: the tests over the disk checks build a machine of
+    /// their own rather than hoping CI has a small volume.
+    pub fn analyze_compatibility(
         system_info: &SystemInfo,
         cuda_detection: &CudaDetectionResult,
         recommendations: &mut Vec<String>,
@@ -449,11 +453,18 @@ impl SystemReportGenerator {
             warnings.push(format!("Free space could not be checked: {}", reason));
             has_warnings = true;
         } else if !system_info.storage.has_sufficient_space {
-            errors.push(format!(
-                "Insufficient disk space. Available: {}",
-                system_info.storage.available_figure()
+            // A health check is not an install. This was an error, which made the status
+            // `Incompatible` and `doctor` exit non-zero, so a machine that runs CUDA perfectly
+            // well was reported as broken because its disk is small. The figure a full install
+            // wants is still worth saying, and it is said with the space measured, in the unit
+            // measured, against the volume it is about.
+            warnings.push(format!(
+                "Only {}; a full toolkit install wants about {} free, and \
+                 `cudamgr install --minimal` needs far less.",
+                system_info.storage.available_line(),
+                crate::install::downloader::format_bytes(6 * 1024 * 1024 * 1024)
             ));
-            has_errors = true;
+            has_warnings = true;
         }
         // Sufficient space is printed as "Storage: <figure> available"; it is not a
         // step, and repeating it here evicted actionable advice from the list.

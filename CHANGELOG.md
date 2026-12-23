@@ -6,6 +6,31 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.78.0] - 2026-12-24
+
+**Objective:** Stop `doctor` calling a machine incompatible for having less than six gigabytes free when it is not installing anything.
+
+### Fixed
+
+- **A small volume is a warning, not a failed machine.** `doctor` reported "Insufficient disk
+  space" as an error whenever the volume had less than a flat six gigabytes free, which made
+  the status `Incompatible` and the command exit non-zero. A machine that runs CUDA perfectly
+  well was therefore reported as broken because its disk was small, by a command that installs
+  nothing. The warning now names the figure it measured, the volume it is about, and what a
+  full install wants, and it points at `cudamgr install --minimal` for a machine that cannot
+  find six gigabytes. The requirement still applies where it is spent: the install pre-checks
+  (0.77.0).
+
+### Added
+
+- **`SystemReportGenerator::analyze_compatibility` is public**, so the verdict `doctor` prints
+  can be tested from outside the module that computes it.
+
+- **`tests/doctor_space_status_test.rs`**, two tests: a volume with 2 GB free produces a
+  warning naming `2.0 GB available` and `/home/someone` with no errors, and a roomy volume is
+  not warned about at all. The machine is built in the test, because no CI runner has a small
+  enough disk on purpose.
+
 ## [0.77.0] - 2026-12-24
 
 **Objective:** Refuse an install for the space it actually needs, compared as bytes, so a volume with room is not refused for rounding.

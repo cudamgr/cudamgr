@@ -523,3 +523,21 @@ caused the refusal, so the fixture cannot quietly stop reproducing the bug.
 written from the failing case finds, and the failing case needs a volume with a specific free
 size, which no CI machine has. It has to be constructed, and once constructed it has to be
 kept.
+
+## A health check does not fail a machine for what it is not doing
+
+`doctor` answered a volume with less than six gigabytes free with an **error**, and an error
+makes the status `Incompatible` and the command exit non-zero. So a machine that ran CUDA
+perfectly well was reported as broken because its disk was small, by a command that installs
+nothing. Reported at 0.78.0, fixed in the same release.
+
+The requirement is real, but it belongs to the command that spends the space. `doctor` warns,
+naming the figure it measured, the volume it is about, and what a full install wants; the
+install pre-checks (0.77.0) still refuse when the downloads really do not fit. The rule to keep:
+an error is reserved for "this cannot work", and "this will not fit an install you have not
+asked for" is not that.
+
+**How it is checked:** `tests/doctor_space_status_test.rs` builds a machine with 2 GB free and
+asserts `CompatibleWithWarnings` with no errors, and that the warning carries the measured
+figure and the volume. `SystemReportGenerator::analyze_compatibility` is public for exactly
+this: a verdict worth printing is a verdict worth testing from outside its module.
