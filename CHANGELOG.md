@@ -6,6 +6,39 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.64.0] - 2026-12-23
+
+**Objective:** Let `gc` see the archives a finished install leaves beside the tree, and take them only when asked.
+
+### Changed
+
+- **`gc` reports install archives.** `download` writes every artifact into
+  `downloads/<version>/` and `install` reads them from there, so after a successful install
+  those bytes are redundant while the tree keeps the unpacked toolkit. They were the largest
+  reclaimable thing on a developer's disk and `gc` could not see them: it walked `downloads/`
+  for `.part` files and said "nothing to reclaim" with three gigabytes of finished archives
+  beside them.
+- **Only a completed install makes them redundant.** The decision reads the tree's own
+  `.cudamgr-toolkit.json`, written last by a run that got that far. A registered tree with no
+  marker, a tree that is gone, and a version with no registry entry all keep their archives,
+  and the line says which of the three it was.
+- **`--include-archives` deletes them**, and needs `--yes`, for the same reason
+  `--include-partials` does: those bytes are what makes a reinstall work with no network.
+
+### Added
+
+- **`src/install/archives.rs`**, with `install_archives` and `remove_archives`: the walk,
+  the marker decision, a resolved-path guard on every unlink, and the empty-directory prune.
+- **`archives`, `archives_kept` and `archives_reclaimed_bytes` in `gc --json`.** A kept entry
+  is `{ version, bytes, reason }`, so a script can show why the space is still there.
+- **`--include-archives` in the report footer**, so a run that removes the trees says which
+  flag would have taken the rest.
+
+### Fixed
+
+- **A `.part` beside the archives survives `--include-archives`.** The two are handled by
+  different paths and the flag for one never takes the other.
+
 ## [0.63.0] - 2026-12-23
 
 **Objective:** Say why a version has no build for this platform, instead of answering a Grace or Jetson user with "No redist manifest found".

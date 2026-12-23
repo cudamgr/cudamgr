@@ -1,3 +1,4 @@
+pub mod archives;
 pub mod cudnn;
 pub mod downloader;
 pub mod lock;

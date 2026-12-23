@@ -61,6 +61,7 @@ INSTALL PIPELINE (manifest, plan, extract, lock)
 M:	Mohak Gupta <mohakgupta0981@gmail.com>
 S:	Maintained
 F:	src/install/mod.rs
+F:	src/install/archives.rs
 F:	src/install/redist.rs
 F:	src/install/lock.rs
 F:	src/install/progress.rs

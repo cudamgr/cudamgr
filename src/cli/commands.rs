@@ -692,6 +692,11 @@ pub struct GcArgs {
     /// resumes from them and a `.part` can be most of a three gigabyte transfer.
     #[arg(long, requires = "yes")]
     pub include_partials: bool,
+
+    /// Also delete the archives of installs this machine already finished. They are kept
+    /// by default, because a reinstall reads them instead of the network.
+    #[arg(long, requires = "yes")]
+    pub include_archives: bool,
 }
 
 #[derive(clap::Args)]
@@ -733,6 +738,14 @@ struct Reclaimable {
     version: String,
     path: String,
     bytes: u64,
+}
+
+/// An archive directory `gc` found and left alone, with the tree's reason.
+#[derive(serde::Serialize)]
+struct KeptArchive {
+    version: String,
+    bytes: u64,
+    reason: String,
 }
 
 /// Bytes a tree occupies, without following symlinks out of it.
@@ -916,6 +929,17 @@ impl CommandHandler for GcHandler {
             &registered,
         );
         let partials = partial_downloads(&root);
+        // The finished archives: `download` writes them, `install` reads them, and once
+        // the tree says the install completed they are the largest reclaimable thing on
+        // the machine. Since 0.64.0 `gc` can see them; before that it reported "nothing
+        // to reclaim" with three gigabytes of them under `downloads/12.6.3/`.
+        let trees: Vec<(String, PathBuf)> = registry
+            .versions
+            .iter()
+            .map(|version| (version.version.clone(), version.install_path.clone()))
+            .collect();
+        let downloads_root = root.join("downloads");
+        let archives = crate::install::archives::install_archives(&downloads_root, &trees);
 
         // `--yes` is what removes. Anything else reports, including a bare `gc` on a
         // terminal: deleting gigabytes from a command whose whole input is "gc" would
@@ -926,9 +950,16 @@ impl CommandHandler for GcHandler {
         // holds. Since 0.3.0 the transfer streams into that file and only renames on a
         // digest match, which makes a `.part` an asset rather than debris.
         let remove_partials = removing && self.args.include_partials;
+        // Kept for the same reason a `.part` is, from the other direction: these bytes
+        // are what makes a reinstall work without a network. Only `--include-archives`
+        // takes them, and only from a tree that records a completed install.
+        let remove_archives = removing && self.args.include_archives;
 
         let mut orphan_items = Vec::new();
         let mut partial_items = Vec::new();
+        let mut archive_items = Vec::new();
+        let mut archive_kept = Vec::new();
+        let mut archives_reclaimed: u64 = 0;
         let mut skipped_in_use = Vec::new();
         let mut failed = Vec::new();
         let mut reclaimed: u64 = 0;
@@ -980,8 +1011,37 @@ impl CommandHandler for GcHandler {
             });
         }
 
+        for set in &archives {
+            if let Some(reason) = &set.kept {
+                archive_kept.push(KeptArchive {
+                    version: set.version.clone(),
+                    bytes: set.bytes,
+                    reason: reason.clone(),
+                });
+                continue;
+            }
+            if remove_archives {
+                match crate::install::archives::remove_archives(set, &downloads_root) {
+                    Ok(freed) => {
+                        archives_reclaimed += freed;
+                        reclaimed += freed;
+                    }
+                    Err(error) => {
+                        failed.push(error);
+                        continue;
+                    }
+                }
+            }
+            archive_items.push(Reclaimable {
+                version: set.version.clone(),
+                path: set.path.display().to_string(),
+                bytes: set.bytes,
+            });
+        }
+
         let total_bytes = orphan_items.iter().map(|item| item.bytes).sum::<u64>()
-            + partial_items.iter().map(|item| item.bytes).sum::<u64>();
+            + partial_items.iter().map(|item| item.bytes).sum::<u64>()
+            + archive_items.iter().map(|item| item.bytes).sum::<u64>();
 
         if crate::cli::json::enabled() {
             #[derive(serde::Serialize)]
@@ -994,6 +1054,12 @@ impl CommandHandler for GcHandler {
                 /// `--include-partials` was passed, because the downloader resumes from
                 /// them and a `.part` can be most of a three gigabyte transfer.
                 partials_kept: bool,
+                /// The finished archives of an install this machine completed. They are
+                /// kept unless `--include-archives` was passed.
+                archives: Vec<Reclaimable>,
+                /// Archive directories that stay, each with the reason the tree gives.
+                archives_kept: Vec<KeptArchive>,
+                archives_reclaimed_bytes: u64,
                 skipped_in_use: Vec<String>,
                 reclaimed_bytes: u64,
                 reclaimed_human: String,
@@ -1008,6 +1074,9 @@ impl CommandHandler for GcHandler {
                     orphans: orphan_items,
                     partials: partial_items,
                     partials_kept: !remove_partials,
+                    archives: archive_items,
+                    archives_kept: archive_kept,
+                    archives_reclaimed_bytes: archives_reclaimed,
                     skipped_in_use,
                     reclaimed_bytes: reclaimed,
                     reclaimed_human: crate::install::downloader::format_bytes(reclaimed),
@@ -1049,7 +1118,39 @@ impl CommandHandler for GcHandler {
                 ),
             );
         }
-        if orphan_items.is_empty() && partial_items.is_empty() {
+        for set in &archive_kept {
+            OutputFormatter::indent(
+                1,
+                &format!(
+                    "{}  (install archives, {}, kept: {})",
+                    set.version,
+                    crate::install::downloader::format_bytes(set.bytes),
+                    set.reason
+                ),
+            );
+        }
+        for item in &archive_items {
+            let tail = if remove_archives {
+                "removed with --include-archives"
+            } else {
+                "kept: a reinstall reads these instead of the network"
+            };
+            OutputFormatter::indent(
+                1,
+                &format!(
+                    "{}  {}  (install archives, {}, {})",
+                    item.version,
+                    item.path,
+                    crate::install::downloader::format_bytes(item.bytes),
+                    tail
+                ),
+            );
+        }
+        if orphan_items.is_empty()
+            && partial_items.is_empty()
+            && archive_items.is_empty()
+            && archive_kept.is_empty()
+        {
             OutputFormatter::indent(1, "nothing to reclaim");
         } else {
             OutputFormatter::indent(
@@ -1077,20 +1178,38 @@ impl CommandHandler for GcHandler {
         for error in &failed {
             OutputFormatter::warning(&format!("could not remove {}", error));
         }
-        if !removing && (!orphan_items.is_empty() || !partial_items.is_empty()) {
-            let hint = if partial_items.is_empty() {
-                "nothing was removed; add --yes to remove these"
-            } else {
-                "nothing was removed; --yes removes the unregistered trees and leaves the \
-                 partial downloads, which is what resumes them. Add --include-partials to \
-                 delete those too"
-            };
-            OutputFormatter::indent(1, hint);
+        let anything =
+            !orphan_items.is_empty() || !partial_items.is_empty() || !archive_items.is_empty();
+        if !removing && anything {
+            // The hint names every extra flag the run would need, because a report that
+            // says "add --yes" and then keeps two thirds of the bytes is the report that
+            // taught 0.62.0 and 0.64.0 not to trust the footer.
+            let mut hint = String::from("nothing was removed; add --yes to remove these");
+            if !partial_items.is_empty() || !archive_items.is_empty() {
+                hint = String::from(
+                    "nothing was removed; --yes removes the unregistered trees and leaves \
+                     the partial downloads and install archives, which are what a resume \
+                     and a reinstall read",
+                );
+                if !partial_items.is_empty() {
+                    hint.push_str(". Add --include-partials to delete the partial downloads");
+                }
+                if !archive_items.is_empty() {
+                    hint.push_str(", and --include-archives to delete the install archives");
+                }
+            }
+            OutputFormatter::indent(1, &hint);
         }
         if removing && !remove_partials && !partial_items.is_empty() {
             OutputFormatter::info(
                 "Partial downloads were kept on purpose: each one is where a resume \
                  continues. `--yes --include-partials` deletes them.",
+            );
+        }
+        if removing && !remove_archives && !archive_items.is_empty() {
+            OutputFormatter::info(
+                "Install archives were kept on purpose: each one is what a reinstall \
+                 reads instead of the network. `--yes --include-archives` deletes them.",
             );
         }
         Ok(())

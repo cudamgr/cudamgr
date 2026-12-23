@@ -426,6 +426,14 @@ the same name. Before 0.22.0 it was the bare file name, and only files directly 
 `--dry-run`; `reclaimed_bytes` stays `0` until then, so a report and a deletion are
 distinguishable without reading prose.
 
+`archives` (0.64.0) lists the finished archives of an install this machine completed, one
+`{ version, path, bytes }` item per `downloads/<version>` directory; `archives_kept` lists the
+directories that stay as `{ version, bytes, reason }`, with the tree's own reason, so a script
+can show why the bytes are still there; `archives_reclaimed_bytes` counts what the archive
+deletion freed. All three are empty or zero unless a `downloads/<version>` directory holds a
+finished file, which is why a machine that only ever ran `install` straight from the network
+sees `archives: []`. `reclaimed_bytes` includes the archive bytes.
+
 `partials_kept` (0.62.0) says whether the `.part` files were left in place. They are, unless
 `--include-partials` was passed, because the downloader resumes from them: a `.part` is most of
 a three gigabyte transfer rather than debris, and `--yes` reclaiming it silently was this
