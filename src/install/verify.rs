@@ -54,6 +54,13 @@ pub enum FailureKind {
     /// before the link ones. Before 0.52.0 both were answered with "does not match a
     /// failure this version knows", which is a true sentence and a useless one.
     Linker,
+    /// The link line named a CUDA library the linker could not find at all.
+    ///
+    /// Different from [`Linker`]: there the runtime was never asked for, so every CUDA
+    /// symbol is undefined. Here it was asked for by name and the search path did not have
+    /// it, which ld says as `cannot find -lcudart` and MSVC as `cannot open input file
+    /// 'cudart.lib'`. The fix is a `-L`, not a `-l`.
+    LinkerInput,
     /// The driver on this machine is older than the CUDA line the program was built
     /// with, so the runtime refused to start. Said by `libcudart` at run time, not by
     /// `nvcc` at build time: the build succeeded, often on another machine.
@@ -225,6 +232,20 @@ pub fn explain_compile_error(message: &str, context: &ExplainContext<'_>) -> Exp
             "Install gcc or g++, or put the compiler you want on PATH."
         }
         .to_string(),
+        // Measured on CUDA 13.5.1: `gcc app.o -L/nonexistent -lcudart` prints exactly the
+        // sentence this answers, and `-L/opt/cuda/lib64` is what makes the same command
+        // link. `cudamgr current --json` is the portable way to name the directory.
+        FailureKind::LinkerInput => if cfg!(windows) {
+            "Link with nvcc, which passes its own library directory: `nvcc -o app.exe \
+             app.cu`. In a Visual Studio project, add this toolkit's `lib\\x64` to the \
+             library directories and `cudart.lib` to the linker inputs."
+        } else {
+            "Add the toolkit's library directory before the name: `-L\"$CUDA_HOME/lib64\" \
+             -lcudart`, or link with nvcc, which passes it for you: `nvcc -o app app.cu`. \
+             `cudamgr current --json` prints the selected toolkit's root when the variable \
+             is not set."
+        }
+        .to_string(),
         // The ceiling is this machine's, read from its driver, because the message the
         // user pasted carries a limit and no numbers. When nothing could read the driver,
         // the sentence names the command that will, rather than a guess.
@@ -282,6 +303,12 @@ pub fn explain_compile_error(message: &str, context: &ExplainContext<'_>) -> Exp
                  cudaMalloc is declared by the headers and defined in libcudart, which the \
                  linker was never given. This is not a damaged toolkit, and reinstalling it \
                  will not change the answer."
+            }
+            FailureKind::LinkerInput => {
+                "the link line asked for a CUDA library by name and the linker could not \
+                 find the file: `-lcudart` names a library, not a directory, so the \
+                 toolkit's own lib64 has to be on the search path. The toolkit and the \
+                 build are fine."
             }
             FailureKind::Driver => {
                 "the program was built against a CUDA release newer than this machine's \
@@ -469,7 +496,7 @@ impl VerifyReport {
                 // The link stage could not resolve the runtime. nvcc passes its own library
                 // directory, so a compile this command ran ends here only when the tree's
                 // runtime is actually missing, which a reinstall repairs.
-                Some(FailureKind::Linker) => format!(
+                Some(FailureKind::Linker) | Some(FailureKind::LinkerInput) => format!(
                     "The toolkit compiled and then failed to link against its own runtime, so {}'s libcudart is missing from the tree. Reinstalling it restores it: `cudamgr install {} --force`.",
                     self.version, self.version
                 ),
@@ -667,6 +694,7 @@ impl FailureKind {
             FailureKind::Architecture => "architecture",
             FailureKind::NoHostCompiler => "no_host_compiler",
             FailureKind::Linker => "linker",
+            FailureKind::LinkerInput => "linker_input",
             FailureKind::Driver => "driver",
             FailureKind::Other => "other",
         }
@@ -707,6 +735,15 @@ fn classify_compile_failure(message: &str) -> FailureKind {
         || lower.contains("is not found in path")
     {
         return FailureKind::NoHostCompiler;
+    }
+    // The library was asked for by name and the search path did not have it. Checked after
+    // the undefined-reference one because a failed `-lcudart` can also produce both, and
+    // "never given the runtime" is the better answer when the symbol is what is missing.
+    if lower.contains("cannot find -lcud")
+        || lower.contains("cannot find -lnvrtc")
+        || (lower.contains("cannot open input file") && lower.contains("cudart"))
+    {
+        return FailureKind::LinkerInput;
     }
     // libcudart's own words when it cannot talk to the driver. Checked before the host
     // compiler sentences because this message has nothing to do with the compiler: the
@@ -1291,13 +1328,62 @@ are not supported! The nvcc flag '-allow-unsupported-compiler' can be used to ov
 
     #[test]
     fn a_failure_with_no_known_cause_keeps_nvcc_s_own_words() {
-        let message = explain_compile_failure("error: cannot find -lcudart\n", None);
+        // Not a linker message: `cannot find -lcudart` had been the example here until
+        // 0.56.0 gave it a kind of its own, which is the drift this test would otherwise
+        // hide.
+        let message =
+            explain_compile_failure("error: identifier \"cudaMallocc\" is undefined\n", None);
 
         assert_eq!(
-            message, "nvcc failed: error: cannot find -lcudart",
+            message, "nvcc failed: error: identifier \"cudaMallocc\" is undefined",
             "{}",
             message
         );
+    }
+
+    /// The search-path failure, in the words GNU ld prints it, with the fix that names a
+    /// directory rather than a library.
+    #[test]
+    fn a_library_that_cannot_be_found_asks_for_a_search_path() {
+        let explanation = explain_compile_error(
+            "/usr/bin/ld: cannot find -lcudart: No such file or directory\n\
+             collect2: error: ld returned 1 exit status\n",
+            &ExplainContext::default(),
+        );
+
+        assert_eq!(explanation.kind, FailureKind::LinkerInput);
+        assert_eq!(explanation.kind.tag(), "linker_input");
+        assert!(
+            explanation.fix.contains("-L") && explanation.fix.contains("lib64"),
+            "the fix is a directory, not a library: {}",
+            explanation.fix
+        );
+        assert!(
+            explanation
+                .cause
+                .contains("names a library, not a directory"),
+            "the cause has to explain the difference: {}",
+            explanation.cause
+        );
+    }
+
+    /// MSVC says the same thing about a file, and it must not be read as an undefined
+    /// symbol: `cannot open input file` is a search-path answer on both platforms.
+    #[test]
+    fn the_msvc_missing_library_is_the_same_kind() {
+        let explanation = explain_compile_error(
+            "LINK : fatal error LNK1181: cannot open input file 'cudart.lib'",
+            &ExplainContext::default(),
+        );
+
+        assert_eq!(explanation.kind, FailureKind::LinkerInput);
+        if cfg!(windows) {
+            assert!(
+                explanation.fix.contains("library directories"),
+                "{}",
+                explanation.fix
+            );
+        }
     }
 
     #[cfg(unix)]

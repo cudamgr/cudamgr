@@ -418,3 +418,50 @@ fn the_driver_answer_reads_as_a_sentence() {
         "both halves are the answer: {stdout}"
     );
 }
+
+/// The search-path failure, in the words `ld` actually printed on this host.
+///
+/// Measured, not composed: `gcc app.o -L/nonexistent -lcudart` prints exactly these two
+/// lines. It is a different failure from an undefined symbol, because the library was asked
+/// for and not found, and the fix is a directory rather than another library name.
+#[test]
+fn a_library_the_linker_cannot_find_gets_the_search_path() {
+    let (stdout, stderr, ok) = run(&[
+        "explain",
+        "/usr/bin/ld: cannot find -lcudart: No such file or directory\n\
+         collect2: error: ld returned 1 exit status",
+        "--json",
+    ]);
+
+    assert!(ok, "{stdout}{stderr}");
+    let value: serde_json::Value = serde_json::from_str(&stdout).expect("one document");
+    let data = &value["data"];
+    assert_eq!(data["kind"], "linker_input", "{stdout}");
+    assert_eq!(data["matched"], true, "{stdout}");
+
+    let cause = data["cause"].as_str().unwrap_or_default();
+    assert!(
+        cause.contains("names a library, not a directory"),
+        "the cause has to explain the difference: {cause}"
+    );
+    let fix = data["fix"].as_str().unwrap_or_default();
+    if cfg!(windows) {
+        assert!(fix.contains("library directories"), "{fix}");
+    } else {
+        assert!(fix.contains("-L") && fix.contains("lib64"), "{fix}");
+    }
+}
+
+/// LNK1181 is the same failure on Windows and must not be read as an undefined symbol.
+#[test]
+fn the_msvc_missing_library_reads_the_same() {
+    let (stdout, stderr, ok) = run(&[
+        "explain",
+        "LINK : fatal error LNK1181: cannot open input file 'cudart.lib'",
+        "--json",
+    ]);
+
+    assert!(ok, "{stdout}{stderr}");
+    let value: serde_json::Value = serde_json::from_str(&stdout).expect("one document");
+    assert_eq!(value["data"]["kind"], "linker_input", "{stdout}");
+}

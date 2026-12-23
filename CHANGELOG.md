@@ -6,6 +6,28 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.56.0] - 2026-12-23
+
+**Objective:** Explain `cannot find -lcudart` as a search path problem, instead of leaving it unclassified next to the missing-runtime answer.
+
+### Added
+
+- **`linker_input` is its own kind.** `/usr/bin/ld: cannot find -lcudart: No such file or
+  directory` and MSVC's `LNK1181: cannot open input file 'cudart.lib'` are now answered with
+  the reason and the fix: `-lcudart` names a library, not a directory, so the toolkit's own
+  `lib64` has to be on the search path, and the fix is a `-L`, not another `-l`. The kind
+  exists beside `linker` because the two failures differ where it matters: there the runtime
+  was never on the link line, here it was asked for and not found.
+- **Measured against the real message.** `gcc app.o -L/nonexistent -lcudart` on 13.5.1
+  prints those two lines, and the test quotes them from that run rather than from memory.
+
+### Changed
+
+- **The "no known cause" unit test was using a message that now has one.** Its example was
+  `error: cannot find -lcudart`, so classifying that shape would have left the test asserting
+  the opposite of the code. It now uses a genuinely unclassified compiler error, which is
+  what that test is for.
+
 ## [0.55.0] - 2026-12-23
 
 **Objective:** Explain the runtime mismatch a program hits after a driver change, instead of leaving `CUDA driver version is insufficient for CUDA runtime version` unexplained.
