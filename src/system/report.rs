@@ -34,6 +34,27 @@ pub struct SystemReport {
     /// `nvcc --list-gpu-arch`, so it needs neither a host compiler nor a GPU.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub toolkit_arch: Option<super::toolkit_arch::CardSupport>,
+    /// Every toolkit on this machine and the disk it takes, filled in by `doctor`.
+    ///
+    /// Empty in the library entry point, which does not read the registry, and empty for a
+    /// report read back from an older cache, which is why the field has a default.
+    #[serde(default)]
+    pub toolkits: Vec<ToolkitDiskUse>,
+    /// Bytes in install archives that `gc --include-archives` could reclaim.
+    #[serde(default)]
+    pub reclaimable_archives_bytes: u64,
+}
+
+/// One toolkit on this machine, and what it costs in disk.
+///
+/// `bytes` is the tree as it is on disk, not the number recorded at install time: a
+/// registry entry goes stale the moment a file is added or removed by hand, and a disk
+/// question with a stale answer is worse than no answer.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ToolkitDiskUse {
+    pub version: String,
+    pub path: std::path::PathBuf,
+    pub bytes: u64,
 }
 
 /// Overall compatibility status
@@ -159,6 +180,10 @@ impl SystemReportGenerator {
         Ok(SystemReport {
             // Filled by `doctor`, which is the command that knows the selection.
             toolkit_arch: None,
+            // Filled by `doctor` too: this generator does not read the registry or walk a
+            // tree, and an empty list is the honest answer for the library entry point.
+            toolkits: Vec::new(),
+            reclaimable_archives_bytes: 0,
             system_info,
             cuda_detection,
             compatibility_status,
@@ -1093,6 +1118,8 @@ mod tests {
             path_shadow: None,
             lib_shadow: None,
             toolkit_arch: None,
+            toolkits: Vec::new(),
+            reclaimable_archives_bytes: 0,
         };
         let rendered = report.to_string();
 
@@ -1123,6 +1150,8 @@ mod tests {
             path_shadow: None,
             lib_shadow: None,
             toolkit_arch: None,
+            toolkits: Vec::new(),
+            reclaimable_archives_bytes: 0,
         };
         let rendered = report.to_string();
 

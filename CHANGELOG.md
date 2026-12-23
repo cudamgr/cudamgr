@@ -6,6 +6,31 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.67.0] - 2026-12-23
+
+**Objective:** Let `doctor --json` carry each toolkit's disk use and the reclaimable archives, so a script does not parse the summary.
+
+### Changed
+
+- **The disk facts are report fields, not lines built at print time.** `doctor` fills
+  `toolkits` and `reclaimable_archives_bytes` before anything is printed, and the summary
+  renders those same fields, so `doctor` and `doctor --json` cannot give two answers about
+  one tree.
+
+### Added
+
+- **`data.toolkits`** is `[{ version, path, bytes }]` for every toolkit on the machine, the
+  same rows the summary prints, with `bytes` measured on disk.
+- **`data.reclaimable_archives_bytes`** is what `gc --yes --include-archives` would free.
+- **`tests/doctor_json_space_test.rs`**, three tests: both sizes in the document, the zero a
+  markerless install leaves, and the summary and document naming one size.
+
+### Fixed
+
+- **A `SystemReport` read back from an older cache still parses.** Both fields carry a serde
+  default, so a cache written before this release reads as an empty list and `0` rather than
+  failing, which is what the on-disk cache exists to avoid.
+
 ## [0.66.0] - 2026-12-23
 
 **Objective:** Have `doctor` say how much disk each installed toolkit takes, and how much of it is archives `gc` could reclaim.

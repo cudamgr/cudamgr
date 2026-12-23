@@ -113,6 +113,16 @@ libc. Measured boundary and the table are in
 `data` is the `SystemReport` that the text view is built from, the same
 `Serialize` type, not a parallel DTO that can drift (`src/system/report.rs`).
 
+`data.toolkits` (0.67.0) lists every toolkit on the machine with the disk it takes,
+`[{ "version", "path", "bytes" }]`, and `data.reclaimable_archives_bytes` is the part of
+`downloads/<version>/` that `gc --yes --include-archives` would free. Both are filled by
+`doctor` itself, because the report generator does not read the registry: a tree cudamgr
+installed lives in the state root and never appears in the detection scan. `bytes` is the
+tree as it is on disk, not the `size_bytes` recorded at install time, so a script comparing
+the two is looking at a real discrepancy rather than a stale number. Both fields have a
+serde default, so a cache written by an older build reads back as an empty list and `0`
+rather than failing to parse.
+
 `data.toolkit_arch` (0.33.0) answers "can the toolkit build for this card", and
 since 0.44.0 it also answers for a toolkit cudamgr did not install:
 
