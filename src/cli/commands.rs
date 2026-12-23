@@ -705,6 +705,11 @@ pub struct ExplainArgs {
     /// Read the error from a file instead of the argument
     #[arg(short, long, value_name = "PATH", conflicts_with = "message")]
     pub file: Option<PathBuf>,
+
+    /// Read a whole build log: name every line this version recognises, with its line
+    /// number, instead of answering the text as one message
+    #[arg(long)]
+    pub scan: bool,
 }
 
 pub struct GcHandler {
@@ -3502,10 +3507,97 @@ impl ExplainHandler {
     }
 }
 
+impl ExplainHandler {
+    /// A build log, answered line by line.
+    ///
+    /// The exit code stays 0 whatever it finds: this is a reading aid for a log, not a verdict
+    /// about a build, and a script that pipes every log through it should not fail on the ones
+    /// with nothing to say. The count of lines read is in the answer so "nothing recognised"
+    /// can never be confused with "nothing read".
+    fn scan(&self, text: &str) -> CudaMgrResult<()> {
+        let failures = crate::install::verify::scan_log(text);
+        let lines = text.lines().filter(|line| !line.trim().is_empty()).count();
+
+        if crate::cli::json::enabled() {
+            let entries: Vec<serde_json::Value> = failures
+                .iter()
+                .map(|failure| {
+                    let explanation = crate::install::verify::explain_compile_error(
+                        &failure.text,
+                        &crate::install::verify::ExplainContext::default(),
+                    );
+                    serde_json::json!({
+                        "line": failure.line,
+                        "kind": failure.kind.tag(),
+                        "text": failure.text,
+                        "cause": explanation.cause,
+                        "fix": explanation.fix,
+                    })
+                })
+                .collect();
+            crate::cli::json::emit(
+                "explain",
+                serde_json::json!({
+                    "scan": true,
+                    "lines": lines,
+                    "recognised": failures.len(),
+                    "failures": entries,
+                }),
+            )?;
+            return Ok(());
+        }
+
+        if failures.is_empty() {
+            println!();
+            println!(
+                "  Nothing in {lines} lines matches a failure this version knows. The log is \
+                 quoted as it is, and `cudamgr bugreport` collects what a maintainer needs."
+            );
+            return Ok(());
+        }
+
+        OutputFormatter::section(&format!(
+            "{} recognised in {lines} lines",
+            if failures.len() == 1 {
+                "1 failure".to_string()
+            } else {
+                format!("{} failures", failures.len())
+            }
+        ));
+        // One explanation per kind: a log with forty undefined references from one Makefile
+        // needs the fix once, at the top, not forty times.
+        let mut explained: Vec<&'static str> = Vec::new();
+        for failure in &failures {
+            println!(
+                "  line {:<5} {:<14} {}",
+                failure.line,
+                failure.kind.tag(),
+                failure.text
+            );
+            let kind = failure.kind.tag();
+            if explained.contains(&kind) {
+                continue;
+            }
+            explained.push(kind);
+            let explanation = crate::install::verify::explain_compile_error(
+                &failure.text,
+                &crate::install::verify::ExplainContext::default(),
+            );
+            println!("         cause: {}", explanation.cause);
+            println!("         fix:   {}", explanation.fix);
+        }
+        println!();
+        Ok(())
+    }
+}
+
 #[async_trait]
 impl CommandHandler for ExplainHandler {
     async fn execute(&self) -> CudaMgrResult<()> {
         let text = self.text()?;
+        if self.args.scan {
+            return self.scan(&text);
+        }
         // This machine's driver and its ceiling, when both can be read. Detection is best
         // effort: a container without `nvidia-smi` has neither, and the answer then names the
         // command that will print them instead of inventing a number.

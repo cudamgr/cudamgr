@@ -57,6 +57,7 @@ The ten releases below are one arc: three commands a person runs when something 
 | 0.56.0 | Explain `cannot find -lcudart` as a search path problem, instead of leaving it unclassified next to the missing-runtime answer | `a_library_that_cannot_be_found_asks_for_a_search_path` and `the_msvc_missing_library_reads_the_same`, over the line ld actually printed |
 | 0.57.0 | Mark in `list` which installed toolkits the driver on this machine can actually run, so the answer does not need a second command | `a_toolkit_the_driver_cannot_run_says_so` and `no_driver_means_no_claim`, against a stub `nvidia-smi` with a known ceiling |
 | 0.58.0 | Hold the README's command table to the subcommands the binary has | `every_subcommand_has_a_row` and `every_row_names_a_subcommand_that_exists`, both proved by editing the table |
+| 0.59.0 | Answer a whole build log instead of one message: name each failure it recognises, with the line it came from, and quote the rest | `a_log_with_two_failures_names_both_by_line`, over a log with an architecture refusal on line 3 and an undefined reference on line 8 |
 
 ## Planned
 
@@ -66,7 +67,6 @@ An item leaves this table by shipping, not by being reworded.
 
 | Version | Objective | Done when |
 |---|---|---|
-| 0.59.0 | Answer a whole build log instead of one message: name each failure it recognises, with the line it came from, and quote the rest | `tests/explain_scan_test.rs` over a captured log with two known failures and one unknown: both named, the unknown quoted |
 | 0.60.0 | Have `doctor` say which toolkit on this machine the driver cannot run, so an `apt` user gets that answer without `verify --all --include-system` | `tests/doctor_system_test.rs` with a stub driver below a distro tree's ceiling, and no claim when the driver cannot be read |
 
 Two things are deliberately not on this list. A macOS build, because CUDA left macOS after

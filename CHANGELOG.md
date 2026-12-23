@@ -6,6 +6,28 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.59.0] - 2026-12-23
+
+**Objective:** Answer a whole build log instead of one message: name each failure it recognises, with the line it came from, and quote the rest.
+
+### Added
+
+- **`cudamgr explain --scan`.** A support thread arrives as a log: three hundred lines, one of
+  them the failure, and the first thing a reader does is scroll. Classifying the whole file as
+  one message answered with whichever pattern matched first, so a log with an architecture
+  refusal on line 3 and an undefined reference on line 8 got one answer and no line numbers.
+  The scan names every line it recognises with its number and its kind, explains each kind
+  once, and says how many lines it read.
+- **The count is the answer's second half.** `lines` and `recognised` are both in the document,
+  so "this log has nothing I know" cannot be read as "nothing was read", and the exit code
+  stays 0 because reading a log is not judging a build.
+
+### Changed
+
+- **`explain` without `--scan` answers exactly what it did before.** The default is what every
+  script and every documented one-liner uses, and a test holds it: the scan report must not
+  appear, and the single-message classification must.
+
 ## [0.58.0] - 2026-12-23
 
 **Objective:** Hold the README's command table to the subcommands the binary has.

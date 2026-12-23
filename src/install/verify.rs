@@ -181,6 +181,44 @@ pub fn host_family(message: &str) -> HostFamily {
     HostFamily::Unknown
 }
 
+/// One recognised failure inside a longer log.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LogFailure {
+    /// The 1-based line the message was on, which is what an editor and a `sed` both want.
+    pub line: usize,
+    pub kind: FailureKind,
+    /// The line as it was written, trimmed, so a reader can find it again.
+    pub text: String,
+}
+
+/// Every line of `log` that this version recognises, in the order it appeared.
+///
+/// A build log is the shape a support thread actually arrives in: three hundred lines, one of
+/// them the failure, and the first thing a reader does is scroll. Classifying the whole file as
+/// one message answered with whichever pattern matched first, which is why this walks it.
+///
+/// Lines only. A failure split across two lines is still classified by its own line, because
+/// the shapes this tool knows are one line each; anything else stays unquoted rather than
+/// guessed at, and the caller says how many lines it read.
+pub fn scan_log(log: &str) -> Vec<LogFailure> {
+    let mut found = Vec::new();
+    for (index, line) in log.lines().enumerate() {
+        if line.trim().is_empty() {
+            continue;
+        }
+        let kind = classify_compile_failure(line);
+        if kind == FailureKind::Other {
+            continue;
+        }
+        found.push(LogFailure {
+            line: index + 1,
+            kind,
+            text: line.trim().to_string(),
+        });
+    }
+    found
+}
+
 /// The MSVC build window nvcc states in its own error, `19.20 and 19.44`.
 ///
 /// nvcc writes it as "Only the versions between 2017 and 2022 (build versions 19.20 and

@@ -486,6 +486,19 @@ A message this version does not know is **not** a failure: the exit code stays 0
 command can be called on every line of a build log. Only an empty message is refused,
 because a confident answer about nothing is worse than no answer.
 
+`--scan` (0.59.0) reads a whole log instead of one message, and answers
+`{ scan: true, lines, recognised, failures: [{ line, kind, text, cause, fix }] }`. `lines` is
+how many non-empty lines were read and `recognised` is how many of them matched, so a job can
+tell "nothing to say about this log" from "nothing was read". Every failure carries its own
+`cause` and `fix` rather than one answer for the file, which is what a log with two independent
+failures needs. The exit code is 0 whatever the count: this reads a log, it does not judge a
+build.
+
+```console
+$ cudamgr explain --file build.log --scan --json | jq '.data | {lines, recognised}'
+{"lines": 10, "recognised": 2}
+```
+
 ### `env`
 
 `{ version, cuda_home, path_prepend, ld_library_path, active }`, and only when `--json` is
