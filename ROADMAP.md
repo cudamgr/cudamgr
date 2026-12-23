@@ -44,6 +44,7 @@ The ten releases below are one arc: three commands a person runs when something 
 | 0.43.0 | Give `explain` the MSVC answer with the toolset window in it, instead of "select an older compiler" | `tests/explain_test.rs`, over the sentence quoted in `toolchain-compatibility.md`, with the window from nvcc in `--json` |
 | 0.44.0 | Answer the card question for a toolkit the registry does not own, which is what most `apt` and NVIDIA-runfile users have | `tests/doctor_stub_test.rs`, an empty registry and a stub `nvcc` on `PATH`: `managed: false`, the version, and the card |
 | 0.45.0 | Say why `verify --all` skips a detected system toolkit, instead of leaving it out as if it passed | `tests/verify_all_test.rs`, a registry plus a `CUDA_HOME` tree: `skipped[]` with the reason, and the empty-registry error naming it |
+| 0.46.0 | Hold `docs/kb/json-schema.md` to the documents the binary actually prints | `tests/json_schema_test.rs`: eight commands checked from the page's own shapes, and it fails when a fabricated field is added |
 
 ## Planned
 
@@ -53,7 +54,6 @@ An item leaves this table by shipping, not by being reworded.
 
 | Version | Objective | Done when |
 |---|---|---|
-| 0.46.0 | Hold `docs/kb/json-schema.md` to the documents the binary actually prints | a test that reads the field names from the page and finds each in a captured document |
 | 0.47.0 | Let `explain` and `verify` name the same failure the same way when the message is about a toolkit's own files, not a compiler | the classifier and the remedy agree on one table of shapes, tested over every message quoted in `toolchain-compatibility.md` |
 
 Two things are deliberately not on this list. A macOS build, because CUDA left macOS after

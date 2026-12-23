@@ -6,6 +6,36 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.46.0] - 2026-12-22
+
+**Objective:** Hold `docs/kb/json-schema.md` to the documents the binary actually prints.
+
+### Added
+
+- **A test that reads the contract from the page and checks it against the binary.**
+  `tests/json_schema_test.rs` parses every documented command section, takes the first shape
+  block in it, and looks up each field in a document captured by running that command in a
+  sandbox. Field names come from the page, never from a list in the test, because a list is
+  the second copy that drifts. Seven commands are covered (`list`, `current`, `gc`, `bugreport`,
+  `verify`, `verify --all`, `explain`), with two floors so the test cannot pass by checking
+  nothing.
+- **The page grew what today's releases added**, so the guard has something true to hold:
+  `managed` in `toolkit_arch`, `window` in `explain`, `skipped` in `verify --all`, and the
+  `toolkit_arch` block itself, which had never been documented.
+
+### Changed
+
+- **A wrapped shape is read whole.** `gc`'s shape is written across two lines and the item
+  shape `{ version, path, bytes }` sits on the second, which a line-based reader took for
+  the document's own shape and then reported `version` missing. That is the shape parser
+  being wrong, not the document, and the test says so with its own case.
+
+### Fixed
+
+- **`docs/kb/json-schema.md` described `explain` and `verify --all` as they were before
+  today.** A fabricated field was added to the page and the new test failed on it, which is
+  the proof the guard is not decorative.
+
 ## [0.45.0] - 2026-12-22
 
 **Objective:** Say why `verify --all` skips a detected system toolkit, instead of leaving it out as if it passed.
