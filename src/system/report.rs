@@ -43,6 +43,13 @@ pub struct SystemReport {
     /// Bytes in install archives that `gc --include-archives` could reclaim.
     #[serde(default)]
     pub reclaimable_archives_bytes: u64,
+    /// Bytes in `.part` files, which `gc --include-partials` could reclaim.
+    ///
+    /// Separate from the archives above because they are kept for different reasons: an
+    /// archive is what a reinstall reads, a `.part` is where a resume continues. The text
+    /// view names both, and `gc` reports the same two lists from the same walks.
+    #[serde(default)]
+    pub partial_downloads_bytes: u64,
 }
 
 /// One toolkit on this machine, and what it costs in disk.
@@ -184,6 +191,7 @@ impl SystemReportGenerator {
             // tree, and an empty list is the honest answer for the library entry point.
             toolkits: Vec::new(),
             reclaimable_archives_bytes: 0,
+            partial_downloads_bytes: 0,
             system_info,
             cuda_detection,
             compatibility_status,
@@ -1120,6 +1128,7 @@ mod tests {
             toolkit_arch: None,
             toolkits: Vec::new(),
             reclaimable_archives_bytes: 0,
+            partial_downloads_bytes: 0,
         };
         let rendered = report.to_string();
 
@@ -1152,6 +1161,7 @@ mod tests {
             toolkit_arch: None,
             toolkits: Vec::new(),
             reclaimable_archives_bytes: 0,
+            partial_downloads_bytes: 0,
         };
         let rendered = report.to_string();
 

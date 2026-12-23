@@ -6,6 +6,30 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.71.0] - 2026-12-24
+
+**Objective:** Have `doctor` count the partial downloads in its `Reclaimable:` line, so its number and `gc`'s cannot disagree.
+
+### Changed
+
+- **The `Reclaimable:` line names both kinds of reclaimable bytes.** Since 0.66.0 it counted
+  the install archives and said nothing about the `.part` files beside them, which `gc` reports
+  in the same run, so one machine had two totals and no way to tell which was the truth. It
+  now reads `3.0 MB in install archives no reinstall needs and 512.0 KB in partial downloads
+  (cudamgr gc --yes --include-archives --include-partials)`.
+- **Only the flags that apply are named.** A machine with partials and no archives is offered
+  `--include-partials` alone, because naming a flag for bytes that are not there is how a
+  reader learns to ignore the line.
+
+### Added
+
+- **`partial_downloads_bytes` in `doctor --json`**, beside `reclaimable_archives_bytes`, filled
+  from the same walk `gc` uses. They stay separate fields because the bytes are kept for
+  different reasons: an archive is what a reinstall reads, a `.part` is where a resume
+  continues.
+- **`tests/doctor_reclaimable_total_test.rs`**, three tests: both kinds named, `doctor` and
+  `gc` printing the same two numbers for one tree, and the flag-only case.
+
 ## [0.70.0] - 2026-12-24
 
 **Objective:** Have `gc` name the toolkits it is not reclaiming and why, so a machine short of space gets a list instead of a total.

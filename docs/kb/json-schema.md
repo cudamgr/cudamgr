@@ -115,7 +115,12 @@ libc. Measured boundary and the table are in
 
 `data.toolkits` (0.67.0) lists every toolkit on the machine with the disk it takes,
 `[{ "version", "path", "bytes" }]`, and `data.reclaimable_archives_bytes` is the part of
-`downloads/<version>/` that `gc --yes --include-archives` would free. Both are filled by
+`downloads/<version>/` that `gc --yes --include-archives` would free, and
+`data.partial_downloads_bytes` (0.71.0) is the `.part` total that
+`gc --yes --include-partials` would free. Two fields rather than one, because the bytes are
+kept for different reasons: an archive is what a reinstall reads, a `.part` is where a resume
+continues. Both come from the walks `gc` uses, so the two commands cannot print different
+totals for one machine. Both are filled by
 `doctor` itself, because the report generator does not read the registry: a tree cudamgr
 installed lives in the state root and never appears in the detection scan. `bytes` is the
 tree as it is on disk, not the `size_bytes` recorded at install time, so a script comparing

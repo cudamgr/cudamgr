@@ -289,6 +289,7 @@ fn test_system_report_display() {
         toolkit_arch: None,
         toolkits: Vec::new(),
         reclaimable_archives_bytes: 0,
+        partial_downloads_bytes: 0,
     };
 
     // Test that the report can be formatted without panicking

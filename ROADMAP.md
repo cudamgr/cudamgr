@@ -69,6 +69,7 @@ The ten releases below are one arc: three commands a person runs when something 
 | 0.68.0 | Show each installed toolkit's size in `list`, measured on disk, so the three commands that report a tree size agree | `tests/list_size_test.rs`, three tests over a registry `size_bytes` that is wrong |
 | 0.69.0 | Measure a tree with one walk that never follows a symlink, so a `lib64 -> .` layout cannot hang `doctor` and a `lib64 -> targets/...` cannot double the number | `tests/size_walk_test.rs`, three Unix fixtures, plus `/opt/cuda` reading 17.5 GB before and 6.0 GB after against `du -sb`'s 6.39 GB |
 | 0.70.0 | Have `gc` name the toolkits it is not reclaiming and why, so a machine short of space gets a list instead of a total | `tests/gc_kept_trees_test.rs`: a tree with a marker, one without, and an orphan that does go, with `registered` in `--json` |
+| 0.71.0 | Have `doctor` count the partial downloads in its `Reclaimable:` line, so its number and `gc`'s cannot disagree | `tests/doctor_reclaimable_total_test.rs`: both kinds named, both commands printing the same two numbers, and the flag-only case |
 
 ## Planned
 
@@ -78,7 +79,7 @@ An item leaves this table by shipping, not by being reworded.
 
 | Version | Objective | Done when |
 |---|---|---|
-| 0.71.0 | Have `doctor` count the partial downloads in its `Reclaimable:` line, so its number and `gc`'s cannot disagree | `tests/doctor_reclaimable_total_test.rs`: a `.part` and a marked archive set, with both commands naming the same total |
+| 0.72.0 | Have `uninstall` say how much disk it freed, measured before the tree goes, so the number cannot be the registry's stale record | `tests/uninstall_freed_test.rs`: a registry `size_bytes` of 1 and a tree of 2 MiB, with the reported bytes and the empty disk agreeing |
 
 Two things are deliberately not on this list. A macOS build, because CUDA left macOS after
 10.2 and NVIDIA publishes nothing modern for it. And a compiler of our own: `nvcc` is

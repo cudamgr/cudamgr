@@ -1710,6 +1710,16 @@ impl CommandHandler for DoctorHandler {
                         .sum()
                 })
                 .unwrap_or(0);
+            // The other list `gc` reports, summed the same way it sums it, so the two
+            // commands cannot print different totals for the same machine.
+            report.partial_downloads_bytes = crate::config::cudamgr_root()
+                .map(|root| {
+                    partial_downloads(&root)
+                        .iter()
+                        .map(|(_, path)| std::fs::metadata(path).map(|m| m.len()).unwrap_or(0))
+                        .sum()
+                })
+                .unwrap_or(0);
         }
 
         // Display the report
@@ -2089,11 +2099,30 @@ impl DoctorHandler {
         }
 
         // The other half of the disk question: a finished install leaves its archives in
-        // `downloads/<version>/`, and until 0.64.0 nothing in `doctor` mentioned them.
-        if report.reclaimable_archives_bytes > 0 {
+        // `downloads/<version>/`, and a killed transfer leaves a `.part` beside them. Until
+        // 0.64.0 nothing here mentioned the archives, and until 0.71.0 this line counted
+        // only them, so `doctor` and `gc` printed different totals for one machine.
+        let archives = report.reclaimable_archives_bytes;
+        let partials = report.partial_downloads_bytes;
+        if archives > 0 || partials > 0 {
+            let bytes = |value: u64| crate::install::downloader::format_bytes(value);
+            let mut parts = Vec::new();
+            let mut flags = Vec::new();
+            if archives > 0 {
+                parts.push(format!(
+                    "{} in install archives no reinstall needs",
+                    bytes(archives)
+                ));
+                flags.push("--include-archives");
+            }
+            if partials > 0 {
+                parts.push(format!("{} in partial downloads", bytes(partials)));
+                flags.push("--include-partials");
+            }
             println!(
-                "\nReclaimable:\n  {} in install archives no reinstall needs (cudamgr gc --yes --include-archives)",
-                crate::install::downloader::format_bytes(report.reclaimable_archives_bytes)
+                "\nReclaimable:\n  {} (cudamgr gc --yes {})",
+                parts.join(" and "),
+                flags.join(" ")
             );
         }
 
