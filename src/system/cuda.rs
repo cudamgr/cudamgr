@@ -202,23 +202,17 @@ impl CudaInstallation {
 
     /// Calculate total size of installation directory
     fn calculate_directory_size(path: &Path) -> CudaMgrResult<u64> {
-        fn dir_size(path: &Path) -> std::io::Result<u64> {
-            let mut size = 0;
-            if path.is_dir() {
-                for entry in fs::read_dir(path)? {
-                    let entry = entry?;
-                    let path = entry.path();
-                    if path.is_dir() {
-                        size += dir_size(&path)?;
-                    } else {
-                        size += entry.metadata()?.len();
-                    }
-                }
-            }
-            Ok(size)
-        }
-
-        dir_size(path).map_err(|e| SystemError::Io(e).into())
+        // One walk, shared with `gc`, `list` and `doctor`, and it never follows a symlink.
+        //
+        // The walk that used to live here followed them, and a real toolkit layout is made
+        // of them: on Arch, `/opt/cuda` has `include -> targets/x86_64-linux/include`,
+        // `lib -> lib64` and `lib64 -> targets/x86_64-linux/lib`, so every byte under
+        // `targets/` was counted three times. Measured on 2026-12-24: 17.5 GB reported
+        // against `du -sb`'s 6.39 GB for the same tree. A tree whose `lib64` points at `.`
+        // is worse than wrong: the walk recurses until the kernel's 40-link limit, so a
+        // 2 MB fixture was reported as 78.2 MB, and the answer depended on the kernel's
+        // patience rather than on the tree.
+        Ok(crate::fsutil::tree_bytes(path))
     }
 
     /// Detect all CUDA installations on the system

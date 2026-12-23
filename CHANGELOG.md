@@ -6,6 +6,29 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.69.0] - 2026-12-24
+
+**Objective:** Measure a tree with one walk that never follows a symlink, so a `lib64 -> .` layout cannot hang `doctor` and a `lib64 -> targets/...` cannot double the number.
+
+### Fixed
+
+- **The detection scan counted a tree through its symlinks.** Arch's `/opt/cuda` is
+  `include -> targets/x86_64-linux/include`, `lib -> lib64`, `lib64 -> targets/x86_64-linux/lib`,
+  so every byte under `targets/` was counted three times. Measured on the development host:
+  17.5 GB reported against `du -sb`'s 6.39 GB for the same tree, and now 6.0 GB.
+- **A self-referential `lib64` made the answer depend on the kernel.** `lib64 -> .` is a
+  shape the toolkit's own layout uses. The walk recursed through it until the kernel's
+  40-link limit, so a 2 MB fixture was reported as 78.2 MB and now reads 1.9 MB. The
+  recursion is gone with the same change: a symlink entry is skipped, not entered.
+- **`CudaInstallation::calculate_directory_size` is now `fsutil::tree_bytes`.** One walk for
+  `doctor`, `list` and `gc`, so three commands cannot answer one question three ways, and a
+  size that used to be able to fail a whole detection pass cannot any more.
+
+### Added
+
+- **`tests/size_walk_test.rs`**, three Unix tests that put the fixtures in front of the scan
+  with `CUDA_PATH`: the self-link, the three links into one directory, and a plain tree.
+
 ## [0.68.0] - 2026-12-23
 
 **Objective:** Show each installed toolkit's size in `list`, measured on disk, so the three commands that report a tree size agree.
