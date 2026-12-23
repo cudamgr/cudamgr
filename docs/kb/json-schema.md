@@ -268,8 +268,14 @@ data:
   archive: "cudnn-linux-x86_64-9.5.1.17_cuda11-archive.tar.xz"
   download_bytes: 736935276
   download_human: "702.8 MB"
+  fits: true | false | null           # the volume against the tripled download
+  needed_bytes: 2210805828            # download x 3, the same figure the refusal reads
+  available_bytes: null | 25165824000 # what the volume had when the plan was made
   replaces: null | "9.4.0.58 (cuda11)"   # what this install would overwrite
 ```
+
+`fits`, `needed_bytes` and `available_bytes` arrived in `0.81.0` and mean what they mean on
+`install`: `null` is "not known", never "no".
 
 `replaces` is the field a CI job should look at before running the real install: a
 second cuDNN install replaces the first inside the same toolkit, so it is worth

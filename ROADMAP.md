@@ -79,6 +79,7 @@ The ten releases below are one arc: three commands a person runs when something 
 | 0.78.0 | Stop `doctor` calling a machine incompatible for having less than six gigabytes free when it is not installing anything | `tests/doctor_space_status_test.rs`, two tests: 2 GB free is a warning that names the figure and the volume, and a roomy volume is not warned about |
 | 0.79.0 | Have `install --dry-run` answer whether the install fits, from the measurement the refusal reads, so the one command run before a multi-gigabyte download can say yes or no | `tests/install_fit_test.rs`, four tests: the `Space` line with the volume and the tripled requirement, nothing written, a plan that cannot fit saying it would be refused, and the document carrying `fits`/`needed_bytes`/`available_bytes` |
 | 0.80.0 | Cache the cuDNN manifest the way the CUDA one is cached, so an add-on install and its preview work with no network | `tests/cudnn_offline_test.rs`, two tests: a seeded cache answers with `CUDAMGR_MIRROR=https://mirror.invalid`, and an empty cache is still an error that names the manifest |
+| 0.81.0 | Have the cuDNN preview answer whether the download fits, from the measurement its refusal reads, now that its manifest can be read offline | `tests/addon_fit_test.rs`, three tests: an archive that fits names the volume and `900.0 MB`, a 2 TB archive says it would be refused, and the document carries `fits`/`needed_bytes`/`available_bytes` |
 
 ## Planned
 
@@ -88,7 +89,7 @@ An item leaves this table by shipping, not by being reworded.
 
 | Version | Objective | Done when |
 |---|---|---|
-| 0.81.0 | Have the cuDNN preview answer whether the download fits, from the measurement its refusal reads, now that its manifest can be read offline | `tests/addon_fit_test.rs`: a cached cuDNN manifest whose archive fits, and one whose archive does not, both with `--dry-run` |
+| 0.82.0 | Cache the TensorRT wheel index the way the CUDA and cuDNN manifests are cached, so a TensorRT install and its preview work with no network | `tests/tensorrt_offline_test.rs`: a seeded index answers with `CUDAMGR_PYPI_MIRROR=https://pypi.invalid`, and no index still fails with the name of the thing that failed |
 
 Two things are deliberately not on this list. A macOS build, because CUDA left macOS after
 10.2 and NVIDIA publishes nothing modern for it. And a compiler of our own: `nvcc` is

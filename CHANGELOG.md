@@ -6,6 +6,33 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.81.0] - 2026-12-24
+
+**Objective:** Have the cuDNN preview answer whether the download fits, from the measurement its refusal reads, now that its manifest can be read offline.
+
+### Added
+
+- **The cuDNN plan carries its space answer.** `cudnn install` and `cudnn install --dry-run`
+  print a `Space` line under `Download`: the free space on the volume the archive merges into,
+  in the unit measured, and the requirement, which is the archive tripled for extraction and
+  the merge. When the volume is short the line says `This install would be refused`, in the
+  preview rather than after 700 MB.
+- **`fits`, `needed_bytes` and `available_bytes` in the `cudnn install` document**, with the
+  same meaning they have on `install`: `null` is "not known", never "no".
+
+### Changed
+
+- **`SpaceCheck` serves both commands.** It gained `for_bytes`, and the toolkit and add-on
+  paths both read it, so "does it fit" has one implementation and one sentence. The cuDNN
+  refusal no longer probes the disk a second time.
+
+### Added
+
+- **`tests/addon_fit_test.rs`**, three tests over a cuDNN manifest seeded into the cache
+  `0.80.0` added, against `CUDAMGR_MIRROR=https://mirror.invalid`: a 300 MiB archive fits and
+  the line names the volume and `900.0 MB`, a 2 TiB archive says it would be refused, and the
+  document carries the same three facts.
+
 ## [0.80.0] - 2026-12-24
 
 **Objective:** Cache the cuDNN manifest the way the CUDA one is cached, so an add-on install and its preview work with no network.

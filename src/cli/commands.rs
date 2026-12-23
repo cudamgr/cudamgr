@@ -2158,22 +2158,26 @@ struct SpaceCheck {
 
 impl SpaceCheck {
     fn for_plan(plan: &crate::install::InstallationPlan) -> Option<Self> {
-        let download = plan.download_size?;
+        Some(Self::for_bytes(&plan.install_path, plan.download_size?))
+    }
+
+    /// The same measurement for the add-ons, which download one archive into a CUDA tree.
+    fn for_bytes(target: &std::path::Path, download: u64) -> Self {
         // The volume, not the tree: "25.0 GB available for ~/.cudamgr" is a disk, while
         // "~/.cudamgr/versions/12.6.3" repeats the Location line one row above it. A tree
         // outside the state root keeps its own path, because then the two really differ.
         let root = crate::system::StorageInfo::reported_path();
-        let volume = if plan.install_path.starts_with(&root) {
+        let volume = if target.starts_with(&root) {
             root
         } else {
-            plan.install_path.clone()
+            target.to_path_buf()
         };
-        Some(Self {
+        Self {
             // Extraction needs more room than the compressed archive: the same bytes,
             // unpacked, plus working space.
             needed: download.saturating_mul(3),
             storage: crate::system::StorageInfo::detect(&volume).ok(),
-        })
+        }
     }
 
     fn fits(&self) -> Option<bool> {
@@ -2549,6 +2553,9 @@ impl CudnnHandler {
         // A second install replaces the first; say so before spending 700 MB.
         let previous = cudnn::read_metadata(&target.install_path)?;
 
+        // One measurement for the preview and the refusal, the same shape as `install`.
+        let space = SpaceCheck::for_bytes(&plan.cuda_dir, plan.artifact.size);
+
         // Same contract as `install --dry-run --json`: the flag is accepted after
         // any subcommand, so a dry run has to be one document a parser can read.
         // It printed prose until 0.6.3.
@@ -2564,6 +2571,9 @@ impl CudnnHandler {
                 archive: String,
                 download_bytes: u64,
                 download_human: String,
+                fits: Option<bool>,
+                needed_bytes: u64,
+                available_bytes: Option<u64>,
                 replaces: Option<String>,
             }
             crate::cli::json::emit(
@@ -2578,6 +2588,12 @@ impl CudnnHandler {
                     archive: file_name.clone(),
                     download_bytes: plan.artifact.size,
                     download_human: plan.artifact.size_label(),
+                    fits: space.fits(),
+                    needed_bytes: space.needed,
+                    available_bytes: space
+                        .storage
+                        .as_ref()
+                        .map(|storage| storage.available_space_bytes),
                     replaces: previous
                         .as_ref()
                         .map(|p| format!("{} ({})", p.cudnn_version, p.variant)),
@@ -2603,6 +2619,7 @@ impl CudnnHandler {
             plan.artifact.size_label(),
             file_name
         );
+        println!("  Space      {}", space.line());
         if let Some(previous) = &previous {
             println!(
                 "  Replacing  cuDNN {} ({})",
@@ -2616,21 +2633,18 @@ impl CudnnHandler {
             return Ok(());
         }
 
-        // Refuse to start a multi-hundred-megabyte download that cannot fit:
-        // extraction and the merge each need roughly the archive's size again.
-        match crate::system::StorageInfo::detect(&plan.cuda_dir) {
-            Ok(storage) => {
-                let needed = plan.artifact.size.saturating_mul(3);
-                if !storage.has_room_for(needed) {
-                    return Err(CudaMgrError::Cli(format!(
-                        "Not enough free space at {}: need about {}, have {}. Free space and retry.",
-                        plan.cuda_dir.display(),
-                        crate::install::downloader::format_bytes(needed),
-                        storage.format_space_info()
-                    )));
-                }
+        // Refuse to start a multi-hundred-megabyte download that cannot fit: extraction and the
+        // merge each need roughly the archive's size again. The measurement is the one the plan
+        // printed above, so the preview and this refusal cannot disagree.
+        if space.fits() == Some(false) {
+            if let Some(storage) = &space.storage {
+                return Err(CudaMgrError::Cli(format!(
+                    "Not enough free space at {}: need about {}, have {}. Free space and retry.",
+                    plan.cuda_dir.display(),
+                    crate::install::downloader::format_bytes(space.needed),
+                    storage.format_space_info()
+                )));
             }
-            Err(e) => tracing::warn!("Could not check free space: {}", e),
         }
 
         if !args.yes && std::io::stdin().is_terminal() {
