@@ -901,3 +901,73 @@ fn an_orphaned_tree_is_offered_adopt_not_a_reinstall() {
 
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// A `CUDA_HOME` that cannot be a toolkit is named, with the tree it should hold.
+///
+/// CMake, PyTorch's build and most `Makefile`s read that variable before `PATH`, so a stale
+/// value fails a build in another repository and nothing in the failure mentions the
+/// variable. It is also easy to get wrong by one directory: the value is a toolkit root,
+/// which holds `bin/nvcc`, not `lib64`.
+#[test]
+fn a_cuda_home_that_is_not_a_toolkit_is_named_with_the_one_to_use() {
+    let root = std::env::temp_dir().join(format!("cudamgr-cuda-home-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let tree = root.join("home/versions/12.6.3");
+    std::fs::create_dir_all(tree.join("bin")).expect("bin");
+    std::fs::write(tree.join("bin/nvcc"), "#!/bin/sh\n").expect("nvcc");
+    let registry = format!(
+        r#"{{"versions":[{{"version":"12.6.3","install_path":"{}","is_active":true,"install_date":"2026-01-01T00:00:00Z","size_bytes":1}}],"active_version":"12.6.3"}}"#,
+        tree.display()
+    );
+    std::fs::write(root.join("home/registry.json"), registry).expect("registry");
+
+    let output = cudamgr()
+        .args(["doctor", "--json"])
+        .env("CUDAMGR_HOME", root.join("home"))
+        .env("CUDA_HOME", "/opt/cuda/lib64")
+        .output()
+        .expect("run doctor");
+    let stdout = stdout_of(&output);
+    let value: serde_json::Value = serde_json::from_str(&stdout)
+        .unwrap_or_else(|e| panic!("one document ({e}): {stdout}{}", stderr_of(&output)));
+    let warnings = value["data"]["warnings"].as_array().expect("warnings");
+    let finding = warnings
+        .iter()
+        .filter_map(|warning| warning.as_str())
+        .find(|warning| warning.contains("CUDA_HOME is set to"))
+        .unwrap_or_else(|| panic!("the variable has to be named: {stdout}"));
+
+    assert!(
+        finding.contains("/opt/cuda/lib64") && finding.contains("no bin/nvcc"),
+        "it has to say which value is wrong and why: {finding}"
+    );
+    assert!(
+        finding.contains(&tree.display().to_string()),
+        "and which tree to point at: {finding}"
+    );
+    assert!(
+        finding.contains("never mentions this variable"),
+        "the cost is the part nobody can guess: {finding}"
+    );
+
+    // A value that is a toolkit root says nothing: there is no finding to make.
+    let clean = cudamgr()
+        .args(["doctor", "--json"])
+        .env("CUDAMGR_HOME", root.join("home"))
+        .env("CUDA_HOME", &tree)
+        .output()
+        .expect("run doctor");
+    let clean_stdout = stdout_of(&clean);
+    let clean_value: serde_json::Value = serde_json::from_str(&clean_stdout).expect("one document");
+    let still = clean_value["data"]["warnings"]
+        .as_array()
+        .map(|list| {
+            list.iter()
+                .filter_map(|warning| warning.as_str())
+                .any(|warning| warning.contains("CUDA_HOME is set to"))
+        })
+        .unwrap_or(false);
+    assert!(!still, "a valid root must not warn: {clean_stdout}");
+
+    let _ = std::fs::remove_dir_all(&root);
+}

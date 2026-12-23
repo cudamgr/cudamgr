@@ -248,7 +248,12 @@ fn host_compiler_fix(
     gnu_reason: &str,
 ) -> String {
     let allow = "-allow-unsupported-compiler overrides nvcc's check at your own risk.";
-    let compiler = host.unwrap_or("the host compiler");
+    // Capitalised when it opens the sentence, which is what `explain` prints: "the host
+    // compiler is newer" reads like a continuation of a line that is not there.
+    let compiler = match host {
+        Some(name) => name.to_string(),
+        None => "The host compiler".to_string(),
+    };
     match (family, window) {
         (HostFamily::Msvc, Some(window)) => format!(
             "{compiler} is newer than this toolkit accepts: nvcc supports MSVC build \

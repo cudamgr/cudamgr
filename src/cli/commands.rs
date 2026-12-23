@@ -1420,6 +1420,13 @@ impl CommandHandler for DoctorHandler {
             }
         };
 
+        // A `CUDA_HOME` that points at nothing is discovered by a failing build in some
+        // other repository, weeks later. `doctor` has the variable and the selection in
+        // one hand, so it can say it here and name the tree to point at instead.
+        if let Some(warning) = Self::cuda_home_warning(selected.as_ref()) {
+            report.warnings.push(warning);
+        }
+
         // The runtime half. Same selection, a different variable, and a failure
         // that surfaces in a program that compiled without complaint.
         report.lib_shadow = crate::system::lib_shadow::inspect(
@@ -1524,6 +1531,43 @@ impl DoctorHandler {
             }
         }
         Some(support)
+    }
+
+    /// The line a machine gets when `CUDA_HOME` points somewhere that is not a toolkit.
+    ///
+    /// CMake, PyTorch's build and most `Makefile`s read this variable before they look at
+    /// `PATH`, so a stale value (a toolkit that was uninstalled, or a path one directory
+    /// too deep, since the root holds `bin/nvcc` rather than being `lib64`) fails a build in
+    /// another repository. Nothing about that failure mentions the variable.
+    ///
+    /// Absent when the variable is unset, empty, or points at a tree with `bin/nvcc` in it,
+    /// because then there is nothing to say.
+    fn cuda_home_warning(selected: Option<&ResolvedVersion>) -> Option<String> {
+        let value = std::env::var_os("CUDA_HOME")?;
+        if value.is_empty() {
+            return None;
+        }
+        let root = std::path::PathBuf::from(&value);
+        if root.join("bin").join(nvcc_name()).is_file() {
+            return None;
+        }
+        let fix = match selected {
+            Some(resolved) => format!(
+                "The selected toolkit is {}, which is a root this variable could hold, and \
+                 `cudamgr env` exports it.",
+                resolved.info.install_path.display()
+            ),
+            None => "Select a toolkit with `cudamgr use <version>`, and `cudamgr env` exports \
+                     the right value."
+                .to_string(),
+        };
+        Some(format!(
+            "CUDA_HOME is set to {}, which has no bin/{}. CMake and most build systems read \
+             it before PATH, so a build that trusts it fails to find the compiler and never \
+             mentions this variable. {fix}",
+            root.display(),
+            nvcc_name()
+        ))
     }
 
     /// The card answer for a toolkit cudamgr did not install, which is what most machines

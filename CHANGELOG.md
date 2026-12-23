@@ -6,6 +6,27 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.48.0] - 2026-12-23
+
+**Objective:** Make `doctor` say what a wrong `CUDA_HOME` costs, instead of leaving the variable to be discovered by a failing build.
+
+### Added
+
+- **`doctor` names a `CUDA_HOME` that cannot be a toolkit.** CMake, PyTorch's build and
+  most `Makefile`s read that variable before `PATH`, so a value that points at a tree with no
+  `bin/nvcc` fails a build in another repository and nothing in the failure mentions the
+  variable. The warning says which value is wrong, why it cannot work, what it costs, and
+  which tree to point at: the selected toolkit's root, or `cudamgr use` followed by
+  `cudamgr env` when nothing is selected. A value that is a valid root says nothing.
+- **The finding is in `warnings`, so a script sees it too**, not only the prose summary.
+
+### Fixed
+
+- **The shared host-compiler sentence starts with a capital when it stands alone.**
+  `explain` printed "the host compiler is newer than this toolkit accepts", which reads like
+  a continuation of a line that is not there; `verify` still gets the compiler's own name in
+  the same place.
+
 ## [0.47.0] - 2026-12-23
 
 **Objective:** Let `explain` and `verify` name the same failure the same way when the message is about a toolkit's own files, not a compiler.
