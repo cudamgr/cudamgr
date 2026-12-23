@@ -454,3 +454,26 @@ Two rules now hold, and both are tested:
 The general lesson is the one `tests/adversarial.rs` exists to keep teaching: a
 document being valid JSON says nothing about whether its contents are safe to act on,
 and the parser is not the boundary. The boundary is the syscall that uses the value.
+
+## A machine is described by one function
+
+Two text views of one machine have to read the same fields through the same code. `doctor`
+has printed a summary since it had one, and `doctor --verbose` grew beside it, and by 0.73.0
+the second one was still the 0.1.x detection scan: it listed only trees found under
+`/usr/local` and its friends, so the toolkits cudamgr installed were missing from it, and its
+one size column was `(N GB)` from integer division, so a 664 MB toolkit read `0 GB`. The
+summary had been taught to measure the tree in 0.66.0. Same command, same machine, two answers.
+
+The fix is not "update the other printer". It is `SystemReport::toolkit_rows()` and
+`SystemReport::reclaimable_note()`: the sentence and the rows are built once, and both views
+print what they return. A printer that recomputes a number is a bug waiting for the second
+printer, and the second printer always arrives.
+
+**How it is checked:** `tests/doctor_verbose_parity_test.rs` compares the toolkit rows of the
+two views as text, compares the reclaimable sentence between them, and fails if a
+sub-gigabyte tree is printed as `(0 GB)`. Comparing text rather than numbers is deliberate:
+the complaint a user had was that two views printed different words.
+
+**Why it is written down:** the drift lasted eight releases and no test noticed, because each
+view was tested against its own output. Parity between views is the property, and only a test
+that reads both holds it.

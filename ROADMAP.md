@@ -72,6 +72,7 @@ The ten releases below are one arc: three commands a person runs when something 
 | 0.71.0 | Have `doctor` count the partial downloads in its `Reclaimable:` line, so its number and `gc`'s cannot disagree | `tests/doctor_reclaimable_total_test.rs`: both kinds named, both commands printing the same two numbers, and the flag-only case |
 | 0.72.0 | Have `uninstall` say how much disk it freed, measured before the tree goes, so the number cannot be the registry's stale record | `tests/uninstall_freed_test.rs`: a registry `size_bytes` of 1 and a tree of 2 MiB, with the sentence and the ghost case |
 | 0.73.0 | Stop the arch fixtures from executing a file another thread may still be holding open, so the suite stops failing once in twenty parallel runs | `the_fake_nvcc_is_never_a_file_this_process_writes`, plus 25 consecutive green `cargo test --lib` runs against the one-in-twenty red measured before |
+| 0.74.0 | Have `doctor --verbose` list the same toolkits, with the same units, as the summary, so one machine is not described two ways | `tests/doctor_verbose_parity_test.rs`: two registered trees of known size, both named in the verbose report with their megabytes, the summary rows equal to the verbose rows as text, and one reclaimable sentence in both views |
 
 ## Planned
 
@@ -81,7 +82,7 @@ An item leaves this table by shipping, not by being reworded.
 
 | Version | Objective | Done when |
 |---|---|---|
-| 0.74.0 | Have `doctor --verbose` list the same toolkits, with the same units, as the summary, so one machine is not described two ways | `tests/doctor_verbose_parity_test.rs`: two registered trees of known size, both named in the verbose report with their megabytes |
+| 0.75.0 | Print the free space `doctor` measured in the unit it measured, so a nearly full disk is not `0 GB available` | `tests/doctor_storage_unit_test.rs`: a report built with 900 MB free says `900.0 MB available`, not `0 GB available` |
 
 Two things are deliberately not on this list. A macOS build, because CUDA left macOS after
 10.2 and NVIDIA publishes nothing modern for it. And a compiler of our own: `nvcc` is

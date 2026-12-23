@@ -6,6 +6,31 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.74.0] - 2026-12-24
+
+**Objective:** Have `doctor --verbose` list the same toolkits, with the same units, as the summary, so one machine is not described two ways.
+
+### Fixed
+
+- **The verbose report names every toolkit, in the unit it measured.** `doctor --verbose`
+  printed the detection scan, not the toolkits on the machine: a tree cudamgr installed was
+  absent from it, and the one size column was `(N GB)` from integer division, so a 664 MB
+  toolkit read `0 GB`. The summary had been fixed for this in 0.66.0 and the verbose view was
+  not, which left two descriptions of one machine. Both printers now read `toolkit_rows()`,
+  so the rows are the same strings in both views.
+- **The reclaimable sentence is built once.** The `Reclaimable:` line was assembled inside the
+  summary and never printed by the verbose view, so `doctor --verbose` said nothing about the
+  archives a `gc --include-archives` could take. It is now `reclaimable_note()` in
+  `src/system/report.rs`, and both views print it.
+
+### Added
+
+- **`tests/doctor_verbose_parity_test.rs`**, three tests: both trees named with their
+  megabytes in the verbose report, the summary rows equal to the verbose rows as text, and
+  the same reclaimable sentence in both views.
+- **`docs/kb/invariants.md`**: a machine is described by one function, and a printer that
+  recomputes its own numbers is a bug waiting for the second printer.
+
 ## [0.73.0] - 2026-12-24
 
 **Objective:** Stop the arch fixtures from executing a file another thread may still be holding open, so the suite stops failing once in twenty parallel runs.

@@ -2072,58 +2072,19 @@ impl DoctorHandler {
         // facts from the same fields: a summary that computed its own numbers could
         // disagree with the document beside it.
         if !report.toolkits.is_empty() {
-            let driver = report
-                .system_info
-                .driver
-                .as_ref()
-                .map(|info| info.version.clone());
             println!("\nCUDA toolkits on this machine:");
-            for toolkit in &report.toolkits {
-                let support = REGISTRY.driver_support(&toolkit.version, driver.as_deref());
-                let note = if support.is_known_problem() {
-                    format!(
-                        " [this driver runs CUDA up to {}]",
-                        support.max_cuda.as_deref().unwrap_or("an older line")
-                    )
-                } else {
-                    String::new()
-                };
-                println!(
-                    "  {} at {} ({}){}",
-                    toolkit.version,
-                    toolkit.path.display(),
-                    crate::install::downloader::format_bytes(toolkit.bytes),
-                    note
-                );
+            for row in report.toolkit_rows() {
+                println!("  {row}");
             }
         }
 
         // The other half of the disk question: a finished install leaves its archives in
         // `downloads/<version>/`, and a killed transfer leaves a `.part` beside them. Until
         // 0.64.0 nothing here mentioned the archives, and until 0.71.0 this line counted
-        // only them, so `doctor` and `gc` printed different totals for one machine.
-        let archives = report.reclaimable_archives_bytes;
-        let partials = report.partial_downloads_bytes;
-        if archives > 0 || partials > 0 {
-            let bytes = |value: u64| crate::install::downloader::format_bytes(value);
-            let mut parts = Vec::new();
-            let mut flags = Vec::new();
-            if archives > 0 {
-                parts.push(format!(
-                    "{} in install archives no reinstall needs",
-                    bytes(archives)
-                ));
-                flags.push("--include-archives");
-            }
-            if partials > 0 {
-                parts.push(format!("{} in partial downloads", bytes(partials)));
-                flags.push("--include-partials");
-            }
-            println!(
-                "\nReclaimable:\n  {} (cudamgr gc --yes {})",
-                parts.join(" and "),
-                flags.join(" ")
-            );
+        // only them, so `doctor` and `gc` printed different totals for one machine. The
+        // sentence is built in one place since 0.74.0, so the verbose report says it too.
+        if let Some(note) = report.reclaimable_note() {
+            println!("\nReclaimable:\n  {note}");
         }
 
         // Which `nvcc` the shell actually runs. The line is short and always

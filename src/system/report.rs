@@ -548,6 +548,104 @@ impl SystemReportGenerator {
     }
 }
 
+impl SystemReport {
+    /// Every toolkit on this machine, one line each, with the disk it takes.
+    ///
+    /// One function for both text views, because they had already drifted apart. The summary
+    /// printed the measured trees in `format_bytes`; `doctor --verbose` printed the detection
+    /// scan as `(N GB)` from integer division, so a toolkit cudamgr installed was missing from
+    /// it and a sub-gigabyte tree read `0 GB`. Same machine, two descriptions.
+    ///
+    /// `toolkits` is empty for a report built by the library entry point and for one read back
+    /// from an older cache, so the detection scan is the fallback, in the same format rather
+    /// than a second one.
+    pub fn toolkit_rows(&self) -> Vec<String> {
+        let driver = self
+            .system_info
+            .driver
+            .as_ref()
+            .map(|info| info.version.clone());
+        let rows: Vec<(&str, &std::path::Path, u64)> = if self.toolkits.is_empty() {
+            self.cuda_detection
+                .installations
+                .iter()
+                .map(|installation| {
+                    (
+                        installation.version.as_str(),
+                        installation.install_path.as_path(),
+                        installation.size_bytes,
+                    )
+                })
+                .collect()
+        } else {
+            self.toolkits
+                .iter()
+                .map(|toolkit| {
+                    (
+                        toolkit.version.as_str(),
+                        toolkit.path.as_path(),
+                        toolkit.bytes,
+                    )
+                })
+                .collect()
+        };
+        rows.into_iter()
+            .map(|(version, path, bytes)| {
+                // The driver note is the summary's: the row says what the toolkit is, and the
+                // bracket says whether this driver can run it.
+                let support = REGISTRY.driver_support(version, driver.as_deref());
+                let note = if support.is_known_problem() {
+                    format!(
+                        " [this driver runs CUDA up to {}]",
+                        support.max_cuda.as_deref().unwrap_or("an older line")
+                    )
+                } else {
+                    String::new()
+                };
+                format!(
+                    "{} at {} ({}){}",
+                    version,
+                    path.display(),
+                    crate::install::downloader::format_bytes(bytes),
+                    note
+                )
+            })
+            .collect()
+    }
+
+    /// The reclaimable sentence, or `None` when there is nothing to reclaim.
+    ///
+    /// Built here rather than in each printer, so the two cannot print different totals for
+    /// one machine. The flags named are the ones that would take each kind of byte, which is
+    /// why the line ends in a command a reader can paste.
+    pub fn reclaimable_note(&self) -> Option<String> {
+        let archives = self.reclaimable_archives_bytes;
+        let partials = self.partial_downloads_bytes;
+        if archives == 0 && partials == 0 {
+            return None;
+        }
+        let bytes = |value: u64| crate::install::downloader::format_bytes(value);
+        let mut parts = Vec::new();
+        let mut flags = Vec::new();
+        if archives > 0 {
+            parts.push(format!(
+                "{} in install archives no reinstall needs",
+                bytes(archives)
+            ));
+            flags.push("--include-archives");
+        }
+        if partials > 0 {
+            parts.push(format!("{} in partial downloads", bytes(partials)));
+            flags.push("--include-partials");
+        }
+        Some(format!(
+            "{} (cudamgr gc --yes {})",
+            parts.join(" and "),
+            flags.join(" ")
+        ))
+    }
+}
+
 impl fmt::Display for SystemReport {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         writeln!(f, "=== CUDA System Compatibility Report ===")?;
@@ -672,18 +770,21 @@ impl fmt::Display for SystemReport {
         }
         writeln!(f)?;
 
-        // CUDA Installations
-        if !self.cuda_detection.installations.is_empty() {
-            writeln!(f, "=== Existing CUDA Installations ===")?;
-            for installation in &self.cuda_detection.installations {
-                writeln!(
-                    f,
-                    "  {} at {} ({} GB)",
-                    installation.version,
-                    installation.install_path.display(),
-                    installation.size_bytes / (1024_u64 * 1024 * 1024)
-                )?;
+        // CUDA Installations. The same rows the summary prints, from the same function, so a
+        // reader comparing the two views is comparing one description of the machine.
+        let toolkit_rows = self.toolkit_rows();
+        if !toolkit_rows.is_empty() {
+            writeln!(f, "=== CUDA toolkits on this machine ===")?;
+            for row in &toolkit_rows {
+                writeln!(f, "  {row}")?;
             }
+            writeln!(f)?;
+        }
+
+        // The other half of the disk question, in the summary's words.
+        if let Some(note) = self.reclaimable_note() {
+            writeln!(f, "=== Reclaimable ===")?;
+            writeln!(f, "  {note}")?;
             writeln!(f)?;
         }
 
