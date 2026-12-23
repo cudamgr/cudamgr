@@ -6,6 +6,26 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.60.0] - 2026-12-23
+
+**Objective:** Have `doctor` say which toolkit on this machine the driver cannot run, so an `apt` user gets that answer without `verify --all --include-system`.
+
+### Added
+
+- **`doctor` answers the driver question in the block where a distro toolkit appears.**
+  "Existing CUDA Installations" named a version and a path, and nothing about whether this
+  driver could run it. That block is the only place a tree `apt` or the `.run` file installed
+  shows up: it is not in the registry, so the selected-toolkit line above says nothing about
+  it, and its failure arrives later as a runtime error from a program that built fine. A row
+  the driver cannot run now ends `[this driver runs CUDA up to 12.4]`, the same sentence
+  `list` uses.
+
+### Changed
+
+- **The note is earned, and its absence is a claim too.** A driver newer than the table, or no
+  readable driver at all, prints nothing: a container without the driver mounted is not
+  evidence that a toolkit will fail. Tests cover both, and the document keeps its shape.
+
 ## [0.59.0] - 2026-12-23
 
 **Objective:** Answer a whole build log instead of one message: name each failure it recognises, with the line it came from, and quote the rest.

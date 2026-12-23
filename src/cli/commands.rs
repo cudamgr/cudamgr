@@ -1819,14 +1819,32 @@ impl DoctorHandler {
             println!("  Admin: ℹ️  {privileges}; CudaMgr installs to your home, no root needed");
         }
 
-        // CUDA installations
+        // CUDA installations. Each row answers the driver question too, because this block
+        // is where an `apt` or runfile user's toolkit appears at all: it is not in the
+        // registry, so the selected-toolkit line above says nothing about it, and the failure
+        // it would produce arrives later as a run-time error from a program that built fine.
         if !report.cuda_detection.installations.is_empty() {
+            let driver = report
+                .system_info
+                .driver
+                .as_ref()
+                .map(|info| info.version.clone());
             println!("\nExisting CUDA Installations:");
             for installation in &report.cuda_detection.installations {
+                let support = REGISTRY.driver_support(&installation.version, driver.as_deref());
+                let note = if support.is_known_problem() {
+                    format!(
+                        " [this driver runs CUDA up to {}]",
+                        support.max_cuda.as_deref().unwrap_or("an older line")
+                    )
+                } else {
+                    String::new()
+                };
                 println!(
-                    "  {} at {}",
+                    "  {} at {}{}",
                     installation.version,
-                    installation.install_path.display()
+                    installation.install_path.display(),
+                    note
                 );
             }
         }

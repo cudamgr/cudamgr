@@ -58,6 +58,7 @@ The ten releases below are one arc: three commands a person runs when something 
 | 0.57.0 | Mark in `list` which installed toolkits the driver on this machine can actually run, so the answer does not need a second command | `a_toolkit_the_driver_cannot_run_says_so` and `no_driver_means_no_claim`, against a stub `nvidia-smi` with a known ceiling |
 | 0.58.0 | Hold the README's command table to the subcommands the binary has | `every_subcommand_has_a_row` and `every_row_names_a_subcommand_that_exists`, both proved by editing the table |
 | 0.59.0 | Answer a whole build log instead of one message: name each failure it recognises, with the line it came from, and quote the rest | `a_log_with_two_failures_names_both_by_line`, over a log with an architecture refusal on line 3 and an undefined reference on line 8 |
+| 0.60.0 | Have `doctor` say which toolkit on this machine the driver cannot run, so an `apt` user gets that answer without `verify --all --include-system` | `a_detected_toolkit_the_driver_cannot_run_says_so` and `the_note_is_earned_twice`, against a stub `nvidia-smi` |
 
 ## Planned
 
@@ -67,7 +68,8 @@ An item leaves this table by shipping, not by being reworded.
 
 | Version | Objective | Done when |
 |---|---|---|
-| 0.60.0 | Have `doctor` say which toolkit on this machine the driver cannot run, so an `apt` user gets that answer without `verify --all --include-system` | `tests/doctor_system_test.rs` with a stub driver below a distro tree's ceiling, and no claim when the driver cannot be read |
+| 0.61.0 | Let `install` resume an interrupted download instead of starting three gigabytes again | `tests/resume_test.rs`: a truncated cached archive is continued and verified against NVIDIA's checksum |
+| 0.62.0 | Put the driver ceiling in `bugreport` and in `doctor --verbose`, so a pasted report answers "can this machine run it" without a second command | `tests/bugreport_test.rs` over a stub driver: the ceiling is in the document, and absent when nothing could read it |
 
 Two things are deliberately not on this list. A macOS build, because CUDA left macOS after
 10.2 and NVIDIA publishes nothing modern for it. And a compiler of our own: `nvcc` is
