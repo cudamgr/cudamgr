@@ -495,6 +495,11 @@ sees `archives: []`. `reclaimed_bytes` includes the archive bytes.
 `caches` (0.84.0) lists every file under `<root>/cache` as `{ version, path, bytes }`, where
 `version` is the path relative to that directory (`manifests/redistrib_12.6.3.json`,
 `tensorrt_cu12_libs.sizes.json`), because a cache file has no version of its own.
+`cache_groups` (0.86.0) is the same list counted by kind: `{ kind, files, bytes }`, sorted by
+kind, where `kind` is the directory under the cache (`manifests`) or the class the tool names
+(`TensorRT indexes`, `TensorRT wheel sizes`). It is the rendering a reader wants on a machine
+with a hundred manifests; `caches` stays per file because a script may want the names.
+
 `caches_kept` says whether they stayed, which they do unless `--include-caches` was passed:
 these are the maps a reinstall and an offline preview read instead of the network.
 `caches_reclaimed_bytes` counts what their deletion freed, and `reclaimed_bytes` includes it.

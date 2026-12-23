@@ -6,6 +6,30 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.86.0] - 2026-12-24
+
+**Objective:** Group the cache lines in `gc` by kind, so a machine with a year of cached manifests gets one line with a total instead of a wall of them.
+
+### Changed
+
+- **The cache is reported by kind, not by file.** `0.84.0` printed one line per cached file,
+  which is honest at four files and unreadable at forty. Each line now names the kind, the count
+  and the total: `manifests  (6 files, 60.0 KB, kept: a reinstall and an offline preview read it)`.
+  The kind is the directory under the cache (`manifests`) or the class the tool writes
+  (`TensorRT indexes`, `TensorRT wheel sizes`), and anything unrecognised falls back to `other`
+  rather than being guessed at.
+- **`--include-caches` still takes every file behind the line.** Grouping is a display decision
+  and must not change what a delete does; the test asserts eight files gone while one line says
+  `6 files`.
+
+### Added
+
+- **`cache_groups` in `gc --json`**: `{ kind, files, bytes }`, sorted by kind. `caches` stays per
+  file, because a script may want the names; the two are summed from one walk and the test holds
+  them equal.
+- **`tests/gc_cache_grouped_test.rs`**, three tests: six manifests as one line with `60.0 KB`,
+  `--include-caches` taking all eight files, and the groups adding up to `caches[]`.
+
 ## [0.85.0] - 2026-12-24
 
 **Objective:** Have `doctor` name the cache the same way `gc` does, so the two commands that report reclaimable bytes keep agreeing after 0.84.0.

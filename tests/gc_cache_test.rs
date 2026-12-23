@@ -135,17 +135,14 @@ fn the_report_names_the_caches_and_keeps_them() {
     let sandbox = Sandbox::new("report");
     let printed = text(&sandbox.run(&["gc"]));
 
+    // Since 0.86.0 the lines are grouped by kind: two manifests are one line with a total, and
+    // the count is what tells a reader how many files that line stands for.
     assert!(
-        printed.contains("manifests/redistrib_12.6.3.json")
-            || printed.contains("redistrib_12.6.3.json"),
-        "the CUDA manifest is on disk and takes space:\n{printed}"
+        printed.contains("manifests  (2 files, 70.0 KB"),
+        "both manifests are accounted for, with their total:\n{printed}"
     );
     assert!(
-        printed.contains("cudnn_redistrib_9.17.1.json"),
-        "so is the cuDNN one:\n{printed}"
-    );
-    assert!(
-        printed.contains("tensorrt_cu12_libs.sizes.json"),
+        printed.contains("TensorRT wheel sizes  (1 file, 10.0 KB"),
         "and the sizes learned from HEAD:\n{printed}"
     );
     assert!(

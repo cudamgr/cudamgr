@@ -739,6 +739,17 @@ impl GcHandler {
 }
 
 /// One thing `gc` can reclaim.
+/// One kind of cached file, in the grouped report.
+///
+/// The count and the total are what a reader wants from a list of hundreds: `caches` still
+/// carries every file for a script, and this is the line a person reads.
+#[derive(serde::Serialize)]
+struct CacheGroup {
+    kind: String,
+    files: usize,
+    bytes: u64,
+}
+
 #[derive(serde::Serialize)]
 struct Reclaimable {
     version: String,
@@ -896,6 +907,25 @@ pub(crate) fn cached_files(root: &Path) -> Vec<(String, PathBuf)> {
     }
     out.sort_by(|left, right| left.0.cmp(&right.0));
     out
+}
+
+/// Which kind a cached file belongs to, for the grouped report.
+///
+/// A file under a directory is grouped by that directory (`manifests`), because that is how the
+/// cache is laid out and how a reader thinks about it. The tool's own per-major files carry their
+/// kind in the name (`*.index.html`, `*.sizes.json`), and anything else falls back to its parent
+/// directory rather than being guessed at.
+pub(crate) fn cache_kind(name: &str) -> String {
+    if let Some((dir, _)) = name.split_once('/') {
+        return dir.to_string();
+    }
+    if name.ends_with(".index.html") {
+        return "TensorRT indexes".to_string();
+    }
+    if name.ends_with(".sizes.json") {
+        return "TensorRT wheel sizes".to_string();
+    }
+    "other".to_string()
 }
 
 fn remove_partial(path: &Path, downloads_root: &Path) -> Result<(), String> {
@@ -1133,6 +1163,20 @@ impl CommandHandler for GcHandler {
             });
         }
 
+        // Grouped for the reader, per file for the script: one machine, two renderings of the
+        // same walk, and the totals are summed from the same numbers.
+        let mut kinds: std::collections::BTreeMap<String, (usize, u64)> =
+            std::collections::BTreeMap::new();
+        for item in &cache_items {
+            let entry = kinds.entry(cache_kind(&item.version)).or_insert((0, 0));
+            entry.0 += 1;
+            entry.1 += item.bytes;
+        }
+        let cache_groups: Vec<CacheGroup> = kinds
+            .into_iter()
+            .map(|(kind, (files, bytes))| CacheGroup { kind, files, bytes })
+            .collect();
+
         let total_bytes = orphan_items.iter().map(|item| item.bytes).sum::<u64>()
             + partial_items.iter().map(|item| item.bytes).sum::<u64>()
             + archive_items.iter().map(|item| item.bytes).sum::<u64>()
@@ -1158,6 +1202,9 @@ impl CommandHandler for GcHandler {
                 /// `--include-caches` was passed, because a reinstall and an offline preview
                 /// read them instead of the network.
                 caches: Vec<Reclaimable>,
+                /// The same files, counted by kind, which is the form a reader wants when a
+                /// machine has fetched a manifest for every release it ever tried.
+                cache_groups: Vec<CacheGroup>,
                 caches_kept: bool,
                 caches_reclaimed_bytes: u64,
                 /// Trees the registry owns. They are never removed by this command, and
@@ -1182,6 +1229,7 @@ impl CommandHandler for GcHandler {
                     archives_kept: archive_kept,
                     archives_reclaimed_bytes: archives_reclaimed,
                     caches: cache_items,
+                    cache_groups,
                     caches_kept: !remove_caches,
                     caches_reclaimed_bytes: caches_reclaimed,
                     registered: registered_trees,
@@ -1254,18 +1302,24 @@ impl CommandHandler for GcHandler {
                 ),
             );
         }
-        for item in &cache_items {
+        for group in &cache_groups {
             let tail = if remove_caches {
                 "removed with --include-caches"
             } else {
                 "kept: a reinstall and an offline preview read it"
             };
+            let count = if group.files == 1 {
+                "1 file".to_string()
+            } else {
+                format!("{} files", group.files)
+            };
             OutputFormatter::indent(
                 1,
                 &format!(
-                    "{}  (cache, {}, {})",
-                    item.version,
-                    crate::install::downloader::format_bytes(item.bytes),
+                    "{}  ({}, {}, {})",
+                    group.kind,
+                    count,
+                    crate::install::downloader::format_bytes(group.bytes),
                     tail
                 ),
             );

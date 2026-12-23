@@ -85,6 +85,7 @@ The ten releases below are one arc: three commands a person runs when something 
 | 0.83.1 | Stop the fit tests from assuming the home directory is the one they set, so Windows runs the same assertions as Linux | `tests/install_fit_test.rs`, `tests/addon_fit_test.rs`, `tests/tensorrt_fit_test.rs` and `tests/doctor_storage_volume_test.rs` asserting the figure and the volume, and a green `CI` run on the commit |
 | 0.84.0 | Have `gc` account for the cache directory: the manifests, indexes and remembered sizes it could drop, so the one directory nobody looks at is not the one that grows forever | `tests/gc_cache_test.rs`, four tests: every cached file named with its size and kept by default, `--yes` alone keeping them, `--include-caches` taking 100 KiB and saying so, and the flag refused without `--yes` |
 | 0.85.0 | Have `doctor` name the cache the same way `gc` does, so the two commands that report reclaimable bytes keep agreeing after 0.84.0 | `tests/doctor_cache_test.rs`, four tests: 100.0 KB named in the summary with `--include-caches`, the same sentence in both views, `cache_bytes` equal to the sum of `gc`'s items, and no sentence on a machine with no cache |
+| 0.86.0 | Group the cache lines in `gc` by kind, so a machine with a year of cached manifests gets one line with a total instead of a wall of them | `tests/gc_cache_grouped_test.rs`, three tests: six manifests as one line with `60.0 KB`, `--include-caches` still taking all eight files, and `cache_groups` adding up to `caches[]` |
 
 ## Planned
 
@@ -94,7 +95,7 @@ An item leaves this table by shipping, not by being reworded.
 
 | Version | Objective | Done when |
 |---|---|---|
-| 0.86.0 | Group the cache lines in `gc` by kind, so a machine with a year of cached manifests gets one line with a total instead of a wall of them | `tests/gc_cache_grouped_test.rs`: six cached manifests of known sizes printed as one line, with `--include-caches` still taking every file |
+| 0.87.0 | Have `doctor` answer the card question for every toolkit it lists, which is what `verify --all` tells a user it does, instead of only the selected one | `tests/doctor_all_cards_test.rs`: two registered toolkits with stub `nvcc` lists, one that supports the card and one that does not, both named in the summary |
 
 Two things are deliberately not on this list. A macOS build, because CUDA left macOS after
 10.2 and NVIDIA publishes nothing modern for it. And a compiler of our own: `nvcc` is

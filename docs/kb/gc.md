@@ -157,7 +157,7 @@ smallest of the three and the only one whose loss is invisible until someone is 
 `<root>/cache` holds the CUDA and cuDNN manifests, one TensorRT index page per CUDA major, and
 the wheel sizes learned from `HEAD` (0.80.0 to 0.83.0).
 
-One line per file, named relative to the cache, with the reason it stays: a reinstall reads it
+One line per kind since 0.86.0, with the count and the total, and the reason it stays: a reinstall reads it
 instead of the network, and `install --dry-run` cannot answer "does it fit" offline without it.
 `--include-caches` takes them, and only with `--yes`, like the other two flags. `doctor` reads
 the same walk into `cache_bytes` since 0.85.0 and names them in its `Reclaimable:` sentence,
@@ -165,6 +165,12 @@ so the two commands that answer "what could I free" print one total for one mach
 `is_inside_tree` check `remove_partial` already used: a path that decides a delete is checked at
 the syscall that uses it, not at the place that built it.
 
-Measured on this host the day it shipped: `cudamgr gc` names two manifests, 4.9 KB and 48.0 KB,
-inside a total of 52.9 KB next to two registered trees of 481.8 MB and 6.8 GB. The point is not
+Per file was honest at four files and unreadable at forty: the first version printed one line per
+cached file, so a machine that had fetched a manifest for every release it ever tried got a wall
+of lines whose only useful number was the total. The group is the directory (`manifests`) or the
+class the tool writes (`TensorRT indexes`, `TensorRT wheel sizes`), and `--include-caches` still
+takes every file behind the line: grouping is a display decision.
+
+Measured on this host the day it shipped: `cudamgr gc` names the manifests, 52.9 KB in total,
+next to two registered trees of 481.8 MB and 6.8 GB. The point is not
 the size on this machine. The point is that the number exists at all.
