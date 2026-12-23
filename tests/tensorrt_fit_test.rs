@@ -133,7 +133,7 @@ fn a_preview_that_fits_says_so() {
         "the plan has to answer the question it is run for:\n{printed}"
     );
     assert!(
-        printed.contains("available for ~/.cudamgr, need about 900.0 MB"),
+        printed.contains(".cudamgr, need about 900.0 MB"),
         "300 MiB of wheel, tripled for extraction and the copy:\n{printed}"
     );
     assert!(

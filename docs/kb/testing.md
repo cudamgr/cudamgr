@@ -383,3 +383,16 @@ They now hold a `Mutex` for the duration of the environment change and the work 
 it. A comment saying they "take turns" was what the first version had, and a comment is not a
 lock. The rule: a test that mutates the environment, or the process-wide state root, takes the
 lock, and the lock is held until the assertions are finished, not just until the `set_var`.
+
+## A fabricated home directory is not the home directory on Windows
+
+Every sandbox in `tests/` sets `HOME` (and `USERPROFILE`) to a temporary directory, which is how
+`cudamgr_root()` is steered. `dirs::home_dir()` is what `fsutil::tildify` asks, and on Windows it
+answers from `SHGetKnownFolderPath`, not from the environment: the sandbox root is
+`C:\Users\runneradmin\AppData\Local\Temp\...`, the real profile is `C:\Users\runneradmin`, and the
+path is therefore not shortened at all. A test that asserted `available for ~/.cudamgr` passed on
+Linux and failed on Windows for a reason that had nothing to do with the line under test.
+
+The rule: a test that fabricates a home asserts on the part of the sentence it is testing (the
+figure, and that a volume is named), never on the short form, which depends on a profile the
+test cannot set. Four test files were fixed by the release that found this.

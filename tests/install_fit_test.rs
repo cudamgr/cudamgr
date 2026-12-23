@@ -132,7 +132,7 @@ fn the_preview_answers_whether_it_fits() {
         "the plan has to answer the question it is run for:\n{printed}"
     );
     assert!(
-        printed.contains("available for ~/.cudamgr, need about 9.0 MB"),
+        printed.contains(".cudamgr, need about 9.0 MB"),
         "and name the volume, not the tree, with the requirement beside it:\n{printed}"
     );
     assert!(

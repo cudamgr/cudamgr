@@ -153,7 +153,7 @@ fn a_preview_that_fits_says_so() {
         "the plan has to answer the question it is run for:\n{printed}"
     );
     assert!(
-        printed.contains("available for ~/.cudamgr, need about 900.0 MB"),
+        printed.contains(".cudamgr, need about 900.0 MB"),
         "300 MiB of archive, tripled for extraction and the merge:\n{printed}"
     );
     assert!(

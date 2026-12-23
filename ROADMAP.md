@@ -82,6 +82,7 @@ The ten releases below are one arc: three commands a person runs when something 
 | 0.81.0 | Have the cuDNN preview answer whether the download fits, from the measurement its refusal reads, now that its manifest can be read offline | `tests/addon_fit_test.rs`, three tests: an archive that fits names the volume and `900.0 MB`, a 2 TB archive says it would be refused, and the document carries `fits`/`needed_bytes`/`available_bytes` |
 | 0.82.0 | Cache the TensorRT wheel index the way the CUDA and cuDNN manifests are cached, so a TensorRT install and its preview work with no network | `tests/tensorrt_offline_test.rs`, three tests: a seeded page answers `11.5.0.63` first, an empty cache is an error naming the index and its URL, and an unreachable mirror is not reported as an empty index |
 | 0.83.0 | Have the TensorRT preview answer whether the wheel fits, from the measurement its refusal reads, now that its index can be read offline | `tests/tensorrt_fit_test.rs`, three tests: a remembered 300 MiB wheel fits with `900.0 MB` named, a 2 TiB one says it would be refused, and the document carries the three fields |
+| 0.83.1 | Stop the fit tests from assuming the home directory is the one they set, so Windows runs the same assertions as Linux | `tests/install_fit_test.rs`, `tests/addon_fit_test.rs`, `tests/tensorrt_fit_test.rs` and `tests/doctor_storage_volume_test.rs` asserting the figure and the volume, and a green `CI` run on the commit |
 
 ## Planned
 

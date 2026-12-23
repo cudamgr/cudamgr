@@ -271,3 +271,27 @@ dead, unused or unparseable on Windows:
 and the platform annotation is treated as an afterthought. If a new item, import
 or test only makes sense on Unix, the `#[cfg]` belongs on the *definition*, not
 just on the code that calls it.
+
+## Trap: `gh run list --branch main --limit 1` is not the CI result
+
+Six releases carried a red Windows job for one day and the release notes said the gates were
+green, because the check that was run was
+
+```
+gh run list --branch main --limit 1 --json conclusion
+```
+
+and that command returns the newest run of *any* workflow. This repository has three workflows
+per commit (`CI`, `Code Quality`, `setup-action`), so the newest run is usually `setup-action`:
+a job that only needs the composite action to resolve and passes while `CI` is failing. Five
+releases in a row, `0.79.0` to `0.83.0`, were published on a green tick from the wrong workflow.
+
+The check that is actually the gate:
+
+```
+gh run list --workflow CI --commit <sha> --json conclusion
+```
+
+**Why it is written down:** a status query that does not name the workflow is a query about
+"something finished", not about "the tests passed". The failure mode is silent, because a
+passing unrelated job produces exactly the output an operator wants to see.

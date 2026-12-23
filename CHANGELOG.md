@@ -6,6 +6,30 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.83.1] - 2026-12-24
+
+**Objective:** Stop the fit tests from assuming the home directory is the one they set, so Windows runs the same assertions as Linux.
+
+### Fixed
+
+- **Four test files asserted `~/.cudamgr` on a fabricated home.** `fsutil::tildify` asks
+  `dirs::home_dir()`, which on Windows answers from `SHGetKnownFolderPath` and not from the
+  `HOME`/`USERPROFILE` a sandbox sets. The sandbox root is
+  `C:\Users\runneradmin\AppData\Local\Temp\...`, so the path is not shortened, and
+  `tests/install_fit_test.rs`, `tests/addon_fit_test.rs`, `tests/tensorrt_fit_test.rs` and
+  `tests/doctor_storage_volume_test.rs` failed on Windows for a reason unrelated to the lines
+  they test. They now assert the figure and that a volume is named, which is the claim.
+- **The gate was read from the wrong workflow.** Five releases, `0.79.0` to `0.83.0`, were
+  published with a red Windows job and release notes that said the gates were green, because
+  the check was `gh run list --branch main --limit 1`, which returns the newest run of *any*
+  workflow. `setup-action` passes while `CI` fails. The check is now
+  `gh run list --workflow CI --commit <sha>`.
+
+### Changed
+
+- **`docs/kb/ci.md`** records the wrong-workflow trap, and **`docs/kb/testing.md`** records why
+  a fabricated home cannot be asserted in its short form.
+
 ## [0.83.0] - 2026-12-24
 
 **Objective:** Have the TensorRT preview answer whether the wheel fits, from the measurement its refusal reads, now that its index can be read offline.
