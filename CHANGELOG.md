@@ -6,6 +6,27 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.58.0] - 2026-12-23
+
+**Objective:** Hold the README's command table to the subcommands the binary has.
+
+### Added
+
+- **`tests/readme_test.rs` holds the table to `--help`.** A subcommand added to clap and not
+  to the table is invisible to everyone who has not run `--help`, and a row for a command that
+  was renamed is a broken promise that costs a reader a support thread. The test reads the
+  binary's own help output, not a list in the test, so it cannot agree with the prose about
+  something that no longer exists. Both directions were proved by editing the table: a removed
+  `gc` row failed with "has no row for", and an invented `frobnicate` row failed with "the
+  binary does not have".
+
+### Changed
+
+- **The parser stops at the end of the Commands block.** The first run read the `Examples:`
+  section, which starts every line with `cudamgr`, and reported a subcommand called `cudamgr`.
+  The fixture keeps that shape in view: it has a table with a missing command, a command that
+  is gone, and a `--json` row that is a flag rather than a command.
+
 ## [0.57.0] - 2026-12-23
 
 **Objective:** Mark in `list` which installed toolkits the driver on this machine can actually run, so the answer does not need a second command.
