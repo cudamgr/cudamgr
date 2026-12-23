@@ -1072,7 +1072,11 @@ mod tests {
                     || from_verify.contains("-ccbin")
                     || from_verify.contains("Developer Command Prompt")
                     || from_verify.contains("gcc")
-                    || from_verify.contains("-lcudart"),
+                    // The linker answer is the platform's own command line, so the token
+                    // that proves it is actionable differs: a library flag on Linux, a
+                    // library name in a Visual Studio project on Windows.
+                    || from_verify.contains("-lcudart")
+                    || from_verify.contains("cudart.lib"),
                 "no remedy in the answer for {message}: {from_verify}"
             );
         }
