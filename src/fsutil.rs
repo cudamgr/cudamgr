@@ -3,6 +3,24 @@
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
+/// The path with the user's home replaced by `~`, for a line that has to stay short.
+///
+/// Only a path under home is shortened, and only at a component boundary: `Path::strip_prefix`
+/// compares components, so `/home/someone-else` does not become `~-else`. A path with no home,
+/// or one outside it, prints as it is.
+pub fn tildify(path: &Path) -> String {
+    let Some(home) = dirs::home_dir() else {
+        return path.display().to_string();
+    };
+    if path == home {
+        return "~".to_string();
+    }
+    match path.strip_prefix(&home) {
+        Ok(rest) => format!("~/{}", rest.display()),
+        Err(_) => path.display().to_string(),
+    }
+}
+
 /// Write `contents` to `path` atomically.
 ///
 /// A version manager keeps its state in small JSON files. Truncating one in

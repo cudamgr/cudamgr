@@ -265,6 +265,18 @@ impl StorageInfo {
         self.unknown_reason.is_some() || self.available_space_gb >= required_gb
     }
 
+    /// The path whose volume `doctor` reports: the state root, not the distro's CUDA directory.
+    ///
+    /// The probe used the platform default (`/usr/local/cuda` on Linux) while cudamgr installs
+    /// into `~/.cudamgr/versions`. On a machine where `/` and `/home` are separate filesystems
+    /// those are two disks, so the figure a reader got could describe a volume their toolkits
+    /// never touch. The state root is the directory an install writes into, and it is the one
+    /// the reader can act on. A root that cannot be resolved falls back to the default path,
+    /// because a figure about the old one is better than no figure.
+    pub fn reported_path() -> PathBuf {
+        crate::config::cudamgr_root().unwrap_or_else(|_| Self::get_default_cuda_path())
+    }
+
     /// The free space as a bare figure, for a sentence that supplies its own word.
     ///
     /// In the unit the probe measured, because the gigabyte count is the figure that turned
@@ -285,8 +297,14 @@ impl StorageInfo {
     /// `0 GB available` in one view and `unknown (...)` in the other.
     pub fn available_line(&self) -> String {
         match &self.unknown_reason {
+            // The reason already names the volume the probe could not read, so the path is not
+            // repeated: on Windows it is a `Get-Volume -DriveLetter C` message.
             Some(reason) => format!("unknown ({})", reason),
-            None => format!("{} available", self.available_figure()),
+            None => format!(
+                "{} available for {}",
+                self.available_figure(),
+                crate::fsutil::tildify(Path::new(&self.install_path))
+            ),
         }
     }
 

@@ -78,7 +78,7 @@ fn report_with(storage: StorageInfo) -> SystemReport {
 /// 900 MB free reads as 900 MB, not as zero gigabytes.
 #[test]
 fn a_nearly_full_disk_keeps_its_unit() {
-    let storage = StorageInfo::from_probe("/home/someone", Ok((900 << 20, 500 << 30)));
+    let storage = StorageInfo::from_probe("/mnt/scratch", Ok((900 << 20, 500 << 30)));
     let printed = report_with(storage.clone()).to_string();
 
     assert!(
@@ -91,8 +91,8 @@ fn a_nearly_full_disk_keeps_its_unit() {
     );
     assert_eq!(
         storage.available_line(),
-        "900.0 MB available",
-        "the clause the summary prints is the same one"
+        "900.0 MB available for /mnt/scratch",
+        "the clause the summary prints is the same one, and it names the volume"
     );
 }
 
@@ -112,7 +112,11 @@ fn a_report_from_an_older_cache_still_renders() {
     let storage: StorageInfo = serde_json::from_value(legacy).expect("legacy storage");
 
     assert_eq!(storage.available_space_bytes, 0);
-    assert_eq!(storage.available_line(), "100 GB available");
+    assert_eq!(
+        storage.available_line(),
+        "100 GB available for /opt/cuda",
+        "the volume is named from the cache too"
+    );
     assert!(
         report_with(storage)
             .to_string()
@@ -124,7 +128,7 @@ fn a_report_from_an_older_cache_still_renders() {
 /// The document carries the bytes, so a script does not parse `900.0 MB`.
 #[test]
 fn the_json_document_carries_the_measured_bytes() {
-    let storage = StorageInfo::from_probe("/home/someone", Ok((900 << 20, 500 << 30)));
+    let storage = StorageInfo::from_probe("/mnt/scratch", Ok((900 << 20, 500 << 30)));
     let document = serde_json::to_value(&storage).expect("storage json");
 
     assert_eq!(

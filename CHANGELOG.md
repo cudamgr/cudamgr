@@ -6,6 +6,31 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.76.0] - 2026-12-24
+
+**Objective:** Say which volume the free-space figure describes, so a reader whose `~/.cudamgr` is on a second disk is not told the wrong one.
+
+### Fixed
+
+- **`doctor` measures the volume cudamgr installs into.** The probe used the platform default,
+  `/usr/local/cuda` on Linux, while toolkits go to `~/.cudamgr/versions`. On a machine whose
+  `/home` is a second disk those are two filesystems, so the free-space figure described a
+  volume the toolkits never touch, and the pre-install check in the report could fail a
+  machine that had room. `StorageInfo::reported_path()` now asks the state root, and falls
+  back to the platform default only when the root cannot be resolved.
+- **The line names the volume.** `Storage: 28.5 GB available` did not say which disk the
+  number was about, so a reader could not tell the two cases apart. It reads
+  `Storage: 28.5 GB available for ~/.cudamgr`, from `fsutil::tildify`, which shortens only a
+  path under home and only at a component boundary.
+
+### Added
+
+- **`tests/doctor_storage_volume_test.rs`**, three tests: the probe records the state root in
+  `install_path` with a real byte count, the summary names `~/.cudamgr`, and the summary and
+  `--verbose` print one sentence.
+- **`fsutil::tildify`**, the short form the documentation already uses for
+  `~/.cudamgr/versions/12.6.3`.
+
 ## [0.75.0] - 2026-12-24
 
 **Objective:** Print the free space `doctor` measured in the unit it measured, so a nearly full disk is not `0 GB available`.

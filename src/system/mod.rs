@@ -94,7 +94,7 @@ impl SystemChecker for DefaultSystemChecker {
 
         // Detect storage information. A failed or unreadable volume must not
         // abort the whole check: the probe downgrades to an explicit unknown.
-        let storage_path = storage::StorageInfo::get_default_cuda_path();
+        let storage_path = storage::StorageInfo::reported_path();
         let storage = storage::StorageInfo::detect_or_unknown(&storage_path);
 
         // Detect security information

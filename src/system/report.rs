@@ -138,7 +138,7 @@ impl SystemReportGenerator {
         // Detect storage information. A failed or unreadable volume must not
         // abort the report: the probe downgrades to an explicit unknown, so the
         // GPU, driver, compiler and CUDA sections still print.
-        let storage_path = super::storage::StorageInfo::get_default_cuda_path();
+        let storage_path = super::storage::StorageInfo::reported_path();
         let storage = super::storage::StorageInfo::detect_or_unknown(&storage_path);
 
         // Detect security information

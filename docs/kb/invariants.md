@@ -477,3 +477,27 @@ the complaint a user had was that two views printed different words.
 **Why it is written down:** the drift lasted eight releases and no test noticed, because each
 view was tested against its own output. Parity between views is the property, and only a test
 that reads both holds it.
+
+## A figure names the volume it measured
+
+`doctor`'s free-space line probed `/usr/local/cuda` while cudamgr installs into
+`~/.cudamgr/versions`. On a machine whose `/home` is a second disk those are two filesystems,
+so a user could be told they had 4 GB free by a volume their toolkits never touch, and the
+pre-install check in the report could fail a machine that had room. Measured on 24 December
+2026: a user-installed toolkit on a separate `/home`, with `/` at 94 percent. The tool's own
+install path is the only volume the tool is entitled to an opinion about, so
+`StorageInfo::reported_path()` asks the state root.
+
+A number without a volume is a number about nothing, which is why the line now reads
+`Storage: 27.6 GB available for ~/.cudamgr`. The short form comes from `fsutil::tildify`, which
+shortens only a path under home and only at a component boundary, so a sibling user's directory
+is never rewritten as if it were ours.
+
+**How it is checked:** `tests/doctor_storage_volume_test.rs` points `CUDAMGR_HOME` at a
+directory of its own and asserts three things: the probe records that root in `install_path`
+with a real byte count, the line names `~/.cudamgr`, and the summary and `--verbose` print one
+sentence.
+
+**Why it is written down:** a probe aimed at the distro's directory is invisible on a
+single-disk machine, which is every machine the code was written on. The bug only exists for
+the user with a second disk, and that user is the one an install actually fills up.

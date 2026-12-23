@@ -24,7 +24,7 @@ System Information:
   GPU: NVIDIA GeForce GTX 1650 (Compute 7.5)
   Driver: ✅ NVIDIA 620.85.02 — supports CUDA up to 13.5
   Compiler: ⚠️ GCC 16.2.1
-  Storage: 33.0 GB available
+  Storage: 33.0 GB available for ~/.cudamgr
   Admin: ℹ️  user, can sudo — CudaMgr installs to your home, no root needed
 ```
 

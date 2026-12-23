@@ -29,7 +29,7 @@ System Information:
   GPU: NVIDIA GeForce RTX 4090 (Compute 8.9)
   Driver: ✅ NVIDIA 590.48 — supports CUDA up to 13.1
   Compiler: ✅ GCC 13.2
-  Storage: 412.0 GB available
+  Storage: 412.0 GB available for ~/.cudamgr
 
 $ cudamgr install 12.6 --minimal
   Version    12.6.3
