@@ -262,7 +262,25 @@ impl StorageInfo {
     /// An unmeasured volume answers `true`: nothing is known to be wrong, and the
     /// caller must not refuse an install because a probe was unavailable.
     pub fn check_space_requirement(&self, required_gb: u64) -> bool {
-        self.unknown_reason.is_some() || self.available_space_gb >= required_gb
+        self.has_room_for(required_gb.saturating_mul(GIB))
+    }
+
+    /// Whether `bytes` more would fit on this volume.
+    ///
+    /// The pre-install checks compared whole gigabytes on both sides: the probe's byte count
+    /// was truncated (`2.5 GiB` read as `2`) and the requirement was rounded up (`2.1 GiB`
+    /// read as `3`), so an install that fits was refused with a sentence that contradicted
+    /// itself. Both figures are bytes here. A report cached before the byte fields existed
+    /// falls back to its gigabyte count, and an unmeasured volume always has room: a failed
+    /// probe is not evidence of a full disk.
+    pub fn has_room_for(&self, bytes: u64) -> bool {
+        if self.unknown_reason.is_some() {
+            return true;
+        }
+        if self.available_space_bytes > 0 {
+            return self.available_space_bytes >= bytes;
+        }
+        self.available_space_gb.saturating_mul(GIB) >= bytes
     }
 
     /// The path whose volume `doctor` reports: the state root, not the distro's CUDA directory.

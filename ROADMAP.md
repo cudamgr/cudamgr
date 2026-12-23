@@ -75,6 +75,7 @@ The ten releases below are one arc: three commands a person runs when something 
 | 0.74.0 | Have `doctor --verbose` list the same toolkits, with the same units, as the summary, so one machine is not described two ways | `tests/doctor_verbose_parity_test.rs`: two registered trees of known size, both named in the verbose report with their megabytes, the summary rows equal to the verbose rows as text, and one reclaimable sentence in both views |
 | 0.75.0 | Print the free space `doctor` measured in the unit it measured, so a nearly full disk is not `0 GB available` | `tests/doctor_storage_unit_test.rs`, three tests: 900 MB of free space stays 900 MB, an older cache still renders its gigabytes, and the document carries the bytes |
 | 0.76.0 | Say which volume the free-space figure describes, so a reader whose `~/.cudamgr` is on a second disk is not told the wrong one | `tests/doctor_storage_volume_test.rs`, three tests: the probe's `install_path` is the state root, the line reads `available for ~/.cudamgr`, and both views print one sentence |
+| 0.77.0 | Refuse an install for the space it actually needs, compared as bytes, so a volume with room is not refused for rounding | `tests/install_space_test.rs`, four tests: 2.5 GiB free holds 2.1 GiB needed, 2 GiB does not, 900 MB holds 664 MB, and an unmeasured volume never blocks |
 
 ## Planned
 
@@ -84,7 +85,7 @@ An item leaves this table by shipping, not by being reworded.
 
 | Version | Objective | Done when |
 |---|---|---|
-| 0.77.0 | Refuse an install for the space it actually needs, measured against the downloads it is about to start, instead of a flat six gigabytes | `tests/install_space_test.rs`: a cached manifest whose minimal profile needs under 1 GB, on a volume with 2 GB free |
+| 0.78.0 | Stop `doctor` calling a machine incompatible for having less than six gigabytes free when it is not installing anything | `tests/doctor_space_status_test.rs`: a volume with 2 GB free is a warning and a clean exit, not an error |
 
 Two things are deliberately not on this list. A macOS build, because CUDA left macOS after
 10.2 and NVIDIA publishes nothing modern for it. And a compiler of our own: `nvcc` is

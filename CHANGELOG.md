@@ -6,6 +6,27 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.77.0] - 2026-12-24
+
+**Objective:** Refuse an install for the space it actually needs, compared as bytes, so a volume with room is not refused for rounding.
+
+### Fixed
+
+- **The three pre-install checks compare bytes.** They took the probe's answer as whole
+  gigabytes and rounded the requirement up, so a volume with 2.5 GiB free was refused a
+  2.1 GiB install with a sentence that contradicted itself: "need about 2.1 GB, have 2.5 GB
+  available". `StorageInfo::has_room_for(bytes)` compares what was measured against what the
+  plan says it will download, tripled for extraction, and `check_space_requirement` now
+  delegates to it rather than keeping a second rule. A report cached before the byte fields
+  existed falls back to its gigabyte count, and a probe that failed still never blocks.
+
+### Added
+
+- **`tests/install_space_test.rs`**, four tests: 2.5 GiB free holds a 2.1 GiB install, 2 GiB
+  does not but exactly 2 GiB does, 900 MB holds a 664 MB install, and an unmeasured volume has
+  room for anything. The first test also asserts the two rounded figures that caused the
+  refusal, so the fixture cannot quietly stop reproducing the bug.
+
 ## [0.76.0] - 2026-12-24
 
 **Objective:** Say which volume the free-space figure describes, so a reader whose `~/.cudamgr` is on a second disk is not told the wrong one.

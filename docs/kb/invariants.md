@@ -501,3 +501,25 @@ sentence.
 **Why it is written down:** a probe aimed at the distro's directory is invisible on a
 single-disk machine, which is every machine the code was written on. The bug only exists for
 the user with a second disk, and that user is the one an install actually fills up.
+
+## A space check compares the bytes it measured
+
+The install pre-checks compared whole gigabytes on both sides: the probe's byte count was
+truncated and the requirement was rounded up. A volume with 2.5 GiB free was refused a 2.1 GiB
+install, and the refusal said so out loud: "need about 2.1 GB, have 2.5 GB available". The
+user's only reading of that sentence is that the tool cannot do arithmetic.
+
+`StorageInfo::has_room_for(bytes)` is the single rule, and `check_space_requirement` delegates
+to it instead of keeping a second one. Two properties matter as much as the arithmetic: a
+report cached before the byte fields existed falls back to its gigabyte count, and a volume
+whose probe failed has room for anything, because a failure to look is not evidence of a full
+disk (the same rule as `unknown` storage in the report).
+
+**How it is checked:** `tests/install_space_test.rs`, four tests over the boundary, including
+the sub-gigabyte case and the failed probe. The first test asserts the rounded figures that
+caused the refusal, so the fixture cannot quietly stop reproducing the bug.
+
+**Why it is written down:** rounding error at a boundary is the kind of bug that only a test
+written from the failing case finds, and the failing case needs a volume with a specific free
+size, which no CI machine has. It has to be constructed, and once constructed it has to be
+kept.

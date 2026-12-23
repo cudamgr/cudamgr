@@ -2322,8 +2322,7 @@ impl CommandHandler for InstallHandler {
                     // Extraction needs more room than the compressed archive:
                     // the same bytes, unpacked, plus working space.
                     let needed = required.saturating_mul(3);
-                    let needed_gb = needed.div_ceil(1024 * 1024 * 1024);
-                    if storage.available_space_gb < needed_gb {
+                    if !storage.has_room_for(needed) {
                         return Err(CudaMgrError::Cli(format!(
                             "Not enough free space at {}: need about {}, have {}. Free space or pick another location.",
                             plan.install_path.display(),
@@ -2552,8 +2551,7 @@ impl CudnnHandler {
         match crate::system::StorageInfo::detect(&plan.cuda_dir) {
             Ok(storage) => {
                 let needed = plan.artifact.size.saturating_mul(3);
-                let needed_gb = needed.div_ceil(1024 * 1024 * 1024);
-                if storage.available_space_gb < needed_gb {
+                if !storage.has_room_for(needed) {
                     return Err(CudaMgrError::Cli(format!(
                         "Not enough free space at {}: need about {}, have {}. Free space and retry.",
                         plan.cuda_dir.display(),
@@ -2954,8 +2952,7 @@ impl TensorrtHandler {
             Ok(storage) => {
                 if let Some(bytes) = plan.download_bytes {
                     let needed = bytes.saturating_mul(3);
-                    let needed_gb = needed.div_ceil(1024 * 1024 * 1024);
-                    if storage.available_space_gb < needed_gb {
+                    if !storage.has_room_for(needed) {
                         return Err(CudaMgrError::Cli(format!(
                             "Not enough free space at {}: need about {}, have {}. Free space and retry.",
                             plan.cuda_dir.display(),
