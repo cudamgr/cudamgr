@@ -6,6 +6,40 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.65.0] - 2026-12-23
+
+**Objective:** Explain a missing CUDA header as an include path problem, instead of answering that the message is not recognised.
+
+### Changed
+
+- **A missing CUDA header is its own failure kind, `missing_header`.** `g++ -c app.cpp` on a
+  machine whose `CUDA_HOME` is unset prints `cuda_runtime.h: No such file or directory`, and
+  `explain` used to answer it with "this does not match a failure this version knows" while
+  answering the two link-stage cousins correctly. The cause names the include path and says
+  this is neither a damaged installation nor a missing runtime; the fix names the directory
+  and the compiler that adds it for you.
+- **MSVC's `fatal error C1083: Cannot open include file` is the same kind**, with the project
+  setting as the fix rather than a flag, because that is where the directory goes.
+
+### Added
+
+- **`tests/explain_headers_test.rs`**, six tests: the gcc line, the MSVC line, a cuBLAS
+  header, a header that exists and fails on its own line, a missing library that must stay a
+  linker answer, and a whole log where the failure is named by line.
+
+### Fixed
+
+- **A header that exists is never reported as missing.** The classifier requires one of the
+  three phrases the compilers print, so an error on line 120 of a header that was found is
+  not turned into search-path advice.
+
+### Verified
+
+Measured on the development host with CUDA 13.5.1: `g++ -c app.cpp` produces the message
+above, `cudamgr explain --file` answers it as `missing_header`, and the fix it prints works,
+with `g++ -I/opt/cuda/include -c app.cpp` and `nvcc -c app.cpp` both writing the same
+`app.o`.
+
 ## [0.64.0] - 2026-12-23
 
 **Objective:** Let `gc` see the archives a finished install leaves beside the tree, and take them only when asked.

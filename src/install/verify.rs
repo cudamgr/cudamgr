@@ -54,6 +54,14 @@ pub enum FailureKind {
     /// before the link ones. Before 0.52.0 both were answered with "does not match a
     /// failure this version knows", which is a true sentence and a useless one.
     Linker,
+    /// A CUDA header was not found, so nothing was compiled.
+    ///
+    /// The first failure on a machine where `CUDA_HOME` is unset or points somewhere else:
+    /// gcc says `cuda_runtime.h: No such file or directory` and MSVC says `cannot open
+    /// include file`. It reads like a damaged toolkit, which is why it sent people to
+    /// reinstall one that only needed `-I`. Distinct from [`Linker`] and [`LinkerInput`],
+    /// which are about the library on the link line.
+    MissingHeader,
     /// The link line named a CUDA library the linker could not find at all.
     ///
     /// Different from [`Linker`]: there the runtime was never asked for, so every CUDA
@@ -273,6 +281,21 @@ pub fn explain_compile_error(message: &str, context: &ExplainContext<'_>) -> Exp
         // Measured on CUDA 13.5.1: `gcc app.o -L/nonexistent -lcudart` prints exactly the
         // sentence this answers, and `-L/opt/cuda/lib64` is what makes the same command
         // link. `cudamgr current --json` is the portable way to name the directory.
+        // The include directory is the whole fix, and nvcc adds it itself, so the answer
+        // names both: a gcc line that carries `-I`, and the compiler that would have done
+        // it. Measured on CUDA 13.5.1: `gcc -c kernel.cu` fails exactly this way and
+        // `gcc -I/opt/cuda/include -c kernel.cu` compiles the same file.
+        FailureKind::MissingHeader => if cfg!(windows) {
+            "Add this toolkit's `include` directory to the project (C/C++ > General > \
+             Additional Include Directories), or compile with nvcc, which adds it: \
+             `nvcc -o app.exe app.cu`. `cudamgr current --json` prints the selected \
+             toolkit's root."
+        } else {
+            "Add the toolkit's include directory: `-I\"$CUDA_HOME/include\"`, or compile \
+             with nvcc, which adds it: `nvcc -c app.cu`. `cudamgr current --json` prints \
+             the selected toolkit's root when the variable is not set."
+        }
+        .to_string(),
         FailureKind::LinkerInput => if cfg!(windows) {
             "Link with nvcc, which passes its own library directory: `nvcc -o app.exe \
              app.cu`. In a Visual Studio project, add this toolkit's `lib\\x64` to the \
@@ -341,6 +364,11 @@ pub fn explain_compile_error(message: &str, context: &ExplainContext<'_>) -> Exp
                  cudaMalloc is declared by the headers and defined in libcudart, which the \
                  linker was never given. This is not a damaged toolkit, and reinstalling it \
                  will not change the answer."
+            }
+            FailureKind::MissingHeader => {
+                "the compiler ran and could not find a CUDA header, so nothing was \
+                 compiled: the include path does not point at a toolkit's `include` \
+                 directory. This is not a damaged installation and not a missing runtime."
             }
             FailureKind::LinkerInput => {
                 "the link line asked for a CUDA library by name and the linker could not \
@@ -733,6 +761,7 @@ impl FailureKind {
             FailureKind::NoHostCompiler => "no_host_compiler",
             FailureKind::Linker => "linker",
             FailureKind::LinkerInput => "linker_input",
+            FailureKind::MissingHeader => "missing_header",
             FailureKind::Driver => "driver",
             FailureKind::Other => "other",
         }
@@ -758,6 +787,26 @@ pub use crate::system::toolkit_arch::{arch_key, supported_archs};
 /// output in the tests below. The architecture one is checked first because a
 /// toolkit too old for a GPU also tends to be too old for the host compiler, and the
 /// architecture is the fact the user asked about.
+/// Whether a line says a CUDA header was not found.
+///
+/// The three phrasings are the ones the compilers actually print, and the header name is
+/// matched on `.h` so a message about a header that *does* exist (a warning inside it, an
+/// error on line 120 of it) never matches: those carry the file name without one of these
+/// phrases in front of it.
+fn is_missing_cuda_header(lower: &str) -> bool {
+    let mentions_cuda_header = (lower.contains("cuda")
+        || lower.contains("cublas")
+        || lower.contains("cudnn")
+        || lower.contains("nvrtc"))
+        && lower.contains(".h");
+    if !mentions_cuda_header {
+        return false;
+    }
+    lower.contains("no such file or directory")
+        || lower.contains("cannot open source file")
+        || lower.contains("cannot open include file")
+}
+
 fn classify_compile_failure(message: &str) -> FailureKind {
     let lower = message.to_ascii_lowercase();
     if lower.contains("is not defined for option 'gpu-architecture'")
@@ -773,6 +822,12 @@ fn classify_compile_failure(message: &str) -> FailureKind {
         || lower.contains("is not found in path")
     {
         return FailureKind::NoHostCompiler;
+    }
+    // A header the compiler never found. Checked before both linker kinds because the
+    // message is about the compile step, and before the host-compiler sentences because
+    // gcc's own name can appear in the line that carries it.
+    if is_missing_cuda_header(&lower) {
+        return FailureKind::MissingHeader;
     }
     // The library was asked for by name and the search path did not have it. Checked after
     // the undefined-reference one because a failed `-lcudart` can also produce both, and

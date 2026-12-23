@@ -449,6 +449,32 @@ That is the text measured on `windows-latest` on 2026-12-21, where the default t
 with a window, without one, the GCC wording, and a failure with no known cause keeping
 nvcc's own words rather than inventing a cause.
 
+## The first failure most people meet: a header the compiler cannot find
+
+`g++ -c app.cpp` on a machine whose `CUDA_HOME` is unset prints this, measured on the
+development host with CUDA 13.5.1 on 2026-12-23:
+
+```
+app.cpp:1:10: fatal error: cuda_runtime.h: No such file or directory
+    1 | #include <cuda_runtime.h>
+      |          ^~~~~~~~~~~~~~~~
+compilation terminated.
+```
+
+It is not a damaged installation and not a missing runtime: the toolkit is on disk and the
+include path does not point at it. Two commands prove that on the same file:
+`g++ -I/opt/cuda/include -c app.cpp` writes `app.o`, and `nvcc -c app.cpp` writes the same
+`app.o` with no `-I` at all, because nvcc passes its own include directory.
+
+MSVC says the same thing in different words, `fatal error C1083: Cannot open include file:
+'cuda_runtime.h'`, and the fix is the project's include directories rather than a flag.
+
+Since 0.65.0 `explain` answers this as `missing_header` and names the directory to add. It
+was added because the earlier classifier fell through to "this does not match a failure this
+version knows" for the single most common first build error, while answering the two
+link-stage cousins correctly. A header that exists and fails on its own line is deliberately
+not this kind: the file was found, so the include path is not the answer.
+
 ## Where the code is
 
 | File | Responsibility |
