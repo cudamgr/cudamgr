@@ -6,6 +6,28 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.44.0] - 2026-12-22
+
+**Objective:** Answer the card question for a toolkit the registry does not own, which is what most `apt` and NVIDIA-runfile users have.
+
+### Added
+
+- **`doctor` answers the card question for a toolkit cudamgr did not install.** A distro
+  package under `/opt/cuda`, or the tree an NVIDIA runfile wrote, is a real toolkit with a
+  real `nvcc --list-gpu-arch`, so "can it build for this card" is exactly as answerable as
+  for a tree cudamgr downloaded. The line used to disappear on those machines, because the
+  answer had only ever been read from the registry.
+- **`managed` in `toolkit_arch`**: false when the toolkit was found on the machine, so a
+  script can tell what cudamgr looks after from what it merely reports, and `doctor` stops
+  offering `cudamgr use` for a toolkit that command cannot select.
+
+### Changed
+
+- **The toolkit a shell would find comes first.** When nothing cudamgr installed can be
+  asked, `doctor` asks `nvcc` on `PATH`, then every detected tree newest first. Its path is
+  resolved directly instead of through the report's `which`, which is absent on
+  `PATH=/opt/cuda/bin`, a normal container image.
+
 ## [0.43.0] - 2026-12-22
 
 **Objective:** Give `explain` the MSVC answer with the toolset window in it, instead of "select an older compiler".

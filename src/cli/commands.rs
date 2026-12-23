@@ -1405,12 +1405,19 @@ impl CommandHandler for DoctorHandler {
             .gpu
             .as_ref()
             .and_then(|gpu| gpu.compute_capability);
+        // Most NVIDIA users on Linux have a toolkit cudamgr did not install: `apt`, an
+        // NVIDIA runfile, or a distro package under `/opt/cuda`. The card question applies
+        // to those machines too, and until 0.44.0 the answer was a dropped line because
+        // the registry was empty.
+        let theirs = Self::system_card_support(card, &report.cuda_detection);
         report.toolkit_arch = match selected.as_ref() {
             Some(resolved) => Self::selected_card_support(resolved, card, installed.as_ref()),
             // Nothing selected is a state `doctor` is run in, usually right after an
             // install. The card is here and a working toolkit may be here too, so the
             // question is answerable even though nothing is in use.
-            None => Self::installed_card_support(card, installed.as_ref()),
+            None => {
+                Self::installed_card_support(card, installed.as_ref()).or_else(|| theirs.clone())
+            }
         };
 
         // The runtime half. Same selection, a different variable, and a failure
@@ -1517,6 +1524,63 @@ impl DoctorHandler {
             }
         }
         Some(support)
+    }
+
+    /// The card answer for a toolkit cudamgr did not install, which is what most machines
+    /// with CUDA on them actually have.
+    ///
+    /// `/opt/cuda` after an `apt` install, or the tree an NVIDIA runfile wrote, is a real
+    /// toolkit with a real `nvcc --list-gpu-arch`, and the question "can it build for this
+    /// card" is exactly as answerable as it is for a tree cudamgr downloaded. The answer is
+    /// marked `managed: false` because `cudamgr use` cannot select it: reporting it as a
+    /// candidate the reader can switch to would send them to a command that refuses.
+    fn system_card_support(
+        card: Option<(u32, u32)>,
+        detection: &crate::system::cuda::CudaDetectionResult,
+    ) -> Option<crate::system::toolkit_arch::CardSupport> {
+        // The toolkit a shell would find comes first, because that is the one the answer is
+        // about: `nvcc` on PATH is what a build invokes. Its path is resolved here rather
+        // than read from the report, because the report asks `which` and a host without
+        // `which` on PATH (`PATH=/opt/cuda/bin`, which is a normal container image) would
+        // otherwise have a version and no file to ask.
+        let mut ordered: Vec<(String, std::path::PathBuf)> = Vec::new();
+        if let Some(system) = &detection.system_cuda {
+            let nvcc = system
+                .nvcc_path
+                .clone()
+                .or_else(|| crate::system::executable::resolve("nvcc"));
+            if let (Some(version), Some(nvcc)) = (&system.nvcc_version, nvcc) {
+                ordered.push((version.clone(), nvcc));
+            }
+        }
+        // Then every tree the machine already had, newest first. `toolkit_path` is the
+        // directory that holds `bin` and `nvcc` inside it is the compiler.
+        let mut installations: Vec<(String, std::path::PathBuf)> = detection
+            .installations
+            .iter()
+            .map(|installation| {
+                (
+                    installation.version.clone(),
+                    installation.toolkit_path.join(nvcc_name()),
+                )
+            })
+            .collect();
+        installations.sort_by_key(|(version, _)| std::cmp::Reverse(version_key(version)));
+        ordered.extend(installations);
+
+        // One process per candidate, and the first that answers wins. A toolkit whose
+        // `nvcc` is gone is skipped rather than reported as a version with no list.
+        for (version, nvcc) in ordered {
+            if let Some(mut support) =
+                crate::system::toolkit_arch::CardSupport::inspect(&version, &nvcc, card)
+            {
+                support.selected = false;
+                support.managed = false;
+                support.suggestion = None;
+                return Some(support);
+            }
+        }
+        None
     }
 
     /// The answer when nothing is selected: the best installed candidate, and the command

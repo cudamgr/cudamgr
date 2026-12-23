@@ -113,6 +113,21 @@ libc. Measured boundary and the table are in
 `data` is the `SystemReport` that the text view is built from, the same
 `Serialize` type, not a parallel DTO that can drift (`src/system/report.rs`).
 
+`data.toolkit_arch` (0.33.0) answers "can the toolkit build for this card", and
+since 0.44.0 it also answers for a toolkit cudamgr did not install:
+
+```
+{"toolkit":"11.8","card":"sm_120","newest":"compute_90","count":3,
+ "card_supported":false,"selected":false,"managed":false}
+```
+
+`managed: false` means the toolkit was found on the machine (a distro package under
+`/opt/cuda`, an NVIDIA runfile) rather than installed by cudamgr, so `cudamgr use`
+cannot select it and the sentence says it is reported, not selected. `card` and
+`card_supported` are absent when the driver could not name the card, which is the
+honest answer on a build host and in a container. A toolkit whose `nvcc` is gone
+produces no `toolkit_arch` at all rather than a version with no list.
+
 `data.path_shadow` (0.18.0) is the `current` payload above, and it is absent
 when no version is selected, because there is nothing to compare against. It is
 filled in by the handler rather than by the report generator: the generator

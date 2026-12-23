@@ -28,6 +28,11 @@ video link Product Hunt will embed.
 | Video | H.264, 1920x1080, 60 fps, ~6.6 Mb/s | `ffprobe` |
 | Audio | **none, one stream and it is video** | `ffprobe -show_entries stream=codec_type` |
 | Container | MP4, `+faststart` | plays before the download finishes |
+| SHA-256, first 16 bytes | `e1650cae518add7079d59c6ab7388ee8` | `sha256sum`, 2026-12-22 09:5x |
+
+That digest is here so the upload can be proven to be this render and not a later
+one: run `sha256sum ~/Desktop/cudamgr-launch-vedio/cudamgr-launch.mp4` before
+uploading and compare the first 16 bytes.
 
 It is silent, and the film carries every line on screen, so it reads with the
 sound off, which is how Product Hunt autoplays it anyway. Two things the film's

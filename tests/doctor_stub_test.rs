@@ -202,3 +202,48 @@ fn doctor_compares_a_real_card_with_a_real_compiler_on_this_platform() {
         "the sentence has to match the document: {prose}"
     );
 }
+
+/// The machine most NVIDIA users actually have: a toolkit from `apt` or the NVIDIA
+/// runfile, and no registry at all.
+///
+/// `cudamgr` did not install it, so `cudamgr use` cannot select it, and until 0.44.0 the
+/// card question was dropped on those machines because the answer had only ever been read
+/// from the registry. `/opt/cuda` is a real toolkit with a real `nvcc --list-gpu-arch`, so
+/// the question is answerable; the answer just has to say it is reported, not managed.
+#[test]
+fn a_toolkit_cudamgr_did_not_install_is_still_answered() {
+    let sandbox = Sandbox::new("system");
+    // No registry entries: `versions` stays empty and `registry.json` lists nothing.
+
+    let (stdout, stderr, _) = sandbox.run(&["doctor", "--json"]);
+    let value: serde_json::Value = serde_json::from_str(&stdout)
+        .unwrap_or_else(|e| panic!("one document ({e}): {stdout}{stderr}"));
+    let support = &value["data"]["toolkit_arch"];
+
+    assert_eq!(
+        support["toolkit"], "11.8",
+        "the version nvcc in PATH reported: {stdout}"
+    );
+    assert_eq!(support["card"], "sm_120", "{stdout}");
+    assert_eq!(support["newest"], "compute_90", "{stdout}");
+    assert_eq!(support["card_supported"], false, "{stdout}");
+    assert_eq!(
+        support["managed"], false,
+        "a toolkit found on the machine is not one cudamgr installed: {stdout}"
+    );
+    assert_eq!(support["selected"], false, "{stdout}");
+
+    let (prose, _, _) = sandbox.run(&["doctor"]);
+    assert!(
+        prose.contains("cannot build for this sm_120 card"),
+        "the sentence has to match the document: {prose}"
+    );
+    assert!(
+        prose.contains("not installed by cudamgr") || prose.contains("newer CUDA from NVIDIA"),
+        "and say that it is the machine's toolkit: {prose}"
+    );
+    assert!(
+        !prose.contains("cudamgr use 11.8"),
+        "use cannot select a toolkit we did not install: {prose}"
+    );
+}

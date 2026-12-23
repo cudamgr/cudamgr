@@ -91,6 +91,14 @@ pub struct CardSupport {
     /// line is about the best installed candidate instead, and it has to say so.
     #[serde(default = "default_true")]
     pub selected: bool,
+    /// Whether cudamgr installed this toolkit. False means it was found on the machine,
+    /// `/opt/cuda` after an `apt` install or an NVIDIA runfile, and then `cudamgr use`
+    /// cannot select it: the toolkit is reported, not managed.
+    ///
+    /// Emitted always, like `selected`, because the two flags are what a caller branches
+    /// on and a missing field would make "not ours" look like "old document".
+    #[serde(default = "default_true")]
+    pub managed: bool,
     /// Another installed toolkit that can build for the card, when this one cannot.
     ///
     /// The warning is only useful if the reader knows what to do next, and the answer is
@@ -125,6 +133,7 @@ impl CardSupport {
             count: entries.len(),
             card_supported,
             selected: true,
+            managed: true,
             suggestion: None,
         })
     }
@@ -141,6 +150,12 @@ impl CardSupport {
             (Some(card), Some(true)) => {
                 let tail = if self.selected {
                     String::new()
+                } else if !self.managed {
+                    // A toolkit cudamgr did not install: `use` cannot point at it, so the
+                    // finding is that it is there and already what a shell finds.
+                    "; that one is not installed by cudamgr, so it is reported rather than \
+                     selected"
+                        .to_string()
                 } else {
                     // The reader has a working toolkit and is not using it; that is the
                     // whole finding, and it needs the command that changes it.
@@ -156,13 +171,20 @@ impl CardSupport {
                 ))
             }
             (Some(card), Some(false)) => {
-                let next = match &self.suggestion {
+                let next = match (&self.suggestion, self.managed) {
                     // A fix that is already on disk beats advice to download something.
-                    Some(version) => {
+                    (Some(version), _) => {
                         format!(" {version} is installed and can: run `cudamgr use {version}`.")
                     }
-                    None => " A newer CUDA is the fix, and the host compiler is not involved."
+                    // A toolkit we did not install, with nothing of ours to offer, is not a
+                    // selection problem: the machine's own CUDA is what has to move.
+                    (None, false) => " A newer CUDA from NVIDIA is the fix, and the host \
+                         compiler is not involved."
                         .to_string(),
+                    (None, true) => {
+                        " A newer CUDA is the fix, and the host compiler is not involved."
+                            .to_string()
+                    }
                 };
                 Some(format!(
                     "⚠️  cannot build for this {card} card; the newest architecture it knows is \
@@ -205,6 +227,7 @@ mod tests {
             count: 13,
             card_supported: Some(true),
             selected: true,
+            managed: true,
             suggestion: None,
         };
         let line = supported.sentence().expect("a card is known");
@@ -218,6 +241,7 @@ mod tests {
             count: 16,
             card_supported: Some(false),
             selected: true,
+            managed: true,
             suggestion: None,
         };
         let line = refused.sentence().expect("a card is known");
@@ -259,6 +283,7 @@ mod tests {
             count: 13,
             card_supported: None,
             selected: true,
+            managed: true,
             suggestion: None,
         };
         assert_eq!(no_card.sentence(), None, "a build host is not a verdict");

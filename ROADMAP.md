@@ -42,6 +42,7 @@ The ten releases below are one arc: three commands a person runs when something 
 | 0.41.0 | Answer the card-versus-toolkit question when toolkits are installed and nothing is selected | `tests/doctor_toolkit_test.rs`, two sandboxes with no active version |
 | 0.42.0 | Prove the card-versus-toolkit answer where the compiler is `nvcc.exe` | `tests/doctor_stub_test.rs` compiles its fakes with `rustc` and runs on `windows-latest` |
 | 0.43.0 | Give `explain` the MSVC answer with the toolset window in it, instead of "select an older compiler" | `tests/explain_test.rs`, over the sentence quoted in `toolchain-compatibility.md`, with the window from nvcc in `--json` |
+| 0.44.0 | Answer the card question for a toolkit the registry does not own, which is what most `apt` and NVIDIA-runfile users have | `tests/doctor_stub_test.rs`, an empty registry and a stub `nvcc` on `PATH`: `managed: false`, the version, and the card |
 
 ## Planned
 
@@ -51,7 +52,6 @@ An item leaves this table by shipping, not by being reworded.
 
 | Version | Objective | Done when |
 |---|---|---|
-| 0.44.0 | Answer the card question for a toolkit the registry does not own, which is what most `apt` and NVIDIA-runfile users have | `doctor` names `/opt/cuda` and its newest architecture, with a sandbox whose registry is empty |
 | 0.45.0 | Say why `verify --all` skips a detected system toolkit, instead of leaving it out as if it passed | one line per registered and detected tree, with the reason for any it cannot check |
 | 0.46.0 | Hold `docs/kb/json-schema.md` to the documents the binary actually prints | a test that reads the field names from the page and finds each in a captured document |
 | 0.47.0 | Let `explain` and `verify` name the same failure the same way when the message is about a toolkit's own files, not a compiler | the classifier and the remedy agree on one table of shapes, tested over every message quoted in `toolchain-compatibility.md` |
