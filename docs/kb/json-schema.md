@@ -182,7 +182,7 @@ there was no cache either, so a CI job can tell a stale list from a fresh one).
 ```
 data:
   active: "12.6" | null
-  installed[]  { version, path, active, nvcc_present, size_bytes }   # cudamgr-managed
+  installed[]  { version, path, active, nvcc_present, size_bytes, runnable }  # cudamgr-managed
   detected[]   { version, path, active, managed_by_cudamgr }         # found on this machine
   available[]  { version, min_driver, runnable }   # only with --available
   available_source: "nvidia-index" | "nvidia-index-cache" | "builtin-registry"
@@ -190,13 +190,17 @@ data:
   driver_max_cuda: "13.0" | absent                 # only with --available
 ```
 
-`runnable` (0.20.0) is three-valued and the distinction matters. `false` means the
-driver detected on this machine is documented to run only up to an older CUDA line, so
-the toolkit installs and every program using it fails at run time. `true` is the same
-table saying the opposite. `null` means nobody could judge: no driver in this process
-(every container and build machine) or a driver newer than the embedded table. Reading
-`null` as `true` is how a CI job ends up asserting something it never checked.
-`driver` and `driver_max_cuda` are the two facts the marker is derived from.
+`runnable` (0.20.0 for `available[]`, 0.57.0 for `installed[]`) is three-valued and the
+distinction matters. `false` means the driver detected on this machine is documented to run
+only up to an older CUDA line, so the toolkit installs and every program using it fails at
+run time. `true` is the same table saying the opposite. `null` means nobody could judge: no
+driver in this process (every container and build machine) or a driver newer than the
+embedded table. Reading `null` as `true` is how a CI job ends up asserting something it
+never checked. `driver` and `driver_max_cuda` are the two facts the marker is derived from.
+
+On `installed[]` the prose says the same thing on the row, as
+`[this driver runs CUDA up to 12.4]`, because the screen a person reads right after an
+install is the cheapest place to say that the tree under them will not run here.
 
 `installed[]` and `detected[]` are separate on purpose: `detected[]` includes
 `/opt/cuda`, conda toolkits, and anything else on the box, and a tool must not
@@ -433,7 +437,7 @@ other, with the failing checks in the message.
 
 ### `verify`
 
-`{ version, path, ok, compiled, runnable, compile_arch?, compile_failure?, remedy?, checks: [{ name, ok, detail, required }] }`.
+`{ version, path, managed, ok, compiled, runnable, compile_arch?, compile_failure?, remedy?, checks: [{ name, ok, detail, required }] }`.
 
 The three optional fields are about the compile check, and all three are **absent** when
 `--compile` was not passed, because then nothing was proved about a card:

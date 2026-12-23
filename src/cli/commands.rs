@@ -3957,6 +3957,10 @@ impl ListHandler {
             active: bool,
             nvcc_present: bool,
             size_bytes: u64,
+            /// `Some(false)` when this machine's driver cannot run this CUDA line, `None`
+            /// when there is no driver to ask. In the document because the prose answer
+            /// is a sentence a person reads, and a gate reads this field.
+            runnable: Option<bool>,
         }
 
         #[derive(Serialize)]
@@ -4007,6 +4011,13 @@ impl ListHandler {
             .map(|v| (v.version.clone(), v.install_path.display().to_string()))
             .collect::<Vec<_>>();
 
+        // Asked once, before the entries are built, so the prose and the document cannot
+        // answer the driver question differently.
+        let installed_driver = crate::system::driver::DriverInfo::detect()
+            .ok()
+            .flatten()
+            .map(|info| info.version);
+
         let installed = registry
             .versions
             .iter()
@@ -4014,6 +4025,9 @@ impl ListHandler {
                 version: v.version.clone(),
                 path: v.install_path.display().to_string(),
                 active: v.is_active,
+                runnable: REGISTRY
+                    .driver_support(&v.version, installed_driver.as_deref())
+                    .adequate,
                 nvcc_present: v
                     .install_path
                     .join("bin")
@@ -4057,10 +4071,7 @@ impl ListHandler {
             .into_iter()
             .collect();
 
-        let driver_version = crate::system::driver::DriverInfo::detect()
-            .ok()
-            .flatten()
-            .map(|info| info.version);
+        let driver_version = installed_driver;
         let driver_max_cuda = driver_version
             .as_deref()
             .and_then(|driver| REGISTRY.get_max_cuda_version(driver));
@@ -4279,6 +4290,25 @@ impl ListHandler {
 
     fn list_installed(registry: &VersionRegistry, verbose: &bool) -> CudaMgrResult<()> {
         let detected = CudaInstallation::detect_all_installations()?;
+        // The driver question, asked once for every row. A toolkit this machine's driver
+        // cannot run still installs and still compiles, and the failure arrives later as
+        // "CUDA driver version is insufficient" from a program that built fine, so the row
+        // that names the version is the cheapest place to say it.
+        let driver = crate::system::driver::DriverInfo::detect()
+            .ok()
+            .flatten()
+            .map(|info| info.version);
+        let unrunnable_note = |version: &str| -> String {
+            let support = REGISTRY.driver_support(version, driver.as_deref());
+            if support.is_known_problem() {
+                format!(
+                    " [this driver runs CUDA up to {}]",
+                    support.max_cuda.as_deref().unwrap_or("an older line")
+                )
+            } else {
+                String::new()
+            }
+        };
 
         OutputFormatter::section("Installed CUDA versions");
 
@@ -4308,13 +4338,14 @@ impl ListHandler {
                         .unwrap_or_else(|| "not recorded".to_string());
                     let active = if v.is_active { " (selected)" } else { "" };
                     println!(
-                        "  {:<10} {:<12} {:<8} {:<9} {}{}",
+                        "  {:<10} {:<12} {:<8} {:<9} {}{}{}",
                         v.version,
                         size_str,
                         nvcc_str,
                         profile,
                         v.install_path.display(),
-                        active
+                        active,
+                        unrunnable_note(&v.version)
                     );
                 }
             } else {
@@ -4332,11 +4363,12 @@ impl ListHandler {
                         " [no nvcc - reinstall with --force]"
                     };
                     println!(
-                        "  {}  {}{}{}",
+                        "  {}  {}{}{}{}",
                         v.version,
                         v.install_path.display(),
                         active,
-                        nvcc_note
+                        nvcc_note,
+                        unrunnable_note(&v.version)
                     );
                 }
             }

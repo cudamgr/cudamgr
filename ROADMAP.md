@@ -55,6 +55,7 @@ The ten releases below are one arc: three commands a person runs when something 
 | 0.54.0 | Hold the landing page's version labels to the crate, so the site cannot describe an older build than the one that ships | `the_landing_page_names_the_series_that_ships`, which fails on a page that still says 0.53 while the crate is 0.54.0 |
 | 0.55.0 | Explain the runtime mismatch a program hits after a driver change, instead of leaving `CUDA driver version is insufficient for CUDA runtime version` unexplained | `a_driver_that_is_too_old_gets_the_ceiling` and `a_driver_that_cannot_be_read_is_not_guessed_at`, both proved against a real ceiling |
 | 0.56.0 | Explain `cannot find -lcudart` as a search path problem, instead of leaving it unclassified next to the missing-runtime answer | `a_library_that_cannot_be_found_asks_for_a_search_path` and `the_msvc_missing_library_reads_the_same`, over the line ld actually printed |
+| 0.57.0 | Mark in `list` which installed toolkits the driver on this machine can actually run, so the answer does not need a second command | `a_toolkit_the_driver_cannot_run_says_so` and `no_driver_means_no_claim`, against a stub `nvidia-smi` with a known ceiling |
 
 ## Planned
 
@@ -64,7 +65,6 @@ An item leaves this table by shipping, not by being reworded.
 
 | Version | Objective | Done when |
 |---|---|---|
-| 0.57.0 | Mark in `list` which installed toolkits the driver on this machine can actually run, so the answer does not need a second command | `tests/list_driver_test.rs` with a stub `nvidia-smi` below one toolkit's ceiling: the row says so and `--json` carries it |
 | 0.58.0 | Hold the README's command table to the subcommands the binary has | `tests/readme_test.rs` reads the table and fails when a subcommand is missing from it or names one that is gone |
 
 Two things are deliberately not on this list. A macOS build, because CUDA left macOS after

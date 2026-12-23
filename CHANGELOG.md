@@ -6,6 +6,26 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.57.0] - 2026-12-23
+
+**Objective:** Mark in `list` which installed toolkits the driver on this machine can actually run, so the answer does not need a second command.
+
+### Added
+
+- **`list` names the driver ceiling on the row that matters.** A toolkit this machine's
+  driver cannot run still installs, still compiles, and fails later as `CUDA driver version
+  is insufficient for CUDA runtime version` from a program that built fine. The screen a
+  person reads right after an install said the version and the path and nothing about
+  whether the two would run together. A row the driver cannot run now ends
+  `[this driver runs CUDA up to 12.4]`, and a row it can carries nothing.
+- **`installed[].runnable`** in `list --json`, three-valued like the one `available[]` has
+  carried since 0.20.0: `false` is a verdict against this machine, `true` is the same table
+  saying the opposite, and `null` is nobody could judge, which is every container. A test
+  holds the `null` case, because reading it as `true` is how a gate asserts something it
+  never checked.
+- **The driver is asked once per run**, so the prose and the document cannot answer
+  differently.
+
 ## [0.56.0] - 2026-12-23
 
 **Objective:** Explain `cannot find -lcudart` as a search path problem, instead of leaving it unclassified next to the missing-runtime answer.
