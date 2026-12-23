@@ -6,6 +6,33 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.72.0] - 2026-12-24
+
+**Objective:** Have `uninstall` say how much disk it freed, measured before the tree goes, so the number cannot be the registry's stale record.
+
+### Changed
+
+- **The sentence names the space.** It read `Uninstalled CUDA 12.6.3.` and said nothing about
+  what that freed, which is the whole reason a person runs it on a full disk. It now reads
+  `Uninstalled CUDA 12.6.3, freeing 6.8 GB.`
+- **The number is measured, not remembered.** `freed_bytes` came from the registry's
+  `size_bytes`, the value recorded at install time, which goes stale the moment a file is added
+  or removed by hand. It is now one walk taken before the deletion, the only moment a command
+  that reports what it freed can take it.
+- **A registry entry whose tree is already gone says so**, instead of reporting zero bytes
+  freed, which reads as a bug rather than as an empty directory.
+
+### Added
+
+- **`tests/uninstall_freed_test.rs`**, three tests over a registry that says 1 byte and a tree
+  of 2 MiB: the document, the sentence, and the ghost case.
+
+### Fixed
+
+- **`uninstall_json_is_one_document_and_kind_to_scripts` asserted the old contract**, a
+  `freed_bytes` of 1 copied from the registry. Its fixture now writes 4096 bytes and the test
+  demands those, which is the assertion it was always trying to make.
+
 ## [0.71.0] - 2026-12-24
 
 **Objective:** Have `doctor` count the partial downloads in its `Reclaimable:` line, so its number and `gc`'s cannot disagree.

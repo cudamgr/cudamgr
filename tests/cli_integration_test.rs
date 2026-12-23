@@ -200,6 +200,9 @@ fn uninstall_json_is_one_document_and_kind_to_scripts() {
     for name in ["nvcc", "nvcc.exe"] {
         std::fs::write(version_dir.join("bin").join(name), b"").expect("fake nvcc");
     }
+    // A tree with bytes in it, so `freed_bytes` has something to be right about: the
+    // registry below records 1, and the command has to report the tree, not the record.
+    std::fs::write(version_dir.join("payload.bin"), vec![0u8; 4096]).expect("payload");
     std::fs::write(
         xdg.join("cudamgr/registry.json"),
         format!(
@@ -245,7 +248,11 @@ fn uninstall_json_is_one_document_and_kind_to_scripts() {
         doc["command"],
         serde_json::Value::String("uninstall".into())
     );
-    assert_eq!(doc["data"]["freed_bytes"], serde_json::Value::from(1));
+    assert_eq!(
+        doc["data"]["freed_bytes"],
+        serde_json::Value::from(4096),
+        "the bytes on disk, not the `size_bytes` of 1 in the registry: {doc}"
+    );
     assert!(!version_dir.exists(), "the tree must be removed");
 
     let _ = std::fs::remove_dir_all(&root);

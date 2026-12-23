@@ -5728,7 +5728,11 @@ impl CommandHandler for UninstallHandler {
         };
         let install_path = still_there.install_path.clone();
         let was_active = still_there.is_active;
-        let size_bytes = still_there.size_bytes;
+        // Measured here, before anything is deleted, and from the tree rather than the
+        // registry: `size_bytes` is the number recorded at install time, and it goes stale
+        // the moment a file is added or removed by hand. A command that reports what it
+        // freed has one chance to measure, and this is it.
+        let size_bytes = crate::fsutil::tree_bytes(&install_path);
         let bin_path = install_path.join("bin");
 
         // Machine mode has nobody to answer a prompt. Prompting anyway wrote prose
@@ -5808,7 +5812,20 @@ impl CommandHandler for UninstallHandler {
             return Ok(());
         }
 
-        OutputFormatter::success(&format!("Uninstalled CUDA {}.", version_str));
+        if size_bytes > 0 {
+            OutputFormatter::success(&format!(
+                "Uninstalled CUDA {}, freeing {}.",
+                version_str,
+                crate::install::downloader::format_bytes(size_bytes)
+            ));
+        } else {
+            // A registry entry whose tree is already gone: say so rather than claim zero
+            // bytes were freed, which reads as a bug.
+            OutputFormatter::success(&format!(
+                "Uninstalled CUDA {}. There was nothing on disk to free.",
+                version_str
+            ));
+        }
         if was_active {
             OutputFormatter::info(active_removal_note());
         }

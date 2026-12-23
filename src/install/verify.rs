@@ -1679,7 +1679,20 @@ esac
             .checks
             .iter()
             .find(|check| check.name == "arch")
-            .expect("the list was readable");
+            .unwrap_or_else(|| {
+                panic!(
+                    "the list was readable; checks were {:#?} and the fake printed {:#?}",
+                    report.checks,
+                    std::process::Command::new(dir.join("bin").join("nvcc"))
+                        .arg("--list-gpu-arch")
+                        .output()
+                        .map(|out| (
+                            out.status.code(),
+                            String::from_utf8_lossy(&out.stdout).to_string(),
+                            String::from_utf8_lossy(&out.stderr).to_string()
+                        ))
+                )
+            });
         assert!(arch.ok, "{}", arch.detail);
         assert!(
             arch.detail.contains("compute_121"),
