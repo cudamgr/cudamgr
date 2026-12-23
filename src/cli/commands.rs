@@ -4467,6 +4467,45 @@ impl VerifyHandler {
     }
 
     /// Which tree to check: the one asked for, or the selected version.
+    /// Toolkits the machine has that this command will not check, with the reason.
+    ///
+    /// The registry is the only thing `verify` knows how to check: it holds the version and
+    /// the tree cudamgr wrote. A distro toolkit has neither, so it is named as skipped
+    /// rather than left out, because a health check that silently omits half the machine is
+    /// worse than one that says what it covers. Detection failing costs the list, not the
+    /// command: this runs inside a diagnostic.
+    fn detected_but_unregistered(registry: &VersionRegistry) -> Vec<SkippedToolkit> {
+        let Ok(detected) = crate::system::cuda::CudaInstallation::detect_all_installations() else {
+            return Vec::new();
+        };
+        let registered: Vec<std::path::PathBuf> = registry
+            .versions
+            .iter()
+            .map(|info| {
+                std::fs::canonicalize(&info.install_path)
+                    .unwrap_or_else(|_| info.install_path.clone())
+            })
+            .collect();
+        let mut skipped: Vec<SkippedToolkit> = detected
+            .installations
+            .into_iter()
+            .filter(|installation| {
+                let canonical = std::fs::canonicalize(&installation.install_path)
+                    .unwrap_or_else(|_| installation.install_path.clone());
+                !registered.contains(&canonical)
+            })
+            .map(|installation| SkippedToolkit {
+                version: installation.version,
+                path: installation.install_path,
+                reason: "not installed by cudamgr, so there is no registry entry to \
+                         check. `cudamgr doctor` answers the card question for it"
+                    .to_string(),
+            })
+            .collect();
+        skipped.sort_by(|left, right| left.path.cmp(&right.path));
+        skipped
+    }
+
     /// Check every installed toolkit, one line each, and fail if any of them fails.
     ///
     /// A person with three toolkits on disk had to run `verify` three times and read
@@ -4478,10 +4517,30 @@ impl VerifyHandler {
         registry: &VersionRegistry,
         target: &crate::install::verify::CompileTarget,
     ) -> CudaMgrResult<()> {
+        // What this command covers is the registry, and a machine can have CUDA on it that
+        // the registry has never heard of: a distro package under `/opt/cuda`, a runfile
+        // tree. It used to leave those out of the answer, which reads as "checked and
+        // fine", so every one of them is named with the reason it was not checked.
+        let skipped = Self::detected_but_unregistered(registry);
         if registry.versions.is_empty() {
-            return Err(CudaMgrError::Cli(
-                "No CUDA versions are installed, so there is nothing to verify.".to_string(),
-            ));
+            // Every one of them, not the first: a machine with two distro toolkits is a
+            // machine whose owner needs to know both are outside this command.
+            let found = if skipped.is_empty() {
+                String::new()
+            } else {
+                let names: Vec<String> = skipped
+                    .iter()
+                    .map(|entry| format!("{} at {}", entry.version, entry.path.display()))
+                    .collect();
+                format!(
+                    " Not checked here because cudamgr did not install them: {}. \
+                     `cudamgr doctor` answers the card question for each.",
+                    names.join(", ")
+                )
+            };
+            return Err(CudaMgrError::Cli(format!(
+                "No CUDA versions are installed by cudamgr, so there is nothing to verify.{found}"
+            )));
         }
 
         // Newest first, the same order `list` uses: a reader looks for the version they
@@ -4526,6 +4585,7 @@ impl VerifyHandler {
                 count: reports.len(),
                 failed: failed.clone(),
                 toolkits: reports.iter().map(report_json).collect(),
+                skipped: skipped.clone(),
             };
             crate::cli::json::emit("verify", &data)?;
         } else {
@@ -4550,6 +4610,14 @@ impl VerifyHandler {
                         .unwrap_or_else(|| "a required check failed".to_string());
                     println!("  {:<9} FAIL    {}", report.version, first);
                 }
+            }
+            for skipped_toolkit in &skipped {
+                println!(
+                    "  {:<9} skipped {} ({})",
+                    skipped_toolkit.version,
+                    skipped_toolkit.path.display(),
+                    skipped_toolkit.reason
+                );
             }
             println!();
             if all_ok {
@@ -4680,6 +4748,18 @@ struct VerifyAllJson {
     /// The versions that failed, in the order they were checked.
     failed: Vec<String>,
     toolkits: Vec<VerifyJson>,
+    /// Toolkits on this machine that this command did not check, and why. A list that
+    /// looked complete while a toolkit was missing from it is the failure mode this
+    /// field exists to prevent.
+    skipped: Vec<SkippedToolkit>,
+}
+
+/// One toolkit that is on the machine and was not checked, with the reason in words.
+#[derive(serde::Serialize, Clone)]
+struct SkippedToolkit {
+    version: String,
+    path: std::path::PathBuf,
+    reason: String,
 }
 
 #[async_trait]

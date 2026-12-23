@@ -70,8 +70,16 @@ impl Sandbox {
     }
 
     fn run(&self, args: &[&str]) -> (String, String, bool) {
-        let out = cudamgr()
-            .args(args)
+        self.run_with(args, &[])
+    }
+
+    fn run_with(&self, args: &[&str], env: &[(&str, &std::ffi::OsStr)]) -> (String, String, bool) {
+        let mut command = cudamgr();
+        command.args(args);
+        for (key, value) in env {
+            command.env(key, value);
+        }
+        let out = command
             .env("CUDAMGR_HOME", self.root.join("home"))
             .env("HOME", self.root.join("home"))
             .env("XDG_DATA_HOME", self.root.join("data"))
@@ -189,5 +197,104 @@ fn an_empty_registry_is_refused_rather_than_passed() {
     assert!(
         stderr.contains("No CUDA versions are installed"),
         "the error has to say why: {stderr}"
+    );
+}
+
+/// A machine with a distro toolkit next to the one cudamgr installed.
+///
+/// The run covers the registry, so `/opt/cuda` is not checked. Leaving it out of the answer
+/// reads as "checked and fine", which is the worst possible summary of a toolkit nobody
+/// looked at, so it is named as skipped with the reason and the command that does answer
+/// for it.
+#[test]
+fn a_toolkit_outside_the_registry_is_named_as_skipped() {
+    let mut sandbox = Sandbox::new("skipped");
+    sandbox.toolkit("11.8.0", &["compute_75", "compute_90"]);
+
+    // A distro-shaped tree that detection finds through `CUDA_HOME`. Its version comes
+    // from its own nvcc, which is the only thing `detect_from_path` trusts.
+    let system = sandbox.root.join("system/13.5");
+    std::fs::create_dir_all(system.join("bin")).expect("bin");
+    std::fs::create_dir_all(system.join("include")).expect("include");
+    std::fs::create_dir_all(system.join("lib64")).expect("lib64");
+    std::fs::write(system.join("include/cuda.h"), "// header").expect("header");
+    std::fs::write(system.join("lib64/libcudart.so"), "// runtime").expect("runtime");
+    write_executable(
+        &system.join("bin/nvcc"),
+        "#!/bin/sh\ncase \"$1\" in\n  --version) echo 'Cuda compilation tools, release 13.5, V13.5.67' ;;\n  --list-gpu-arch) echo 'compute_75' ;;\nesac\n",
+    );
+
+    let (stdout, stderr, ok) = sandbox.run_with(
+        &["verify", "--all", "--arch", "sm_75", "--json"],
+        &[("CUDA_HOME", system.as_os_str())],
+    );
+    assert!(ok, "{stdout}{stderr}");
+    let value: serde_json::Value =
+        serde_json::from_str(&stdout).unwrap_or_else(|e| panic!("one document ({e}): {stdout}"));
+    let data = &value["data"];
+
+    assert_eq!(data["count"], 1, "only the registry is checked: {stdout}");
+    let skipped = data["skipped"].as_array().expect("an array");
+    let ours = skipped
+        .iter()
+        .find(|entry| entry["path"].as_str().unwrap_or_default() == system.display().to_string())
+        .unwrap_or_else(|| panic!("the distro toolkit has to be listed: {stdout}"));
+    assert_eq!(ours["version"], "13.5", "{stdout}");
+    assert!(
+        ours["reason"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("not installed by cudamgr"),
+        "the reason is the point of the field: {stdout}"
+    );
+    assert!(
+        ours["reason"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("cudamgr doctor"),
+        "and it has to say where the answer lives: {stdout}"
+    );
+
+    // The prose says the same, because both views come from one run.
+    let (prose, _, ok) = sandbox.run_with(
+        &["verify", "--all", "--arch", "sm_75"],
+        &[("CUDA_HOME", system.as_os_str())],
+    );
+    assert!(ok, "{prose}");
+    assert!(prose.contains("skipped"), "{prose}");
+    assert!(prose.contains("13.5"), "{prose}");
+    assert!(
+        !prose.contains("13.5       ok"),
+        "a toolkit nobody checked is not an ok line: {prose}"
+    );
+}
+
+/// An empty registry with a distro toolkit on the machine: the error has to say what is
+/// there, because "nothing installed" is the wrong sentence about a machine with CUDA on it.
+#[test]
+fn an_empty_registry_names_the_toolkit_it_cannot_check() {
+    let sandbox = Sandbox::new("empty-system");
+    let system = sandbox.root.join("system/12.6");
+    std::fs::create_dir_all(system.join("bin")).expect("bin");
+    std::fs::create_dir_all(system.join("include")).expect("include");
+    std::fs::create_dir_all(system.join("lib64")).expect("lib64");
+    std::fs::write(system.join("include/cuda.h"), "// header").expect("header");
+    std::fs::write(system.join("lib64/libcudart.so"), "// runtime").expect("runtime");
+    write_executable(
+        &system.join("bin/nvcc"),
+        "#!/bin/sh\ncase \"$1\" in\n  --version) echo 'Cuda compilation tools, release 12.6, V12.6.85' ;;\nesac\n",
+    );
+
+    let (stdout, stderr, ok) =
+        sandbox.run_with(&["verify", "--all"], &[("CUDA_HOME", system.as_os_str())]);
+
+    assert!(!ok, "nothing registered is not a pass: {stdout}{stderr}");
+    assert!(
+        stderr.contains("No CUDA versions are installed by cudamgr"),
+        "the error has to say whose registry is empty: {stderr}"
+    );
+    assert!(
+        stderr.contains("12.6") && stderr.contains("cudamgr doctor"),
+        "and name what it found, with the command that answers for it: {stderr}"
     );
 }

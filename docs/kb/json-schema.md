@@ -462,10 +462,17 @@ because a confident answer about nothing is worse than no answer.
 
 ### `verify --all`
 
-`{ ok, count, failed, toolkits: [<the document above>] }`. The summary comes first because
-it is what a script gates on: `ok` is true only when every toolkit passed, `failed` names
-the versions that did not, in the order they were checked, and `toolkits` holds the same
-per-version shape `verify <version> --json` emits, newest first.
+`{ ok, count, failed, toolkits: [<the document above>], skipped: [{ version, path, reason }] }`.
+The summary comes first because it is what a script gates on: `ok` is true only when every
+toolkit passed, `failed` names the versions that did not, in the order they were checked,
+and `toolkits` holds the same per-version shape `verify <version> --json` emits, newest
+first.
+
+`skipped` is what the command did **not** check: toolkits on the machine that cudamgr did
+not install, so there is no registry entry to verify. It is present because a list that
+looks complete while half the machine is missing from it is worse than no list, and each
+entry carries the reason in words plus the command that does answer for that toolkit
+(`cudamgr doctor`). An empty array means everything found was checked.
 
 ```console
 $ cudamgr verify --all --arch sm_75 --json | jq '.data | {ok, failed}'

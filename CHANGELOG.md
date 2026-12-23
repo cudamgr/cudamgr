@@ -6,6 +6,20 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.45.0] - 2026-12-22
+
+**Objective:** Say why `verify --all` skips a detected system toolkit, instead of leaving it out as if it passed.
+
+### Added
+
+- **`skipped` in `verify --all`**, prose and JSON: every toolkit on the machine that cudamgr
+  did not install, with the reason and the command that answers for it. The run covers the
+  registry, and a distro package under `/opt/cuda` has no registry entry, so it was left out
+  of the answer, which reads as "checked and fine" about a toolkit nobody looked at.
+- **The empty-registry error names what it found.** "No CUDA versions are installed" was
+  printed on a machine with a working toolkit under `/opt/cuda`, which is a wrong sentence
+  and an invitation to reinstall something that is already there.
+
 ## [0.44.0] - 2026-12-22
 
 **Objective:** Answer the card question for a toolkit the registry does not own, which is what most `apt` and NVIDIA-runfile users have.
