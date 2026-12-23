@@ -116,9 +116,17 @@ fn a_cached_manifest_is_used_when_the_index_is_unreachable() {
         text.contains("using the cached manifest for 11.8.0"),
         "the fallback must say it happened: {text}"
     );
+    // Since 0.63.0 a manifest that resolved and has no entry for this host is
+    // answered with the platform it does publish, not with "lists no artifacts".
+    // The fixture carries `windows-x86_64` only, so that is the key the sentence
+    // has to name whatever host this runs on.
     assert!(
-        text.contains("lists no artifacts"),
+        text.contains("publishes no build for"),
         "the cached manifest was read and understood, which is the whole test: {text}"
+    );
+    assert!(
+        text.contains("It lists: windows-x86_64"),
+        "the platforms the manifest does carry are the answer to why: {text}"
     );
     assert!(
         !text.contains("Fetch manifest"),

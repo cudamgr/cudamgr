@@ -6,6 +6,40 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.63.0] - 2026-12-23
+
+**Objective:** Say why a version has no build for this platform, instead of answering a Grace or Jetson user with "No redist manifest found".
+
+### Changed
+
+- **A published version with no build for this machine now says so.** Asking for a version
+  NVIDIA built for `linux-sbsa` (Grace) or does not build at all for the host used to end in
+  `No redist manifest found for CUDA 12.6 (tried 12.6.9, 12.6.8, ...)`, which reads as "that
+  version does not exist" about a version that was fetched and parsed. The sentence now names
+  the key this build looked for, the platform this build targets, and every platform key the
+  manifest carries, because one of those two is always the reason.
+- **The gap outranks the version-not-found sentence.** Resolution walks patch candidates, so a
+  manifest that resolved but had no entry for the host used to be flattened into the same
+  "tried ten version numbers" text. The platform gap is now kept and returned: a reader can act
+  on "NVIDIA did not build this for your platform" and cannot act on a list of patches.
+
+### Added
+
+- **`platform_keys_in` and `platform_gap_message` in `src/install/redist.rs`**, so the manifest's
+  own list is what the sentence quotes rather than a table in this project.
+- **`get_redist_download_paths_with_keys`**, which returns the artifacts and the keys the
+  manifest had, with the old function wrapping it so no caller changed.
+
+### Fixed
+
+- **The cached-manifest fallback was never reached with a gap.** Measured through `install`
+  against an unreachable mirror: a cached `redistrib_12.6.3.json` carrying only `linux-sbsa`
+  now prints the platform sentence with `linux-x86_64` named as the key it looked for, and the
+  same file with a `linux-x86_64` entry still resolves to an install plan.
+- **`tests/offline_test.rs` asserted the old wording.** Its cached manifest carries
+  `windows-x86_64` only, so the test now proves the platform sentence through the released
+  binary: the key it looked for is named, and `windows-x86_64` is named as the one it lists.
+
 ## [0.62.0] - 2026-12-23
 
 **Objective:** Stop `gc` from deleting a partial download that a resume would have used, and say how much it would have saved.

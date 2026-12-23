@@ -108,6 +108,72 @@ fn artifact_from_platform(
     })
 }
 
+/// The platform keys a manifest actually publishes, across every component.
+///
+/// The question this answers is the one a user on a platform NVIDIA did not build for
+/// asks: not "does this version exist" but "what did it ship". A key counts when its value
+/// is an object naming a `relative_path`, which is what makes it a platform entry rather
+/// than the `release_date` and friends that sit at the same level.
+pub fn platform_keys_in(json: &serde_json::Value) -> Vec<String> {
+    let Some(components) = json.as_object() else {
+        return Vec::new();
+    };
+    let mut keys: Vec<String> = Vec::new();
+    for (component, value) in components {
+        if component == "release_date"
+            || component == "release_label"
+            || component == "release_product"
+        {
+            continue;
+        }
+        let Some(platforms) = value.as_object() else {
+            continue;
+        };
+        for (key, entry) in platforms {
+            if entry
+                .get("relative_path")
+                .and_then(|p| p.as_str())
+                .is_some()
+                && !keys.contains(key)
+            {
+                keys.push(key.clone());
+            }
+        }
+    }
+    keys.sort();
+    keys
+}
+
+/// The sentence for a manifest that exists and has no build for this machine.
+///
+/// The error this replaces said "No redist manifest found for CUDA 12.6 (tried 12.6.9,
+/// 12.6.8, ...)", which reads as "that version does not exist" about a version that was
+/// found and published. What a Grace or Jetson user needs instead is the key this host
+/// looked for and the keys the manifest does carry, because one of those two is the reason.
+pub fn platform_gap_message(full_version: &str, wanted: &[&str], available: &[String]) -> String {
+    let host = host_description();
+    let looked_for = if wanted.is_empty() {
+        "this build does not know which platform it is for".to_string()
+    } else {
+        format!("looked for {}", wanted.join(" or "))
+    };
+    let has = if available.is_empty() {
+        "The manifest lists no platform at all.".to_string()
+    } else {
+        format!("It lists: {}.", available.join(", "))
+    };
+    format!(
+        "CUDA {full_version} publishes no build for {host} ({looked_for}). {has} \
+         That is NVIDIA's list for this version, not a fetch failure and not a wrong \
+         version number; `cudamgr doctor` prints the platform this build of cudamgr targets."
+    )
+}
+
+/// This machine, in words a sentence can use: the same pair `platform_candidates` reads.
+fn host_description() -> String {
+    format!("{} {}", std::env::consts::OS, std::env::consts::ARCH)
+}
+
 /// Top-level keys in `redistrib_X.Y.Z.json` are component names; values are
 /// objects that may contain platform keys like `linux-x86_64`.
 fn extract_platform_artifacts(json: &serde_json::Value) -> Vec<Artifact> {
@@ -425,8 +491,21 @@ pub async fn get_redist_download_paths(
     full_version: &str,
     client: &reqwest::Client,
 ) -> CudaMgrResult<Vec<Artifact>> {
+    Ok(get_redist_download_paths_with_keys(full_version, client)
+        .await?
+        .0)
+}
+
+/// The same fetch, plus the platform keys the manifest carries.
+///
+/// The caller needs both: an empty artifact list is either "no manifest" or "no build for
+/// this machine", and only the keys can tell those apart.
+pub async fn get_redist_download_paths_with_keys(
+    full_version: &str,
+    client: &reqwest::Client,
+) -> CudaMgrResult<(Vec<Artifact>, Vec<String>)> {
     let json = get_redist_manifest(full_version, client).await?;
-    Ok(extract_platform_artifacts(&json))
+    Ok((extract_platform_artifacts(&json), platform_keys_in(&json)))
 }
 
 /// Parse the NVIDIA redist directory index into the CUDA minor versions it offers.
@@ -641,10 +720,15 @@ pub async fn resolve_version_to_redist_paths(
     }
 
     let mut last_error: Option<String> = None;
+    // A manifest that exists but has no build for this machine is not a missing version,
+    // and it outranks the generic sentence: the reader can act on "NVIDIA did not build
+    // this for your platform", and cannot act on "tried ten version numbers".
+    let mut platform_gap: Option<String> = None;
     for full in &candidates {
-        match get_redist_download_paths(full, client).await {
-            Ok(artifacts) if !artifacts.is_empty() => return Ok((full.clone(), artifacts)),
-            Ok(_) => {
+        match get_redist_download_paths_with_keys(full, client).await {
+            Ok((artifacts, _)) if !artifacts.is_empty() => return Ok((full.clone(), artifacts)),
+            Ok((_, keys)) => {
+                platform_gap = Some(platform_gap_message(full, &platform_candidates(), &keys));
                 last_error = Some(format!("manifest for {} lists no artifacts", full));
             }
             Err(e) => {
@@ -653,6 +737,9 @@ pub async fn resolve_version_to_redist_paths(
         }
     }
 
+    if let Some(gap) = platform_gap {
+        return Err(InstallError::Download(gap).into());
+    }
     Err(InstallError::Download(format!(
         "No redist manifest found for CUDA {} (tried {}).\nLast error: {}",
         version,
