@@ -52,6 +52,7 @@ The ten releases below are one arc: three commands a person runs when something 
 | 0.51.0 | Health-check the toolkit the registry does not own, which is what an `apt` or NVIDIA-runfile user has | `a_system_toolkit_is_checked_when_it_is_asked_for` and `a_machine_with_only_a_distro_toolkit_can_be_checked`, with the default still skipping |
 | 0.52.0 | Explain the linker error a hand-written compile line produces, instead of leaving `undefined reference to cudaMalloc` unexplained | `a_missing_runtime_gets_the_link_line_answer` and the MSVC case, over a real `nvcc -c` object linked by gcc |
 | 0.53.0 | Give the sentences the binary prints one house style, with no em dash, so the output reads the same on a terminal, in a bug report and on the site | `the_sentences_the_binary_prints_carry_no_dashes`, which fails when one is put back |
+| 0.54.0 | Hold the landing page's version labels to the crate, so the site cannot describe an older build than the one that ships | `the_landing_page_names_the_series_that_ships`, which fails on a page that still says 0.53 while the crate is 0.54.0 |
 
 ## Planned
 
@@ -61,7 +62,9 @@ An item leaves this table by shipping, not by being reworded.
 
 | Version | Objective | Done when |
 |---|---|---|
-| 0.54.0 | Hold the landing page's version labels to the crate, so the site cannot describe an older build than the one that ships | `tests/site_version_test.rs` reads `site/index.html` and fails when a label names a version other than `CARGO_PKG_VERSION` |
+| 0.55.0 | Explain the runtime mismatch a program hits after a driver change, instead of leaving `CUDA driver version is insufficient for CUDA runtime version` unexplained | `tests/explain_test.rs` over that sentence: the kind is the driver's, the cause names the ceiling, and the fix names `cudamgr list --available` |
+| 0.56.0 | Mark in `list` which installed toolkits the driver on this machine can actually run, so the answer does not need a second command | `tests/list_driver_test.rs` with a stub `nvidia-smi` below one toolkit's ceiling: the row says so and `--json` carries it |
+| 0.57.0 | Hold the README's command table to the subcommands the binary has | `tests/readme_test.rs` reads the table and fails when a subcommand is missing from it or names one that is gone |
 
 Two things are deliberately not on this list. A macOS build, because CUDA left macOS after
 10.2 and NVIDIA publishes nothing modern for it. And a compiler of our own: `nvcc` is

@@ -6,6 +6,23 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.54.0] - 2026-12-23
+
+**Objective:** Hold the landing page's version labels to the crate, so the site cannot describe an older build than the one that ships.
+
+### Added
+
+- **`tests/site_version_test.rs`.** The page said 0.46 while the crate said 0.50, and it
+  drifted in the direction nobody notices: the labels are edited by hand at release time, and
+  a release that forgets them leaves the site describing a build from two weeks ago. The test
+  reads the two labels the page carries, the hero's and the limits heading's, and fails when
+  either names a series other than `CARGO_PKG_VERSION`'s. It was proved by bumping the crate
+  to this version before touching the page: it failed with
+  `site/index.html says 0.53 while the crate is 0.54.0`.
+- **The parser has its own test.** A rewritten page that drops both labels fails loudly
+  instead of passing by having nothing to check, and a fixture page from 0.46 is read
+  correctly, so the check is known to be able to see a stale page.
+
 ## [0.53.0] - 2026-12-23
 
 **Objective:** Give the sentences the binary prints one house style, with no em dash, so the output reads the same on a terminal, in a bug report and on the site.
