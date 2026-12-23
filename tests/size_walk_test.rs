@@ -13,6 +13,12 @@
 //! These tests use `CUDA_PATH` to put the fixture in front of the detection scan, which is
 //! how a real machine with a toolkit outside the usual places is found.
 
+// The shapes under test are made with symlinks, which Windows only grants with a privilege
+// this suite does not have. Gates the whole file rather than each test, so the helpers are
+// not dead code on the platform that cannot run them: `-D warnings` treats that as a failure,
+// and it was right to.
+#![cfg(unix)]
+
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
