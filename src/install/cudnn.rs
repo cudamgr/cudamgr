@@ -306,10 +306,33 @@ pub fn manifest_candidates(version: &str) -> CudaMgrResult<Vec<String>> {
     }
 }
 
-/// Fetch `redistrib_<version>.json` for cuDNN.
+/// Where the cuDNN manifest for one version is cached, if there is a cache directory.
 ///
-/// The CUDA fetcher in [`super::redist`] is bound to the CUDA base URL, so this
-/// is the cuDNN equivalent: one small JSON GET, never an artifact download.
+/// Same directory and same reason as the CUDA manifests beside it: the manifest is the map to
+/// the bytes, so a machine that read it once can read it again with no network. The `cudnn_`
+/// prefix keeps the two apart, because CUDA and cuDNN numbers look alike (`9.17.1` is a cuDNN
+/// release) and a shared name would let one release answer for the other.
+pub fn manifest_cache_path(version: &str) -> Option<std::path::PathBuf> {
+    let config = crate::config::CudaMgrConfig::load().ok()?;
+    Some(
+        config
+            .cache_dir
+            .join("manifests")
+            .join(format!("cudnn_redistrib_{version}.json")),
+    )
+}
+
+/// Announce the cuDNN fallback once per process, since resolution walks candidate versions.
+static OFFLINE_NOTICE: std::sync::Once = std::sync::Once::new();
+
+/// Fetch `redistrib_<version>.json` for cuDNN, with the cached copy as a fallback.
+///
+/// The CUDA fetcher in [`super::redist`] is bound to the CUDA base URL, so this is the cuDNN
+/// equivalent: one small JSON GET, never an artifact download. It had no fallback, so a 700 MB
+/// add-on failed with "Fetch cuDNN manifest" on a flaky network even though the same manifest
+/// had been read minutes before, and `cudnn install --dry-run` could not be run at all offline.
+/// A stale copy is safe to use for the reason the CUDA one is: it names artifacts by URL and
+/// digest, so it either matches the published bytes or fails verification.
 pub async fn get_cudnn_manifest(
     version: &str,
     client: &reqwest::Client,
@@ -319,18 +342,51 @@ pub async fn get_cudnn_manifest(
         super::mirror::cudnn_redist_index()?,
         version
     );
-    let body = client
-        .get(&url)
-        .send()
-        .await
-        .map_err(|e| InstallError::Download(format!("Fetch cuDNN manifest {}: {}", url, e)))?
-        .error_for_status()
-        .map_err(|e| {
+
+    // Every step produces an error rather than returning one, so the fallback below is always
+    // reachable. The CUDA fetcher learned this the hard way; see `super::redist`.
+    let fetched: Result<String, InstallError> = async {
+        let response =
+            client.get(&url).send().await.map_err(|e| {
+                InstallError::Download(format!("Fetch cuDNN manifest {}: {}", url, e))
+            })?;
+        let response = response.error_for_status().map_err(|e| {
             InstallError::Download(format!("cuDNN manifest request failed for {}: {}", url, e))
-        })?
-        .text()
-        .await
-        .map_err(|e| InstallError::Download(format!("Read cuDNN manifest {}: {}", url, e)))?;
+        })?;
+        response
+            .text()
+            .await
+            .map_err(|e| InstallError::Download(format!("Read cuDNN manifest {}: {}", url, e)))
+    }
+    .await;
+
+    let body = match fetched {
+        Ok(body) => {
+            // Best effort: a read-only cache must not fail an install that has the manifest.
+            if let Some(path) = manifest_cache_path(version) {
+                if let Some(parent) = path.parent() {
+                    let _ = std::fs::create_dir_all(parent);
+                }
+                let _ = crate::fsutil::write_atomic(&path, &body);
+            }
+            body
+        }
+        Err(error) => match manifest_cache_path(version)
+            .and_then(|path| std::fs::read_to_string(&path).ok())
+        {
+            Some(cached) => {
+                OFFLINE_NOTICE.call_once(|| {
+                    eprintln!(
+                        "  NVIDIA's index is unreachable; using the cached cuDNN manifest for \
+                         {version}. Artifacts still have to match their published digests."
+                    );
+                });
+                tracing::debug!("cuDNN manifest fallback: {error}");
+                cached
+            }
+            None => return Err(error.into()),
+        },
+    };
 
     serde_json::from_str(&body)
         .map_err(|e| InstallError::Download(format!("Parse cuDNN manifest {}: {}", url, e)).into())

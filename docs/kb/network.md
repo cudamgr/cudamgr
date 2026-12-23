@@ -220,6 +220,13 @@ failure that used to make an air-gapped install impossible even with every archi
 The full recipe, and the measured run, are in
 [install-pipeline.md](install-pipeline.md#offline-and-what-it-still-needs).
 
+cuDNN has the same cache since `0.80.0`, under a `cudnn_` prefix because CUDA and cuDNN
+numbers look alike (`9.17.1` is a cuDNN release) and a shared file name would let one release
+answer for the other: `<root>/cache/manifests/cudnn_redistrib_<version>.json`
+(`manifest_cache_path` in `src/install/cudnn.rs`). Before it existed, a 700 MB add-on could
+fail on a flaky network minutes after the same manifest had been read successfully, and
+`cudnn install --dry-run` could not be run offline at all.
+
 Note that `CUDAMGR_MIRROR` must be `https` before the client will talk to it, which is also
 how this path is tested: `https://127.0.0.1:1` is a closed port, so a fetch fails at the
 socket in a millisecond and the fallback is the only way the install can proceed.

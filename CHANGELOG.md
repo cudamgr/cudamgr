@@ -6,6 +6,28 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.80.0] - 2026-12-24
+
+**Objective:** Cache the cuDNN manifest the way the CUDA one is cached, so an add-on install and its preview work with no network.
+
+### Added
+
+- **The cuDNN manifest is cached, and answered from disk when the index is not.** Every
+  successful fetch is written to `<root>/cache/manifests/cudnn_redistrib_<version>.json`, and a
+  failed fetch falls back to it with one line on stderr, the same contract the CUDA manifest
+  has had since the offline cache landed. The prefix is not cosmetic: CUDA and cuDNN versions
+  look alike (`9.17.1` is a cuDNN release), so a shared file name would let one release answer
+  for the other.
+- **`tests/cudnn_offline_test.rs`**, two tests against `CUDAMGR_MIRROR=https://mirror.invalid`,
+  which is reserved by RFC 2606 and costs one failed lookup rather than a request to NVIDIA: a
+  seeded cache answers, and an empty cache is still an error naming the manifest. The second
+  test is the one that matters as much as the first: a fallback that invents an empty document
+  would build a plan that downloads nothing and reports success.
+
+### Changed
+
+- **`docs/kb/network.md`** records the second cache and why the two names are distinct.
+
 ## [0.79.0] - 2026-12-24
 
 **Objective:** Have `install --dry-run` answer whether the install fits, from the measurement the refusal reads, so the one command run before a multi-gigabyte download can say yes or no.

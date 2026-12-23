@@ -370,3 +370,16 @@ is the pattern to copy.
 The ordinary loop is `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`,
 `cargo test` (`README.md:160-166`), run in CI on three runners (`ci.yml:18-60`) plus
 `cargo deny check` for licences and advisories (`ci.yml:45-51`).
+
+## A test that sets an environment variable needs a lock, not a comment
+
+Two tests in `tests/cudnn_offline_test.rs` each point `CUDAMGR_HOME` at a sandbox of their own.
+Rust runs the tests in one binary on parallel threads, and the config is read from the
+environment when it is first needed, so the first test's cache lookup was answered by the second
+test's sandbox. The failure read like the cache had not been written at all: exactly the message
+a missing fallback produces, which is why it is worth knowing the difference.
+
+They now hold a `Mutex` for the duration of the environment change and the work that depends on
+it. A comment saying they "take turns" was what the first version had, and a comment is not a
+lock. The rule: a test that mutates the environment, or the process-wide state root, takes the
+lock, and the lock is held until the assertions are finished, not just until the `set_var`.
