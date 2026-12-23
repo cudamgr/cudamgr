@@ -6,6 +6,32 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.84.0] - 2026-12-24
+
+**Objective:** Have `gc` account for the cache directory: the manifests, indexes and remembered sizes it could drop, so the one directory nobody looks at is not the one that grows forever.
+
+### Added
+
+- **`gc` names every cached file, with its size and why it stays.** `<root>/cache` holds the
+  CUDA and cuDNN manifests, one TensorRT index page per CUDA major, and the wheel sizes learned
+  from `HEAD`; three of those four arrived in the last five releases, and nothing reported any of
+  them. Each is listed relative to the cache (`manifests/redistrib_12.6.3.json`) because a cache
+  file has no version of its own.
+- **`--include-caches`, with `--yes`, takes them.** Kept by default for the reason the archives
+  are: a reinstall reads them instead of the network, and an offline preview cannot answer
+  without them. The delete is guarded by `is_inside_tree`, the check `remove_partial` already
+  uses: a path that decides a delete is checked at the syscall that uses it.
+- **`caches`, `caches_kept` and `caches_reclaimed_bytes` in `gc --json`**, and the cache bytes
+  are part of `reclaimed_bytes` when they are taken.
+- **`tests/gc_cache_test.rs`**, four tests: every file named and nothing removed by a plain run,
+  `--yes` alone keeping the caches, `--include-caches` freeing exactly the fixture's 100 KiB,
+  and the flag refused without `--yes`.
+
+### Changed
+
+- **`docs/kb/gc.md`** records the three kinds of byte and the measurement on this host: two
+  manifests, 4.9 KB and 48.0 KB, in a 52.9 KB total beside two registered trees.
+
 ## [0.83.1] - 2026-12-24
 
 **Objective:** Stop the fit tests from assuming the home directory is the one they set, so Windows runs the same assertions as Linux.

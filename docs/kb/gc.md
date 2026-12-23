@@ -148,3 +148,21 @@ Adoption is explicit, per version, and gated:
 - Nothing inside the tree is written. Adoption is one registry row.
 
 `--json` emits `{ version, path, size_bytes, size_human, checks }`.
+
+## The cache directory is the third kind of byte
+
+`gc` has been able to name unregistered trees (0.10), partial downloads (0.62) and finished
+install archives (0.64). The cache took until 0.84.0, which is the wrong order: it is the
+smallest of the three and the only one whose loss is invisible until someone is offline.
+`<root>/cache` holds the CUDA and cuDNN manifests, one TensorRT index page per CUDA major, and
+the wheel sizes learned from `HEAD` (0.80.0 to 0.83.0).
+
+One line per file, named relative to the cache, with the reason it stays: a reinstall reads it
+instead of the network, and `install --dry-run` cannot answer "does it fit" offline without it.
+`--include-caches` takes them, and only with `--yes`, like the other two flags. The guard is the
+`is_inside_tree` check `remove_partial` already used: a path that decides a delete is checked at
+the syscall that uses it, not at the place that built it.
+
+Measured on this host the day it shipped: `cudamgr gc` names two manifests, 4.9 KB and 48.0 KB,
+inside a total of 52.9 KB next to two registered trees of 481.8 MB and 6.8 GB. The point is not
+the size on this machine. The point is that the number exists at all.

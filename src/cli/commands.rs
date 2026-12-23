@@ -697,6 +697,12 @@ pub struct GcArgs {
     /// by default, because a reinstall reads them instead of the network.
     #[arg(long, requires = "yes")]
     pub include_archives: bool,
+
+    /// Also delete the cached manifests, indexes and sizes. They are kept by default,
+    /// because a reinstall reads them instead of the network and an offline preview
+    /// cannot answer without them.
+    #[arg(long, requires = "yes")]
+    pub include_caches: bool,
 }
 
 #[derive(clap::Args)]
@@ -844,6 +850,54 @@ fn is_inside_tree(path: &Path, root: &Path) -> bool {
 /// Empty version directories are pruned on the way up, so reclaiming the last
 /// `.part` of a version does not leave an empty `downloads/11.8.0/` behind for
 /// the next `gc` to walk.
+/// Every file under `<root>/cache`, named relative to it.
+///
+/// The cache holds the three maps an install needs: the CUDA and cuDNN manifests, the TensorRT
+/// index, and the wheel sizes learned from `HEAD`. Until 0.84.0 nothing reported it, so the one
+/// directory nobody looks at was the one that grew without a number beside it.
+///
+/// Symlinks are skipped, and so is anything deeper than four levels: this walks a directory the
+/// tool writes itself, and a link or a hand-made tree is not the tool's to delete.
+pub(crate) fn cached_files(root: &Path) -> Vec<(String, PathBuf)> {
+    const MAX_DEPTH: usize = 4;
+
+    let cache = root.join("cache");
+    if !cache.is_dir() {
+        return Vec::new();
+    }
+
+    let mut out: Vec<(String, PathBuf)> = Vec::new();
+    let mut stack = vec![(cache.clone(), 0usize)];
+    while let Some((dir, depth)) = stack.pop() {
+        if depth > MAX_DEPTH {
+            continue;
+        }
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.filter_map(Result::ok) {
+            let Ok(kind) = entry.file_type() else {
+                continue;
+            };
+            if kind.is_symlink() {
+                continue;
+            }
+            let path = entry.path();
+            if kind.is_dir() {
+                stack.push((path, depth + 1));
+                continue;
+            }
+            let name = path
+                .strip_prefix(&cache)
+                .map(|relative| relative.display().to_string())
+                .unwrap_or_else(|_| path.display().to_string());
+            out.push((name, path));
+        }
+    }
+    out.sort_by(|left, right| left.0.cmp(&right.0));
+    out
+}
+
 fn remove_partial(path: &Path, downloads_root: &Path) -> Result<(), String> {
     if !is_inside_tree(path, downloads_root) {
         return Err(format!(
@@ -931,6 +985,10 @@ impl CommandHandler for GcHandler {
             .collect();
         let downloads_root = root.join("downloads");
         let archives = crate::install::archives::install_archives(&downloads_root, &trees);
+        // The maps an install reads instead of the network. Kept for the same reason the
+        // archives are, from the other side: without them an offline reinstall and an offline
+        // preview cannot answer, and with them the directory is not invisible.
+        let caches = cached_files(&root);
 
         // `--yes` is what removes. Anything else reports, including a bare `gc` on a
         // terminal: deleting gigabytes from a command whose whole input is "gc" would
@@ -945,6 +1003,9 @@ impl CommandHandler for GcHandler {
         // are what makes a reinstall work without a network. Only `--include-archives`
         // takes them, and only from a tree that records a completed install.
         let remove_archives = removing && self.args.include_archives;
+        // Kept unless asked: these bytes are what a reinstall reads instead of the network, and
+        // what lets `install --dry-run` answer offline.
+        let remove_caches = removing && self.args.include_caches;
 
         // What this command is not going to touch, and why. Collected before anything is
         // removed so the list is the machine as it was found, not after the run.
@@ -963,6 +1024,8 @@ impl CommandHandler for GcHandler {
         let mut partial_items = Vec::new();
         let mut archive_items = Vec::new();
         let mut archive_kept = Vec::new();
+        let mut cache_items = Vec::new();
+        let mut caches_reclaimed: u64 = 0;
         let mut archives_reclaimed: u64 = 0;
         let mut skipped_in_use = Vec::new();
         let mut failed = Vec::new();
@@ -1043,9 +1106,37 @@ impl CommandHandler for GcHandler {
             });
         }
 
+        for (name, path) in &caches {
+            let bytes = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
+            if remove_caches {
+                // Every path here came from walking `<root>/cache`, but the guard is the same one
+                // `remove_partial` uses: a value that decides a delete is checked at the syscall
+                // that uses it, not at the place that built it.
+                if !is_inside_tree(path, &root.join("cache")) {
+                    failed.push(format!(
+                        "{} is not inside the cache, refusing",
+                        path.display()
+                    ));
+                    continue;
+                }
+                if let Err(error) = std::fs::remove_file(path) {
+                    failed.push(format!("{}: {}", path.display(), error));
+                    continue;
+                }
+                caches_reclaimed += bytes;
+                reclaimed += bytes;
+            }
+            cache_items.push(Reclaimable {
+                version: name.clone(),
+                path: path.display().to_string(),
+                bytes,
+            });
+        }
+
         let total_bytes = orphan_items.iter().map(|item| item.bytes).sum::<u64>()
             + partial_items.iter().map(|item| item.bytes).sum::<u64>()
-            + archive_items.iter().map(|item| item.bytes).sum::<u64>();
+            + archive_items.iter().map(|item| item.bytes).sum::<u64>()
+            + cache_items.iter().map(|item| item.bytes).sum::<u64>();
 
         if crate::cli::json::enabled() {
             #[derive(serde::Serialize)]
@@ -1063,6 +1154,12 @@ impl CommandHandler for GcHandler {
                 archives: Vec<Reclaimable>,
                 /// Archive directories that stay, each with the reason the tree gives.
                 archives_kept: Vec<KeptArchive>,
+                /// The cached manifests, indexes and sizes. They are kept unless
+                /// `--include-caches` was passed, because a reinstall and an offline preview
+                /// read them instead of the network.
+                caches: Vec<Reclaimable>,
+                caches_kept: bool,
+                caches_reclaimed_bytes: u64,
                 /// Trees the registry owns. They are never removed by this command, and
                 /// naming them is how a reader finds the space this run will not free.
                 registered: Vec<RegisteredTree>,
@@ -1084,6 +1181,9 @@ impl CommandHandler for GcHandler {
                     archives: archive_items,
                     archives_kept: archive_kept,
                     archives_reclaimed_bytes: archives_reclaimed,
+                    caches: cache_items,
+                    caches_kept: !remove_caches,
+                    caches_reclaimed_bytes: caches_reclaimed,
                     registered: registered_trees,
                     skipped_in_use,
                     reclaimed_bytes: reclaimed,
@@ -1154,10 +1254,27 @@ impl CommandHandler for GcHandler {
                 ),
             );
         }
+        for item in &cache_items {
+            let tail = if remove_caches {
+                "removed with --include-caches"
+            } else {
+                "kept: a reinstall and an offline preview read it"
+            };
+            OutputFormatter::indent(
+                1,
+                &format!(
+                    "{}  (cache, {}, {})",
+                    item.version,
+                    crate::install::downloader::format_bytes(item.bytes),
+                    tail
+                ),
+            );
+        }
         if orphan_items.is_empty()
             && partial_items.is_empty()
             && archive_items.is_empty()
             && archive_kept.is_empty()
+            && cache_items.is_empty()
         {
             OutputFormatter::indent(1, "nothing to reclaim");
         } else {
@@ -1204,6 +1321,11 @@ impl CommandHandler for GcHandler {
                 }
                 if !archive_items.is_empty() {
                     hint.push_str(", and --include-archives to delete the install archives");
+                }
+                if !cache_items.is_empty() {
+                    hint.push_str(
+                        ", and --include-caches to delete the cached manifests and indexes",
+                    );
                 }
             }
             OutputFormatter::indent(1, &hint);

@@ -487,6 +487,13 @@ deletion freed. All three are empty or zero unless a `downloads/<version>` direc
 finished file, which is why a machine that only ever ran `install` straight from the network
 sees `archives: []`. `reclaimed_bytes` includes the archive bytes.
 
+`caches` (0.84.0) lists every file under `<root>/cache` as `{ version, path, bytes }`, where
+`version` is the path relative to that directory (`manifests/redistrib_12.6.3.json`,
+`tensorrt_cu12_libs.sizes.json`), because a cache file has no version of its own.
+`caches_kept` says whether they stayed, which they do unless `--include-caches` was passed:
+these are the maps a reinstall and an offline preview read instead of the network.
+`caches_reclaimed_bytes` counts what their deletion freed, and `reclaimed_bytes` includes it.
+
 `partials_kept` (0.62.0) says whether the `.part` files were left in place. They are, unless
 `--include-partials` was passed, because the downloader resumes from them: a `.part` is most of
 a three gigabyte transfer rather than debris, and `--yes` reclaiming it silently was this
