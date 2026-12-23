@@ -1068,3 +1068,89 @@ fn env_answers_scripts_with_json_and_shells_with_a_fragment() {
 
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// `current --dir` answers for a tree you are not standing in.
+///
+/// A script that wants to know which toolkit a checkout would get had to `cd` into it,
+/// which changes the shell it is asking about. The answer comes from the same resolver the
+/// hook uses, so the two cannot disagree, and a pin two directories up is found the same way
+/// the hook finds it after a `cd`.
+#[test]
+fn current_answers_for_a_directory_without_changing_into_it() {
+    let root = std::env::temp_dir().join(format!("cudamgr-current-dir-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let nvcc = if cfg!(windows) { "nvcc.exe" } else { "nvcc" };
+    for (version, active) in [("12.6.3", true), ("11.8.0", false)] {
+        let tree = root.join("home/versions").join(version);
+        std::fs::create_dir_all(tree.join("bin")).expect("bin");
+        std::fs::write(tree.join("bin").join(nvcc), "#!/bin/sh\n").expect("nvcc");
+        let _ = active;
+    }
+    let registry = serde_json::json!({
+        "versions": [
+            {"version": "12.6.3", "install_path": root.join("home/versions/12.6.3").to_string_lossy(),
+             "is_active": true, "install_date": "2026-01-01T00:00:00Z", "size_bytes": 1},
+            {"version": "11.8.0", "install_path": root.join("home/versions/11.8.0").to_string_lossy(),
+             "is_active": false, "install_date": "2026-01-01T00:00:00Z", "size_bytes": 1}
+        ],
+        "active_version": "12.6.3"
+    });
+    std::fs::write(root.join("home/registry.json"), registry.to_string()).expect("registry");
+
+    // A project pinned two levels up, and a sibling directory with no pin.
+    std::fs::create_dir_all(root.join("proj/sub")).expect("tree");
+    std::fs::write(root.join("proj/.cuda-version"), "11.8.0\n").expect("pin");
+    std::fs::create_dir_all(root.join("elsewhere")).expect("elsewhere");
+
+    let pinned = cudamgr()
+        .args(["current", "--dir"])
+        .arg(root.join("proj/sub"))
+        .arg("--json")
+        .env("CUDAMGR_HOME", root.join("home"))
+        .env_remove("CUDAMGR_JSON")
+        .output()
+        .expect("run current --dir");
+    let stdout = stdout_of(&pinned);
+    let value: serde_json::Value = serde_json::from_str(&stdout)
+        .unwrap_or_else(|e| panic!("one document ({e}): {stdout}{}", stderr_of(&pinned)));
+    assert_eq!(value["data"]["active"], "11.8.0", "{stdout}");
+    assert!(
+        value["data"]["selected_by"]
+            .as_str()
+            .unwrap_or_default()
+            .contains(".cuda-version"),
+        "the answer has to name the file that decided it: {stdout}"
+    );
+
+    let global = cudamgr()
+        .args(["current", "--dir"])
+        .arg(root.join("elsewhere"))
+        .arg("--json")
+        .env("CUDAMGR_HOME", root.join("home"))
+        .env_remove("CUDAMGR_JSON")
+        .output()
+        .expect("run current --dir");
+    let global_stdout = stdout_of(&global);
+    let global_value: serde_json::Value =
+        serde_json::from_str(&global_stdout).expect("one document");
+    assert_eq!(global_value["data"]["active"], "12.6.3", "{global_stdout}");
+    assert!(
+        global_value["data"]["selected_by"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("use"),
+        "no pin means the global selection: {global_stdout}"
+    );
+
+    // A path that is not a directory is refused, not answered from the current directory.
+    let refused = cudamgr()
+        .args(["current", "--dir", "/definitely/not/here"])
+        .env("CUDAMGR_HOME", root.join("home"))
+        .output()
+        .expect("run current --dir");
+    let text = format!("{}{}", stdout_of(&refused), stderr_of(&refused));
+    assert!(!refused.status.success(), "{text}");
+    assert!(text.contains("is not a directory"), "{text}");
+
+    let _ = std::fs::remove_dir_all(&root);
+}

@@ -326,6 +326,20 @@ sentence the text view prints. "set by `cudamgr use`", "pinned by
 /path/.cuda-version", or "specified on the command line", so the two views cannot
 disagree about *why* a version won.
 
+`cudamgr current --dir <path>` (0.50.0) answers the same document for a directory
+the caller names, instead of for the process's own working directory. The walk up
+from `<path>` for `.cuda-version` is the same code the `cd` hook runs, so the two
+cannot name different versions for the same tree, and a script that reports on
+another checkout does not have to change into it and back (which would move the
+caller's shell, and its pins, as a side effect). `path` in the document is still
+the *selected* toolkit, not the directory asked about. A `--dir` that is not a
+directory is refused before the registry is read:
+
+```console
+$ cudamgr current --dir /definitely/not/here
+error: --dir /definitely/not/here is not a directory.
+```
+
 ### `cudnn list`
 
 `{ installed: [{ cuda_version, path, active, cudnn_version, variant, release_date, files }],

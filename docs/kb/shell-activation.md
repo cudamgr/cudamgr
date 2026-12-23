@@ -17,9 +17,12 @@ back to `detect()`, so `cudamgr env` under Git Bash on Windows prints PowerShell
 
 ## Precedence
 
-`resolve_active_version` (`commands.rs:870-909`) is the one decision point: explicit version
-(`:875-881`, `VersionSource::Explicit`) → `.cuda-version` walking up from the working directory
-(`:883-890`, `Pinned`) → `registry.active_version`, written by `use` (`:892-898`, `Global`).
+`resolve_active_version_in` (`commands.rs:3221-3278`) is the one decision point: explicit version
+(`:3227-3233`, `VersionSource::Explicit`) → `.cuda-version` walking up from the working directory
+(`:3239-3259`, `Pinned`) → `registry.active_version`, written by `use` (`:3261`, `Global`).
+`resolve_active_version` is the same function with the directory left as `None`, which is the
+working directory; `current --dir` passes a named one instead, so the answer for another tree
+comes from this walk and not from a second implementation of it.
 `pick_version` (`:915-946`) takes an exact version or an unambiguous `X.Y` prefix; a prefix
 matching two installs is an error naming both (`:935-944`), because silently taking the first
 would switch the user to an arbitrary patch. `use` records the choice through

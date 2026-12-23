@@ -48,6 +48,7 @@ The ten releases below are one arc: three commands a person runs when something 
 | 0.47.0 | Let `explain` and `verify` name the same failure the same way when the message is about a toolkit's own files, not a compiler | `the_two_commands_read_every_quoted_message_the_same_way`, over the four messages `toolchain-compatibility.md` quotes |
 | 0.48.0 | Make `doctor` say what a wrong `CUDA_HOME` costs, instead of leaving the variable to be discovered by a failing build | `a_cuda_home_that_is_not_a_toolkit_is_named_with_the_one_to_use`, in `tests/cli_integration_test.rs` |
 | 0.49.0 | Let `cudamgr env --json` be read by a script, so a CI job stops parsing a shell fragment | `env_answers_scripts_with_json_and_shells_with_a_fragment`, including the variable-only case |
+| 0.50.0 | Answer "which toolkit will this shell get" for a directory passed as an argument, without a `cd` | `current_answers_for_a_directory_without_changing_into_it`, over a pin two levels up and an unpinned sibling |
 
 ## Planned
 
@@ -57,7 +58,10 @@ An item leaves this table by shipping, not by being reworded.
 
 | Version | Objective | Done when |
 |---|---|---|
-| 0.50.0 | Answer "which toolkit will this shell get" for a directory passed as an argument, without a `cd` | `cudamgr current --dir <path>` walks the same pin files the hook does, tested against a nested tree |
+| 0.51.0 | Health-check the toolkit the registry does not own, which is what an `apt` or NVIDIA-runfile user has | `verify --all --include-system` in `tests/verify_all_test.rs` runs a `CUDA_HOME` tree instead of skipping it, and the default still skips with the reason |
+| 0.52.0 | Explain the linker error a hand-written compile line produces, instead of leaving `undefined reference to cudaMalloc` unexplained | `tests/explain_test.rs` over that sentence: the cause names `-lcudart`, and the fix names this toolkit's own `lib64` |
+| 0.53.0 | Give the sentences the binary prints one house style, with no em dash, so the output reads the same on a terminal, in a bug report and on the site | `tests/output_style_test.rs` runs the text commands in a sandbox and fails on `—`, `–` or a doubled space |
+| 0.54.0 | Hold the landing page's version labels to the crate, so the site cannot describe an older build than the one that ships | `tests/site_version_test.rs` reads `site/index.html` and fails when a label names a version other than `CARGO_PKG_VERSION` |
 
 Two things are deliberately not on this list. A macOS build, because CUDA left macOS after
 10.2 and NVIDIA publishes nothing modern for it. And a compiler of our own: `nvcc` is

@@ -4,23 +4,23 @@ Everything here is scoped to what the code does today. Nothing describes a
 feature that does not exist, that is the single most common way a dev-tool
 launch loses the room in the first ten comments.
 
-## Release status: v0.49.0 published
+## Release status: v0.50.0 published
 
-<https://github.com/cudamgr/cudamgr/releases/tag/v0.49.0> is the release
+<https://github.com/cudamgr/cudamgr/releases/tag/v0.50.0> is the release
 `releases/latest` resolves to, so the one-liner installs the build the listing
-describes. Verified on this host against the published assets: `cudamgr 0.49.0`,
+describes. Verified on this host against the published assets: `cudamgr 0.50.0`,
 `readelf -d` reports **no `NEEDED` entries** in the musl build, and the gnu build
 asks for `GLIBC_2.39`.
 
 | Surface | State |
 |---|---|
-| `v0.49.0` binaries | gnu and musl for `x86_64` and `aarch64`, Windows `x86_64`, each with its archive, plus `SHA256SUMS` and `SHA256SUMS.sig` (10 assets) |
+| `v0.50.0` binaries | gnu and musl for `x86_64` and `aarch64`, Windows `x86_64`, each with its archive, plus `SHA256SUMS` and `SHA256SUMS.sig` (10 assets) |
 | `install.sh` | Serves the **static musl** build: `readelf -d` on the released file reports zero `NEEDED`, so it starts on any Linux. The gnu build needs glibc 2.39 and `liblzma`, so it will not start on Ubuntu 22.04, Debian 12 or RHEL 9. `CUDAMGR_LIBC=gnu` opts back in |
 | Linux aarch64 | Published and supported. The platform key is chosen per component: `linux-aarch64` for Jetson, `linux-sbsa` for Grace and Hopper. Verified under emulation, and a Jetson or Grace report is worth more than the emulation (see the platforms table in `README.md`) |
 | `install.ps1` | Preserves a `REG_EXPAND_SZ` PATH, sets TLS 1.2, and the documented one-liner carries `-UseBasicParsing` |
 | Landing page | <https://cudamgr.github.io>, served from the org-root Pages repo and linked from the listing |
 | Product Hunt | Listing 1371497, scheduled, revision `8ae375fe`, six gallery images ready and attached, zero blockers (checked with `get_launch` on 22 December 2026), `videoUrl` still empty because Product Hunt refuses a file and wants a YouTube or Loom link (`launch/youtube-upload.md`) |
-| `--json` | `doctor`, `list` and `current`; contract in `docs/kb/json-schema.md` |
+| `--json` | Every command that prints facts, including `doctor`, `current`, `verify --all` and `env`; contract in `docs/kb/json-schema.md`, held by `tests/json_schema_test.rs` |
 | GitHub Action | <https://github.com/cudamgr/setup-cudamgr>. `uses: cudamgr/setup-cudamgr@v1`, green on linux-latest and windows-latest |
 
 What is still true: **no macOS build**, because CUDA left macOS after 10.2 and
@@ -44,7 +44,7 @@ Verified on a clean machine, not asserted:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/cudamgr/cudamgr/main/install.sh | sh
-cudamgr --version          # cudamgr 0.49.0
+cudamgr --version          # cudamgr 0.50.0
 readelf -d ~/.local/bin/cudamgr | grep NEEDED   # nothing: fully static
 ```
 

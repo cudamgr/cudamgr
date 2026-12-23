@@ -6,6 +6,21 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.50.0] - 2026-12-23
+
+**Objective:** Answer "which toolkit will this shell get" for a directory passed as an argument, without a `cd`.
+
+### Added
+
+- **`cudamgr current --dir <path>`**: the same answer `current` gives for the
+  working directory, for a tree the caller names. It walks the same `.cuda-version`
+  files, in the same order, through the same resolver the `cd` hook uses, so a
+  report about another checkout cannot name a version the hook would not activate
+  there. Answering for a second tree used to mean `cd` into it, which moves the
+  shell that asked, and the pin it was obeying. A path that is not a directory is
+  refused before the registry is read, so a typo is a typo and not "nothing is
+  selected".
+
 ## [0.49.0] - 2026-12-23
 
 **Objective:** Let `cudamgr env --json` be read by a script, so a CI job stops parsing a shell fragment.

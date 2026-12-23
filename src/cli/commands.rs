@@ -45,7 +45,7 @@ pub enum Command {
     /// Print shell code that activates the selected CUDA version
     Env(EnvArgs),
     /// Show which CUDA version is active and where it lives
-    Current,
+    Current(CurrentArgs),
     /// Pin a CUDA version for the current directory tree (.cuda-version)
     Pin(PinArgs),
     /// Print the shell hook that applies .cuda-version automatically
@@ -552,6 +552,28 @@ pub struct EnvArgs {
     /// Shell dialect to emit [default: detected]
     #[arg(short, long)]
     pub shell: Option<String>,
+}
+
+#[derive(clap::Args)]
+pub struct CurrentArgs {
+    /// Answer for this directory instead of the current one, walking the same
+    /// `.cuda-version` chain the shell hook walks
+    #[arg(long, value_name = "PATH")]
+    pub dir: Option<std::path::PathBuf>,
+}
+
+impl CurrentArgs {
+    pub fn validate(&self) -> CudaMgrResult<()> {
+        if let Some(dir) = &self.dir {
+            if !dir.is_dir() {
+                return Err(CudaMgrError::Cli(format!(
+                    "--dir {} is not a directory.",
+                    dir.display()
+                )));
+            }
+        }
+        Ok(())
+    }
 }
 
 impl EnvArgs {
@@ -1248,7 +1270,7 @@ impl CommandRouter {
             Command::Verify(args) => VerifyHandler::new(args).execute().await,
             Command::Update(args) => UpdateHandler::new(args).execute().await,
             Command::Env(args) => EnvHandler::new(args).execute().await,
-            Command::Current => CurrentHandler.execute().await,
+            Command::Current(args) => CurrentHandler::new(args).execute().await,
             Command::Pin(args) => PinHandler::new(args).execute().await,
             Command::Init(args) => InitHandler::new(args).execute().await,
             Command::Completions(args) => CompletionsHandler::new(args).execute().await,
@@ -1282,7 +1304,7 @@ impl Command {
             Command::Verify(_) => "verify",
             Command::Update(_) => "update",
             Command::Env(_) => "env",
-            Command::Current => "current",
+            Command::Current(_) => "current",
             Command::Pin(_) => "pin",
             Command::Init(_) => "init",
             Command::Completions(_) => "completions",
@@ -1310,7 +1332,7 @@ impl Command {
             // `--version` is validated, because it becomes a URL path.
             Command::Update(args) => args.validate(),
             Command::Env(args) => args.validate(),
-            Command::Current => Ok(()),
+            Command::Current(args) => args.validate(),
             Command::Pin(args) => args.validate(),
             Command::Init(args) => args.validate(),
             Command::Completions(args) => args.validate(),
@@ -3192,6 +3214,14 @@ pub struct ResolvedVersion {
 pub async fn resolve_active_version(
     explicit: Option<&str>,
 ) -> CudaMgrResult<Option<ResolvedVersion>> {
+    resolve_active_version_in(explicit, None).await
+}
+
+/// The same answer for a directory the caller names, which is what `current --dir` needs.
+pub async fn resolve_active_version_in(
+    explicit: Option<&str>,
+    dir: Option<&std::path::Path>,
+) -> CudaMgrResult<Option<ResolvedVersion>> {
     let registry = VersionRegistry::load_or_create().await?;
 
     if let Some(version) = explicit {
@@ -3202,7 +3232,10 @@ pub async fn resolve_active_version(
         }));
     }
 
-    let cwd = std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
+    let cwd = match dir {
+        Some(named) => named.to_path_buf(),
+        None => std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from(".")),
+    };
     if let Some((version, file)) = crate::config::session::read_pinned_version(&cwd)? {
         // The pin is committed to repositories, so the person at this branch is
         // routinely someone who never installed that version, a teammate
@@ -3560,12 +3593,23 @@ fn ensure_toolkit_on_disk(info: &VersionInfo) -> CudaMgrResult<()> {
     )))
 }
 
-pub struct CurrentHandler;
+pub struct CurrentHandler {
+    args: CurrentArgs,
+}
+
+impl CurrentHandler {
+    pub fn new(args: CurrentArgs) -> Self {
+        Self { args }
+    }
+}
 
 #[async_trait]
 impl CommandHandler for CurrentHandler {
     async fn execute(&self) -> CudaMgrResult<()> {
-        let resolved = resolve_active_version(None).await?;
+        // `--dir` answers the question the hook would answer after a `cd` there, so a
+        // script can ask about a tree it is not standing in. The resolver is the same one,
+        // with the directory handed to it.
+        let resolved = resolve_active_version_in(None, self.args.dir.as_deref()).await?;
 
         // Machine output first: `ok` stays true with `active: null` when nothing
         // is selected. That is a legitimate state, not a failure, and a CI gate
