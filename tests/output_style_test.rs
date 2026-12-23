@@ -25,8 +25,10 @@ struct Sandbox {
 }
 
 impl Sandbox {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!("cudamgr-style-{}", std::process::id()));
+    /// `tag`, not just the process id: these tests run in threads of one process, so two
+    /// sandboxes keyed on the pid alone delete each other's directories halfway through.
+    fn new(tag: &str) -> Self {
+        let root = std::env::temp_dir().join(format!("cudamgr-style-{}-{tag}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("home")).expect("home");
         let sandbox = Self { root };
@@ -101,7 +103,7 @@ fn dashes(text: &str) -> Vec<String> {
 /// Every text command the suite can run without a network, a GPU or a registry write.
 #[test]
 fn the_sentences_the_binary_prints_carry_no_dashes() {
-    let sandbox = Sandbox::new();
+    let sandbox = Sandbox::new("sentences");
     let commands: Vec<Vec<&str>> = vec![
         vec!["list"],
         vec!["list", "--installed"],
@@ -156,7 +158,7 @@ fn the_sentences_the_binary_prints_carry_no_dashes() {
 /// a hurry and least often read back.
 #[test]
 fn the_refusals_carry_no_dashes() {
-    let sandbox = Sandbox::new();
+    let sandbox = Sandbox::new("refusals");
 
     for args in [
         vec!["current", "--dir", "/definitely/not/here"],
@@ -193,7 +195,7 @@ fn the_check_notices_a_dash() {
 /// project writes, and a directory it prints has to be printed as it is.
 #[test]
 fn a_path_is_printed_as_it_is() {
-    let sandbox = Sandbox::new();
+    let sandbox = Sandbox::new("path");
     let awkward = sandbox.root.join("a \u{2014} b");
     std::fs::create_dir_all(&awkward).expect("dir");
 
