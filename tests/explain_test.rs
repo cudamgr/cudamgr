@@ -295,13 +295,20 @@ fn a_missing_runtime_gets_the_link_line_answer() {
         stdout.contains("libcudart"),
         "and the library that defines it: {stdout}"
     );
+    // The answer is the platform's own command line: a gcc link on Linux, a Visual Studio
+    // project on Windows. Both say what to add, and the test reads the one it is on.
+    let (command, token) = if cfg!(windows) {
+        ("nvcc -o app.exe app.cu", "cudart.lib")
+    } else {
+        ("nvcc -o app app.cu", "-lcudart")
+    };
     assert!(
-        stdout.contains("nvcc -o app app.cu"),
+        stdout.contains(command),
         "the fix is the command that links it: {stdout}"
     );
     assert!(
-        stdout.contains("-lcudart"),
-        "and the flag for a link that has to stay in gcc: {stdout}"
+        stdout.contains(token),
+        "and what the link has to be given: {stdout}"
     );
     assert!(
         stdout.contains("reinstalling it will not change the answer"),
