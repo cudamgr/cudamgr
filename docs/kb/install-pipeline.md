@@ -329,6 +329,33 @@ Nothing is trusted from the marker that could be checked another way. It records
 does not authorise. `uninstall` still decides what to delete from the registry path and
 its own component checks.
 
+## The archives a finished install leaves, and who may delete them
+
+`<root>/downloads/<full version>/` holds every artifact of a version once `download` has run,
+and an `install` that used them leaves them where they are. On a real 12.6.3 tree that is
+about 3 GB, which makes it the largest reclaimable thing on a machine that has installed one
+or two toolkits.
+
+`gc` could not see them until 0.64.0: it walked `downloads/` for `.part` files and answered
+"nothing to reclaim" while three gigabytes of finished archives sat beside them.
+
+The rule that decides whether they may go is the marker above, not the registry:
+
+| State of the tree | The archives | Why |
+|---|---|---|
+| marker present, tree on disk | `gc --yes --include-archives` may take them | the install finished, and the tree holds the unpacked toolkit |
+| no marker | kept, with the reason printed | the install may have died mid-extract, and these bytes may be the only copy |
+| tree gone | kept | a reinstall reads them instead of the network |
+| no registry entry | kept | nothing on this machine claims that version |
+
+The flag is separate from `--yes` for the same reason `--include-partials` is: both are bytes
+someone waited for, one as a resume point and one as an offline reinstall. `--yes` alone takes
+the unregistered trees and leaves both.
+
+`doctor` prints the total as `Reclaimable:` from the same function, and `doctor --json`
+carries it as `reclaimable_archives_bytes`, so the two commands cannot disagree about what a
+`gc` would free.
+
 ## The download cache is read
 
 An install fetches each artifact into `<root>/cache`, extracts it, and deletes it: never
