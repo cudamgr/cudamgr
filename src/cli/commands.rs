@@ -4376,7 +4376,10 @@ impl ListHandler {
                     .join("bin")
                     .join(if cfg!(windows) { "nvcc.exe" } else { "nvcc" })
                     .is_file(),
-                size_bytes: v.size_bytes,
+                // The tree on disk, not the number recorded at install time: a registry
+                // `size_bytes` goes stale the moment a file is added or removed by hand,
+                // and `doctor` already answers with the walk. One question, one answer.
+                size_bytes: tree_bytes(&v.install_path),
             })
             .collect();
 
@@ -4666,8 +4669,10 @@ impl ListHandler {
                 );
                 println!("  {}", "─".repeat(70));
                 for v in &registry.versions {
-                    let size_gb = v.size_bytes / (1024 * 1024 * 1024);
-                    let size_str = format!("{} GB", size_gb);
+                    // Truncating to whole gigabytes printed "0 GB" for a minimal install,
+                    // which reads as a broken tree rather than a small one.
+                    let size_str =
+                        crate::install::downloader::format_bytes(tree_bytes(&v.install_path));
                     let nvcc_str = if has_nvcc(&v.install_path) {
                         "✓"
                     } else {
@@ -4699,17 +4704,23 @@ impl ListHandler {
                     // `list` already prints "(active in PATH)" for the system
                     // toolkit. Two meanings for one word is how a new user ends
                     // up asking why nvcc is not on PATH after installing.
-                    let active = if v.is_active { " (selected)" } else { "" };
                     let nvcc_note = if nvcc_ok {
                         ""
                     } else {
                         " [no nvcc - reinstall with --force]"
                     };
+                    // The size belongs on the row a person reads. It was only in
+                    // `--verbose`, from the registry, and `doctor` answered the same
+                    // question with a different number.
+                    let size =
+                        crate::install::downloader::format_bytes(tree_bytes(&v.install_path));
+                    let selected = if v.is_active { ", selected" } else { "" };
                     println!(
-                        "  {}  {}{}{}{}",
+                        "  {}  {} ({}{}){}{}",
                         v.version,
                         v.install_path.display(),
-                        active,
+                        size,
+                        selected,
                         nvcc_note,
                         unrunnable_note(&v.version)
                     );
@@ -4730,8 +4741,7 @@ impl ListHandler {
                 continue;
             }
             if *verbose {
-                let size_gb = inst.size_bytes / (1024 * 1024 * 1024);
-                let size_str = format!("{} GB", size_gb);
+                let size_str = crate::install::downloader::format_bytes(inst.size_bytes);
                 let valid = if inst.is_valid() { "✓" } else { "incomplete" };
                 println!(
                     "  {:<10} {:<12} {} {}",
@@ -4750,11 +4760,24 @@ impl ListHandler {
                 } else {
                     ""
                 };
+                // The detected rows answer the same disk question as the managed ones:
+                // a `/opt/cuda` of 16 GB is the fact that makes a machine short of space.
+                let size = crate::install::downloader::format_bytes(
+                    inst.size_bytes.max(tree_bytes(&inst.install_path)),
+                );
                 println!(
-                    "  {}  {}{}",
+                    "  {}  {} ({}{})",
                     inst.version,
                     inst.install_path.display(),
-                    active
+                    size,
+                    if active.is_empty() {
+                        String::new()
+                    } else {
+                        format!(
+                            ", {}",
+                            active.trim_start_matches(" (").trim_end_matches(')')
+                        )
+                    }
                 );
             }
         }

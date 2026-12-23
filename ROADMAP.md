@@ -66,6 +66,7 @@ The ten releases below are one arc: three commands a person runs when something 
 | 0.65.0 | Explain a missing CUDA header as an include path problem, instead of answering that the message is not recognised | `tests/explain_headers_test.rs`, six tests, plus the measured `g++` line on CUDA 13.5.1 and the `-I` that fixes it |
 | 0.66.0 | Have `doctor` say how much disk each installed toolkit takes, and how much of it is archives `gc` could reclaim | `tests/doctor_space_test.rs`: a registered tree the scan never finds, a size the registry gets wrong, and a marked archive set |
 | 0.67.0 | Let `doctor --json` carry each toolkit's disk use and the reclaimable archives, so a script does not parse the summary | `tests/doctor_json_space_test.rs`, three tests: both sizes in the document, the zero a markerless install leaves, and one size in both views |
+| 0.68.0 | Show each installed toolkit's size in `list`, measured on disk, so the three commands that report a tree size agree | `tests/list_size_test.rs`, three tests over a registry `size_bytes` that is wrong |
 
 ## Planned
 
@@ -75,7 +76,7 @@ An item leaves this table by shipping, not by being reworded.
 
 | Version | Objective | Done when |
 |---|---|---|
-| 0.68.0 | Show each installed toolkit's size in `list`, measured on disk, so the three commands that report a tree size agree | `tests/list_size_test.rs`: a registry `size_bytes` that is wrong and a tree of known size, with `list` printing the tree |
+| 0.69.0 | Measure a tree with one walk that never follows a symlink, so a `lib64 -> .` layout cannot hang `doctor` and a `lib64 -> targets/...` cannot double the number | `tests/size_walk_test.rs`: a tree whose `lib64` is a self-link, measured through `doctor`, returns instead of overflowing the stack |
 
 Two things are deliberately not on this list. A macOS build, because CUDA left macOS after
 10.2 and NVIDIA publishes nothing modern for it. And a compiler of our own: `nvcc` is

@@ -6,6 +6,27 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.68.0] - 2026-12-23
+
+**Objective:** Show each installed toolkit's size in `list`, measured on disk, so the three commands that report a tree size agree.
+
+### Changed
+
+- **The row a person reads carries the size.** `list` printed no size at all unless
+  `--verbose` was passed, so the command people run to see what they have answered the disk
+  question only at second glance: `12.6.3  /home/you/.cudamgr/versions/12.6.3 (6.8 GB,
+  selected)`.
+- **`--verbose` stops truncating to whole gigabytes**, which printed `0 GB` for a minimal
+  install and read as a broken tree rather than a small one. Measured on the development
+  host: 11.8.0 (481.8 MB), 12.6.3 (6.8 GB), and `/opt/cuda` (16.3 GB, active in PATH).
+- **The number is the tree on disk for the JSON document too**, so a script and a reader
+  cannot be told different sizes. `size_bytes` was the registry's record from install time.
+
+### Added
+
+- **`tests/list_size_test.rs`**, three tests over a fixture whose recorded size is
+  deliberately wrong: the plain listing, the verbose table, and the document.
+
 ## [0.67.0] - 2026-12-23
 
 **Objective:** Let `doctor --json` carry each toolkit's disk use and the reclaimable archives, so a script does not parse the summary.
