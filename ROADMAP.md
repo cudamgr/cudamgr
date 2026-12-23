@@ -51,6 +51,7 @@ The ten releases below are one arc: three commands a person runs when something 
 | 0.50.0 | Answer "which toolkit will this shell get" for a directory passed as an argument, without a `cd` | `current_answers_for_a_directory_without_changing_into_it`, over a pin two levels up and an unpinned sibling |
 | 0.51.0 | Health-check the toolkit the registry does not own, which is what an `apt` or NVIDIA-runfile user has | `a_system_toolkit_is_checked_when_it_is_asked_for` and `a_machine_with_only_a_distro_toolkit_can_be_checked`, with the default still skipping |
 | 0.52.0 | Explain the linker error a hand-written compile line produces, instead of leaving `undefined reference to cudaMalloc` unexplained | `a_missing_runtime_gets_the_link_line_answer` and the MSVC case, over a real `nvcc -c` object linked by gcc |
+| 0.53.0 | Give the sentences the binary prints one house style, with no em dash, so the output reads the same on a terminal, in a bug report and on the site | `the_sentences_the_binary_prints_carry_no_dashes`, which fails when one is put back |
 
 ## Planned
 
@@ -60,7 +61,6 @@ An item leaves this table by shipping, not by being reworded.
 
 | Version | Objective | Done when |
 |---|---|---|
-| 0.53.0 | Give the sentences the binary prints one house style, with no em dash, so the output reads the same on a terminal, in a bug report and on the site | `tests/output_style_test.rs` runs the text commands in a sandbox and fails on `—`, `–` or a doubled space |
 | 0.54.0 | Hold the landing page's version labels to the crate, so the site cannot describe an older build than the one that ships | `tests/site_version_test.rs` reads `site/index.html` and fails when a label names a version other than `CARGO_PKG_VERSION` |
 
 Two things are deliberately not on this list. A macOS build, because CUDA left macOS after

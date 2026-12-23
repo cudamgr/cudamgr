@@ -1761,12 +1761,12 @@ impl DoctorHandler {
                             .map(|date| format!(", compatibility data from {date}"))
                             .unwrap_or_default();
                         println!(
-                            "  Driver: ✅ NVIDIA {} — supports CUDA {} or newer{}",
+                            "  Driver: ✅ NVIDIA {}, supports CUDA {} or newer{}",
                             driver.version, max_cuda, dated
                         );
                     } else {
                         println!(
-                            "  Driver: ✅ NVIDIA {} — supports CUDA up to {}",
+                            "  Driver: ✅ NVIDIA {}, supports CUDA up to {}",
                             driver.version, max_cuda
                         );
                     }
@@ -1811,7 +1811,7 @@ impl DoctorHandler {
         if report.system_info.security.has_admin_privileges {
             println!("  Admin: ✅ {privileges}");
         } else {
-            println!("  Admin: ℹ️  {privileges} — CudaMgr installs to your home, no root needed");
+            println!("  Admin: ℹ️  {privileges}; CudaMgr installs to your home, no root needed");
         }
 
         // CUDA installations
@@ -3125,7 +3125,7 @@ impl CommandHandler for UseHandler {
 
         if !nvcc_path.exists() {
             OutputFormatter::warning(&format!(
-                "nvcc not found at {} — PATH will not work until you reinstall: cudamgr install {} --force",
+                "nvcc not found at {}; PATH will not work until you reinstall: cudamgr install {} --force",
                 nvcc_path.display(),
                 version_info.version
             ));

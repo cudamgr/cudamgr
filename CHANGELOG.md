@@ -6,6 +6,26 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.53.0] - 2026-12-23
+
+**Objective:** Give the sentences the binary prints one house style, with no em dash, so the output reads the same on a terminal, in a bug report and on the site.
+
+### Changed
+
+- **Four sentences lose their em dash.** `doctor`'s driver line and its `Admin:` line, and
+  the `list` warning about an uninstalled `nvcc`, carried a character that is not on every
+  keyboard, reads as a hyphen in some monospace fonts and is not rendered the same way by
+  every tool the same sentence travels through. They now use a comma and a semicolon:
+  `Driver: ✅ NVIDIA 620.85.02, supports CUDA up to 13.5`.
+
+### Added
+
+- **`tests/output_style_test.rs` holds the rule.** It runs the text commands, and the
+  refusals, against a sandbox with an empty `PATH`, and fails on either dash in `stdout` or
+  `stderr`. A path a user named is data and is printed as it is, which the test checks
+  separately. `docs/kb/process.md` states the rule next to the one this repository already
+  had, because a style rule nobody checks is a preference.
+
 ## [0.52.0] - 2026-12-23
 
 **Objective:** Explain the linker error a hand-written compile line produces, instead of leaving `undefined reference to cudaMalloc` unexplained.

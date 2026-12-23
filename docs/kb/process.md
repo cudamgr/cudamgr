@@ -122,6 +122,13 @@ one instance of a class of bug, the same turn names the other instances and eith
 closes them or says why not. That is not in the kernel documents. It is what this
 repository needed.
 
+A second one, small enough to be checked by a machine: one house style for what the binary
+prints. No em dash and no en dash, because the same sentence is read in a terminal, pasted
+into a bug report, written to a CI log and rendered on the site, and only three of those
+four display it the same way. `tests/output_style_test.rs` runs the text commands against a
+sandbox and fails on either character, which is what a rule nobody checks looks like once it
+is a test.
+
 ## How the kernel actually keeps 30 million lines moving
 
 Numbers below were counted on 21 December 2026 from `torvalds/linux` at master, or
