@@ -77,6 +77,7 @@ The ten releases below are one arc: three commands a person runs when something 
 | 0.76.0 | Say which volume the free-space figure describes, so a reader whose `~/.cudamgr` is on a second disk is not told the wrong one | `tests/doctor_storage_volume_test.rs`, three tests: the probe's `install_path` is the state root, the line reads `available for ~/.cudamgr`, and both views print one sentence |
 | 0.77.0 | Refuse an install for the space it actually needs, compared as bytes, so a volume with room is not refused for rounding | `tests/install_space_test.rs`, four tests: 2.5 GiB free holds 2.1 GiB needed, 2 GiB does not, 900 MB holds 664 MB, and an unmeasured volume never blocks |
 | 0.78.0 | Stop `doctor` calling a machine incompatible for having less than six gigabytes free when it is not installing anything | `tests/doctor_space_status_test.rs`, two tests: 2 GB free is a warning that names the figure and the volume, and a roomy volume is not warned about |
+| 0.79.0 | Have `install --dry-run` answer whether the install fits, from the measurement the refusal reads, so the one command run before a multi-gigabyte download can say yes or no | `tests/install_fit_test.rs`, four tests: the `Space` line with the volume and the tripled requirement, nothing written, a plan that cannot fit saying it would be refused, and the document carrying `fits`/`needed_bytes`/`available_bytes` |
 
 ## Planned
 
@@ -86,7 +87,7 @@ An item leaves this table by shipping, not by being reworded.
 
 | Version | Objective | Done when |
 |---|---|---|
-| 0.79.0 | Let `cudamgr install <version> --dry-run` say what an install would download and whether it fits, without downloading or writing anything | `tests/install_dry_run_test.rs`: a cached manifest, an unreachable mirror, the components and the requirement printed, and the state root unchanged |
+| 0.80.0 | Have the `cudnn` and `tensorrt` previews answer whether the download fits, from the measurement their own refusal reads, so an add-on preview is as useful as the toolkit one | `tests/addon_fit_test.rs`: a cached cuDNN manifest whose archive fits, and one whose archive does not, both with `--dry-run` |
 
 Two things are deliberately not on this list. A macOS build, because CUDA left macOS after
 10.2 and NVIDIA publishes nothing modern for it. And a compiler of our own: `nvcc` is

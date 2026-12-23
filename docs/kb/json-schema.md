@@ -402,7 +402,15 @@ Dry run and a real install emit the same shape, differing only in `dry_run` and
 `installed`:
 
 `{ dry_run, installed, version, location, profile, components, download_bytes,
-download_human, removed_addon, driver }`.
+download_human, fits, needed_bytes, available_bytes, removed_addon, driver }`.
+
+`fits`, `needed_bytes` and `available_bytes` were added in `0.79.0` and are the space answer
+the text view prints on its `Space` line: `needed_bytes` is the download tripled for
+extraction, `available_bytes` is what the volume had when the plan was made, and `fits` is
+`false` only when both are known and the volume is short. All three are `null` when the plan
+has no size or the probe failed, so a caller must not read `null` as `false`. The real install
+reads the same three numbers, which is why a preview that says it fits cannot be followed by a
+refusal.
 
 `driver` is `{ installed, max_cuda, required, adequate }`, from `nvidia-smi` and the
 embedded `driver_cuda_map`. `adequate` is `false` only when both sides are known and the

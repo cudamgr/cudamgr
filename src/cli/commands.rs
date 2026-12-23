@@ -2143,6 +2143,59 @@ impl DoctorHandler {
     }
 }
 
+/// What an install needs and what the volume has, measured once.
+///
+/// The preview printed what would be downloaded and stopped, while the space check ran one
+/// branch later on the real install: so `--dry-run`, the one command a person runs before
+/// spending a multi-gigabyte download, could not answer whether the bytes would fit. Both
+/// branches now read this. A preview that says an install fits, followed by an install that
+/// refuses it, is the failure this struct exists to make impossible.
+struct SpaceCheck {
+    needed: u64,
+    /// `None` when the probe failed. A failure to look is not a full disk.
+    storage: Option<crate::system::StorageInfo>,
+}
+
+impl SpaceCheck {
+    fn for_plan(plan: &crate::install::InstallationPlan) -> Option<Self> {
+        let download = plan.download_size?;
+        // The volume, not the tree: "25.0 GB available for ~/.cudamgr" is a disk, while
+        // "~/.cudamgr/versions/12.6.3" repeats the Location line one row above it. A tree
+        // outside the state root keeps its own path, because then the two really differ.
+        let root = crate::system::StorageInfo::reported_path();
+        let volume = if plan.install_path.starts_with(&root) {
+            root
+        } else {
+            plan.install_path.clone()
+        };
+        Some(Self {
+            // Extraction needs more room than the compressed archive: the same bytes,
+            // unpacked, plus working space.
+            needed: download.saturating_mul(3),
+            storage: crate::system::StorageInfo::detect(&volume).ok(),
+        })
+    }
+
+    fn fits(&self) -> Option<bool> {
+        self.storage
+            .as_ref()
+            .map(|storage| storage.has_room_for(self.needed))
+    }
+
+    fn line(&self) -> String {
+        let needed = crate::install::downloader::format_bytes(self.needed);
+        match &self.storage {
+            Some(storage) if !storage.has_room_for(self.needed) => format!(
+                "{}, need about {needed}. This install would be refused; free space or pick \
+                 another location.",
+                storage.available_line()
+            ),
+            Some(storage) => format!("{}, need about {needed}", storage.available_line()),
+            None => format!("unknown, need about {needed}"),
+        }
+    }
+}
+
 pub struct InstallHandler {
     args: InstallArgs,
 }
@@ -2243,6 +2296,12 @@ impl CommandHandler for InstallHandler {
             components: usize,
             download_bytes: Option<u64>,
             download_human: String,
+            /// Whether the volume has room for the download plus its extraction, from the same
+            /// measurement the refusal reads. `None` when the plan has no size or the probe
+            /// could not answer.
+            fits: Option<bool>,
+            needed_bytes: Option<u64>,
+            available_bytes: Option<u64>,
             /// What this install deletes with the old tree, if anything. A dry run names
             /// it too: a preview that hides a deletion is the bug this field exists for.
             removed_addon: Option<String>,
@@ -2258,6 +2317,9 @@ impl CommandHandler for InstallHandler {
         // their driver cannot run: `nvcc` compiled, and the first program died at runtime
         // with "CUDA driver version is insufficient". Detection is best effort and an
         // unknown driver is not a verdict, so this can only ever warn.
+        // Before anything is printed or emitted: both the preview and the install read it.
+        let space = SpaceCheck::for_plan(&plan);
+
         let driver_support = REGISTRY.driver_support(
             &plan.cuda_version,
             crate::system::driver::DriverInfo::detect()
@@ -2288,6 +2350,12 @@ impl CommandHandler for InstallHandler {
                     components: num_artifacts,
                     download_bytes: plan.download_size,
                     download_human: size_label.clone(),
+                    fits: space.as_ref().and_then(|check| check.fits()),
+                    needed_bytes: space.as_ref().map(|check| check.needed),
+                    available_bytes: space
+                        .as_ref()
+                        .and_then(|check| check.storage.as_ref())
+                        .map(|storage| storage.available_space_bytes),
                     removed_addon,
                     driver: driver_support.clone(),
                 },
@@ -2309,30 +2377,26 @@ impl CommandHandler for InstallHandler {
                 size_label, num_artifacts
             ),
         );
+        if let Some(check) = &space {
+            OutputFormatter::indent(1, &format!("Space      {}", check.line()));
+        }
 
         if self.args.dry_run {
             OutputFormatter::info("Dry run: nothing was downloaded.");
             return Ok(());
         }
 
-        // Refuse to start a multi-gigabyte download that cannot fit.
-        if let Some(required) = plan.download_size {
-            match crate::system::StorageInfo::detect(&plan.install_path) {
-                Ok(storage) => {
-                    // Extraction needs more room than the compressed archive:
-                    // the same bytes, unpacked, plus working space.
-                    let needed = required.saturating_mul(3);
-                    if !storage.has_room_for(needed) {
-                        return Err(CudaMgrError::Cli(format!(
-                            "Not enough free space at {}: need about {}, have {}. Free space or pick another location.",
-                            plan.install_path.display(),
-                            crate::install::downloader::format_bytes(needed),
-                            storage.format_space_info()
-                        )));
-                    }
-                }
-                Err(e) => {
-                    tracing::warn!("Could not check free space: {}", e);
+        // Refuse to start a multi-gigabyte download that cannot fit. The measurement is the
+        // one the plan printed above, so the preview and this refusal cannot disagree.
+        if let Some(check) = &space {
+            if check.fits() == Some(false) {
+                if let Some(storage) = &check.storage {
+                    return Err(CudaMgrError::Cli(format!(
+                        "Not enough free space at {}: need about {}, have {}. Free space or pick another location.",
+                        plan.install_path.display(),
+                        crate::install::downloader::format_bytes(check.needed),
+                        storage.format_space_info()
+                    )));
                 }
             }
         }
@@ -2392,6 +2456,12 @@ impl CommandHandler for InstallHandler {
                     components: num_artifacts,
                     download_bytes: plan.download_size,
                     download_human: size_label.clone(),
+                    fits: space.as_ref().and_then(|check| check.fits()),
+                    needed_bytes: space.as_ref().map(|check| check.needed),
+                    available_bytes: space
+                        .as_ref()
+                        .and_then(|check| check.storage.as_ref())
+                        .map(|storage| storage.available_space_bytes),
                     removed_addon,
                     driver: driver_support.clone(),
                 },

@@ -6,6 +6,36 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.79.0] - 2026-12-24
+
+**Objective:** Have `install --dry-run` answer whether the install fits, from the measurement the refusal reads, so the one command run before a multi-gigabyte download can say yes or no.
+
+### Added
+
+- **The install plan carries its space answer.** `install` and `install --dry-run` print a
+  `Space` line: the free space measured on the volume the toolkits go to, in the unit measured,
+  and the requirement, which is the download tripled for extraction. When the volume is short
+  the line says `This install would be refused`, and it says it in the preview rather than
+  after a download has started.
+- **`fits`, `needed_bytes` and `available_bytes` in the `install` document**, for both the dry
+  run and the real install, because the two emit one shape. `fits` is `false` only when both
+  sides are known, and `null` when the plan has no size or the probe failed.
+
+### Changed
+
+- **One measurement, two readers.** `SpaceCheck` is built once before either branch: the
+  preview prints it, and the refusal reads it instead of probing again. Before this, a preview
+  that said nothing and an install that refused could describe the same machine, and the dry
+  run could not answer the question it exists for.
+- **`docs/kb/json-schema.md`** documents the three fields and the `null` rule.
+
+### Added
+
+- **`tests/install_fit_test.rs`**, four tests over a manifest seeded into the cache the
+  offline fallback reads, with `CUDAMGR_MIRROR=https://mirror.invalid`: the `Space` line names
+  the volume and `9.0 MB`, the preview writes no version or downloads directory, a plan with a
+  2 TB requirement says it would be refused, and the document carries the same three facts.
+
 ## [0.78.0] - 2026-12-24
 
 **Objective:** Stop `doctor` calling a machine incompatible for having less than six gigabytes free when it is not installing anything.
