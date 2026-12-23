@@ -60,6 +60,7 @@ The ten releases below are one arc: three commands a person runs when something 
 | 0.59.0 | Answer a whole build log instead of one message: name each failure it recognises, with the line it came from, and quote the rest | `a_log_with_two_failures_names_both_by_line`, over a log with an architecture refusal on line 3 and an undefined reference on line 8 |
 | 0.60.0 | Have `doctor` say which toolkit on this machine the driver cannot run, so an `apt` user gets that answer without `verify --all --include-system` | `a_detected_toolkit_the_driver_cannot_run_says_so` and `the_note_is_earned_twice`, against a stub `nvidia-smi` |
 | 0.61.0 | Warn at the moment of selection, when the version a person has just picked cannot run on this machine's driver | `selecting_a_version_the_driver_cannot_run_says_so` and `an_unreadable_driver_makes_no_claim`, against a stub `nvidia-smi` |
+| 0.62.0 | Stop `gc` from deleting a partial download that a resume would have used, and say how much it would have saved | `yes_removes_the_orphans_and_keeps_the_registered_tree`, which now asserts the partial survives and `--include-partials` takes it |
 
 ## Planned
 
@@ -69,7 +70,8 @@ An item leaves this table by shipping, not by being reworded.
 
 | Version | Objective | Done when |
 |---|---|---|
-| 0.62.0 | Stop `gc` from deleting a partial download that a resume would have used, and say how much it would have saved | `tests/gc_resume_test.rs`: a `.part` file survives a plain run with the reason on screen, and `--yes` removes it |
+| 0.63.0 | Refuse a version whose manifest has no entry for this platform, and name the platforms it does have | `tests/platform_gap_test.rs`: a manifest with only `linux-x86_64` on a `linux-sbsa` machine names both |
+| 0.64.0 | Reclaim the archives a finished install left beside the tree, once that install has been verified | `tests/gc_archives_test.rs`: the archives go, a tree with no marker keeps them, and the freed space is named |
 | 0.63.0 | Refuse a version whose manifest has no entry for this platform, and name the platforms it does have | `tests/platform_gap_test.rs`: a manifest with only `linux-x86_64` on a `linux-sbsa` machine names both |
 
 Two things are deliberately not on this list. A macOS build, because CUDA left macOS after

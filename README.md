@@ -158,7 +158,7 @@ write, it says so and points at `install.sh`.
 | `cudamgr download <version>...` | Fetch redistributables ahead of time; a later `install` uses them instead of downloading again |
 | `cudamgr uninstall <version>` | Remove a version |
 | `cudamgr adopt <version>` | Register a tree the registry lost, after verifying it, without downloading anything |
-| `cudamgr gc [--yes]` | Reclaim disk from trees and partial downloads no registry entry claims. Reports unless `--yes` |
+| `cudamgr gc [--yes]` | Reclaim disk from trees no registry entry claims. Reports unless `--yes`, and keeps partial downloads because a resume continues from them (`--include-partials` deletes those too) |
 
 ### Environment
 

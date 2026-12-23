@@ -415,8 +415,8 @@ so a valid run broke the pipe.
 
 ### `gc`
 
-`{ dry_run, removed, orphans: [..], partials: [..], skipped_in_use, reclaimed_bytes,
-reclaimed_human, failed }`, where each item is `{ version, path, bytes }`. For `partials`,
+`{ dry_run, removed, orphans: [..], partials: [..], partials_kept, skipped_in_use,
+reclaimed_bytes, reclaimed_human, failed }`, where each item is `{ version, path, bytes }`. For `partials`,
 `version` is the file's path inside `<root>/downloads` (`11.8.0/cuda_cublas-...tar.xz.part`),
 because a partial download has no version of its own and two versions can hold a file with
 the same name. Before 0.22.0 it was the bare file name, and only files directly in
@@ -424,7 +424,13 @@ the same name. Before 0.22.0 it was the bare file name, and only files directly 
 
 `removed` is true only when the run deleted something, which requires `--yes` and no
 `--dry-run`; `reclaimed_bytes` stays `0` until then, so a report and a deletion are
-distinguishable without reading prose. `skipped_in_use` names the trees another cudamgr had
+distinguishable without reading prose.
+
+`partials_kept` (0.62.0) says whether the `.part` files were left in place. They are, unless
+`--include-partials` was passed, because the downloader resumes from them: a `.part` is most of
+a three gigabyte transfer rather than debris, and `--yes` reclaiming it silently was this
+command deleting the work that the next `download` would have finished. `reclaimed_bytes`
+counts only what was actually deleted, so a kept partial is not in it. `skipped_in_use` names the trees another cudamgr had
 locked. `failed` holds the deletions that were refused or errored, which is how a script
 tells "nothing to do" from "something went wrong".
 

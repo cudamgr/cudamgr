@@ -6,6 +6,32 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.62.0] - 2026-12-23
+
+**Objective:** Stop `gc` from deleting a partial download that a resume would have used, and say how much it would have saved.
+
+### Changed
+
+- **`gc --yes` keeps partial downloads.** Since 0.3.0 a transfer streams into `<file>.part`
+  and only renames on a digest match, which makes a `.part` the place the next `download`
+  continues from. `gc --yes` deleted them anyway, so the command whose job is tidying up threw
+  away the gigabytes that resume was holding, often right after the failure that made someone
+  reach for `gc`. The trees are still reclaimed; the partials stay, and the run says why.
+- **`--include-partials` deletes them**, and needs `--yes`, because it is the destructive half
+  of a command that already refuses to destroy without a flag.
+
+### Added
+
+- **`partials_kept` in `gc --json`**, so a script can tell a run that left a resumable file
+  from one that deleted it, and `reclaimed_bytes` counts only what actually went.
+- **The report says what a partial is for**: `(partial download, 2.9 MB, kept: a later
+  download resumes from it)`, and the footer names both steps rather than only `--yes`.
+
+### Fixed
+
+- **Two `gc` tests asserted the old behaviour.** They now assert the contract: a tree goes,
+  a `.part` stays, and the second run with `--include-partials` takes it.
+
 ## [0.61.0] - 2026-12-23
 
 **Objective:** Warn at the moment of selection, when the version a person has just picked cannot run on this machine's driver.

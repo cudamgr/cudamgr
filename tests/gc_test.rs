@@ -114,17 +114,33 @@ fn yes_removes_the_orphans_and_keeps_the_registered_tree() {
     let orphan = sandbox.tree("13.5.1", 4096);
     sandbox.partial("cuda_cudart.tar.xz.part", 2048);
 
+    // `--yes` removes the trees and leaves the partial download, because that file is
+    // where a resume continues. Deleting gigabytes that the downloader would have used is
+    // the one thing this command should not do by default.
     let document = data(&sandbox.run(&["gc", "--yes", "--json"]));
     assert_eq!(document["removed"], true);
-    assert_eq!(document["reclaimed_bytes"], 4096 + 2048);
+    assert_eq!(document["reclaimed_bytes"], 4096);
+    assert_eq!(document["partials_kept"], true, "{document}");
 
     assert!(!orphan.exists(), "an unregistered tree is reclaimed");
+    assert!(
+        sandbox
+            .root()
+            .join("downloads/cuda_cudart.tar.xz.part")
+            .is_file(),
+        "a partial download survives --yes: it is what a resume continues from"
+    );
+
+    // And the second step removes it, on request.
+    let document = data(&sandbox.run(&["gc", "--yes", "--include-partials", "--json"]));
+    assert_eq!(document["reclaimed_bytes"], 2048, "{document}");
+    assert_eq!(document["partials_kept"], false, "{document}");
     assert!(
         !sandbox
             .root()
             .join("downloads/cuda_cudart.tar.xz.part")
             .exists(),
-        "a partial download is reclaimed"
+        "the partial is removed when it is named"
     );
     assert!(
         kept.join("bin/nvcc").is_file(),
@@ -212,8 +228,19 @@ fn a_partial_download_one_directory_down_is_still_found() {
     assert!(part.is_file(), "reporting is not removing");
 
     let document = data(&sandbox.run(&["gc", "--yes", "--json"]));
+    assert_eq!(
+        document["reclaimed_bytes"], 0,
+        "nothing was removed: {document}"
+    );
+    assert_eq!(document["partials_kept"], true, "{document}");
+    assert!(part.is_file(), "a resumable partial is kept by default");
+
+    let document = data(&sandbox.run(&["gc", "--yes", "--include-partials", "--json"]));
     assert_eq!(document["reclaimed_bytes"], 4096);
-    assert!(!part.exists(), "the nested partial is reclaimed");
+    assert!(
+        !part.exists(),
+        "the nested partial is reclaimed when it is asked for"
+    );
     assert!(
         !version_dir.exists(),
         "and the empty version directory goes with it"

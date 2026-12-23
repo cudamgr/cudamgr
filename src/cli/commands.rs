@@ -687,6 +687,11 @@ pub struct GcArgs {
     /// Remove without asking. Without it this command only reports.
     #[arg(short, long)]
     pub yes: bool,
+
+    /// Also delete partial downloads. They are kept by default, because the downloader
+    /// resumes from them and a `.part` can be most of a three gigabyte transfer.
+    #[arg(long, requires = "yes")]
+    pub include_partials: bool,
 }
 
 #[derive(clap::Args)]
@@ -916,6 +921,11 @@ impl CommandHandler for GcHandler {
         // terminal: deleting gigabytes from a command whose whole input is "gc" would
         // be the least forgiving interface in this tool.
         let removing = self.args.yes && !self.args.dry_run;
+        // Kept by default, and the reason is the downloader's own promise: a `.part` is
+        // where a resume continues from, so deleting one throws away the gigabytes it
+        // holds. Since 0.3.0 the transfer streams into that file and only renames on a
+        // digest match, which makes a `.part` an asset rather than debris.
+        let remove_partials = removing && self.args.include_partials;
 
         let mut orphan_items = Vec::new();
         let mut partial_items = Vec::new();
@@ -956,7 +966,7 @@ impl CommandHandler for GcHandler {
 
         for (name, path) in partials {
             let bytes = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
-            if removing {
+            if remove_partials {
                 if let Err(error) = remove_partial(&path, &root.join("downloads")) {
                     failed.push(error);
                     continue;
@@ -980,6 +990,10 @@ impl CommandHandler for GcHandler {
                 removed: bool,
                 orphans: Vec<Reclaimable>,
                 partials: Vec<Reclaimable>,
+                /// Whether the partial downloads were left in place. They are, unless
+                /// `--include-partials` was passed, because the downloader resumes from
+                /// them and a `.part` can be most of a three gigabyte transfer.
+                partials_kept: bool,
                 skipped_in_use: Vec<String>,
                 reclaimed_bytes: u64,
                 reclaimed_human: String,
@@ -993,6 +1007,7 @@ impl CommandHandler for GcHandler {
                     removed: removing,
                     orphans: orphan_items,
                     partials: partial_items,
+                    partials_kept: !remove_partials,
                     skipped_in_use,
                     reclaimed_bytes: reclaimed,
                     reclaimed_human: crate::install::downloader::format_bytes(reclaimed),
@@ -1017,12 +1032,20 @@ impl CommandHandler for GcHandler {
         for item in &partial_items {
             // `version` is the path inside `downloads` for these, so printing
             // `path` as well would say the same thing twice on one line.
+            // The tail says what the bytes are for: a `.part` is where a resume
+            // continues, so this line is an offer rather than a bill.
+            let tail = if remove_partials {
+                "removed with --include-partials"
+            } else {
+                "kept: a later download resumes from it"
+            };
             OutputFormatter::indent(
                 1,
                 &format!(
-                    "{}  (partial download, {})",
+                    "{}  (partial download, {}, {})",
                     item.version,
-                    crate::install::downloader::format_bytes(item.bytes)
+                    crate::install::downloader::format_bytes(item.bytes),
+                    tail
                 ),
             );
         }
@@ -1055,7 +1078,20 @@ impl CommandHandler for GcHandler {
             OutputFormatter::warning(&format!("could not remove {}", error));
         }
         if !removing && (!orphan_items.is_empty() || !partial_items.is_empty()) {
-            OutputFormatter::indent(1, "nothing was removed; add --yes to remove these");
+            let hint = if partial_items.is_empty() {
+                "nothing was removed; add --yes to remove these"
+            } else {
+                "nothing was removed; --yes removes the unregistered trees and leaves the \
+                 partial downloads, which is what resumes them. Add --include-partials to \
+                 delete those too"
+            };
+            OutputFormatter::indent(1, hint);
+        }
+        if removing && !remove_partials && !partial_items.is_empty() {
+            OutputFormatter::info(
+                "Partial downloads were kept on purpose: each one is where a resume \
+                 continues. `--yes --include-partials` deletes them.",
+            );
         }
         Ok(())
     }
