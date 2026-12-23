@@ -3506,9 +3506,28 @@ impl ExplainHandler {
 impl CommandHandler for ExplainHandler {
     async fn execute(&self) -> CudaMgrResult<()> {
         let text = self.text()?;
-        let explanation = crate::install::verify::explain_compile_error(&text, None);
+        // This machine's driver and its ceiling, when both can be read. Detection is best
+        // effort: a container without `nvidia-smi` has neither, and the answer then names the
+        // command that will print them instead of inventing a number.
+        let driver = crate::system::driver::DriverInfo::detect()
+            .ok()
+            .flatten()
+            .and_then(|info| {
+                REGISTRY
+                    .get_max_cuda_version(&info.version)
+                    .map(|ceiling| (info.version, ceiling))
+            });
+        let explanation = crate::install::verify::explain_compile_error(
+            &text,
+            &crate::install::verify::ExplainContext {
+                host: None,
+                driver: driver
+                    .as_ref()
+                    .map(|(installed, ceiling)| (installed.as_str(), ceiling.as_str())),
+            },
+        );
         let kind = explanation.kind.tag();
-        let matched = explanation.kind != crate::install::verify::CompileFailure::Other;
+        let matched = explanation.kind != crate::install::verify::FailureKind::Other;
 
         if crate::cli::json::enabled() {
             // The window is absent rather than null when nvcc did not state one: a script

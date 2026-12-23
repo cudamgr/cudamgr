@@ -34,7 +34,7 @@ pub struct Check {
 /// second time, so the classification is made where the failure is, and the report
 /// carries it without changing the JSON.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CompileFailure {
+pub enum FailureKind {
     /// nvcc refuses the host compiler (too new, too old, wrong vendor).
     HostCompiler,
     /// The toolkit does not know this `-arch`, so it predates the GPU.
@@ -54,6 +54,10 @@ pub enum CompileFailure {
     /// before the link ones. Before 0.52.0 both were answered with "does not match a
     /// failure this version knows", which is a true sentence and a useless one.
     Linker,
+    /// The driver on this machine is older than the CUDA line the program was built
+    /// with, so the runtime refused to start. Said by `libcudart` at run time, not by
+    /// `nvcc` at build time: the build succeeded, often on another machine.
+    Driver,
     /// Anything else, including errors nobody has classified yet.
     Other,
 }
@@ -123,7 +127,7 @@ pub fn target_from(
 /// an error into `cudamgr explain` has neither, so the sentences here are the general
 /// ones: what the message means, and what to do about it.
 pub struct Explanation {
-    pub kind: CompileFailure,
+    pub kind: FailureKind,
     pub cause: &'static str,
     /// What to do about it. Owned, because the MSVC answer quotes the window nvcc stated
     /// inside its own error, and that window is different for every toolkit.
@@ -184,33 +188,66 @@ pub fn msvc_window(message: &str) -> Option<String> {
         .filter(|rest| rest.contains(" and "))
 }
 
-/// Turn an `nvcc` failure into a cause and a fix, using the same classification `verify`
-/// uses so the two cannot disagree about what a message means.
-pub fn explain_compile_error(message: &str, host: Option<&str>) -> Explanation {
+/// What this host can add to an answer, so a sentence can name its own numbers.
+///
+/// The driver is here for one reason: the runtime mismatch message names a limit and not a
+/// version, and the useful answer is this machine's ceiling, measured, rather than a list of
+/// CUDA releases. A container with no `nvidia-smi` has no ceiling to name, and the answer
+/// then says so instead of printing a number it did not read.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ExplainContext<'a> {
+    /// The host compiler's own version line, when one was found.
+    pub host: Option<&'a str>,
+    /// This machine's driver and the newest CUDA line it can run, when both were read.
+    pub driver: Option<(&'a str, &'a str)>,
+}
+
+/// Turn a failure into a cause and a fix, using the same classification `verify` uses so the
+/// two cannot disagree about what a message means.
+pub fn explain_compile_error(message: &str, context: &ExplainContext<'_>) -> Explanation {
     let kind = classify_compile_failure(message);
+    let host = context.host;
     let window = msvc_window(message);
     let fix = match kind {
-        CompileFailure::Architecture => "Install a newer CUDA, or drop --arch and let \
+        FailureKind::Architecture => "Install a newer CUDA, or drop --arch and let \
              cudamgr read the GPU with `cudamgr verify <version> --compile`. \
              `nvcc --list-gpu-arch` prints what this toolkit does know."
             .to_string(),
-        CompileFailure::HostCompiler => host_compiler_fix(
+        FailureKind::HostCompiler => host_compiler_fix(
             host_family(message),
             window.as_deref(),
             host,
             &gnu_reason(message),
         ),
-        CompileFailure::NoHostCompiler => if cfg!(windows) {
+        FailureKind::NoHostCompiler => if cfg!(windows) {
             "Open a Developer Command Prompt, or run vcvars64.bat, and try again."
         } else {
             "Install gcc or g++, or put the compiler you want on PATH."
         }
         .to_string(),
+        // The ceiling is this machine's, read from its driver, because the message the
+        // user pasted carries a limit and no numbers. When nothing could read the driver,
+        // the sentence names the command that will, rather than a guess.
+        FailureKind::Driver => match context.driver {
+            Some((installed, ceiling)) => format!(
+                "This machine runs driver {installed}, which can run CUDA up to {ceiling}. \
+                 Install a toolkit at or below that line (`cudamgr list --available` marks \
+                 each version, and `cudamgr install <version>` fetches one), or upgrade the \
+                 driver to raise the ceiling. Rebuilding the program against the toolkit \
+                 this driver can run is what makes it start; the toolkit it was built with \
+                 can stay installed for other machines."
+            ),
+            None => "Nothing on this host could read the driver version, so there is no \
+                     ceiling to quote here. `cudamgr doctor` prints the driver and the \
+                     newest CUDA it can run, and `cudamgr list --available` marks which \
+                     versions fit this machine."
+                .to_string(),
+        },
         // Measured, not guessed: the gcc line below is the one that linked and ran a real
         // `nvcc -c` object on CUDA 13.5.1, and the static line is the one that did the same
         // with libcudart_static. `-lstdc++ -lm` is not decoration: nvcc compiles as C++, so
         // a gcc link against its object fails on `__gxx_personality_v0` without them.
-        CompileFailure::Linker => if cfg!(windows) {
+        FailureKind::Linker => if cfg!(windows) {
             "Link with nvcc, which adds the runtime itself: `nvcc -o app.exe app.cu`. In a \
              Visual Studio project, add `cudart.lib` to the linker inputs and this \
              toolkit's `lib\\x64` to the library directories."
@@ -221,38 +258,44 @@ pub fn explain_compile_error(message: &str, host: Option<&str>) -> Explanation {
              `-lcudart_static` with `-lpthread -ldl -lrt` as well."
         }
         .to_string(),
-        CompileFailure::Other => "`cudamgr verify <version> --compile` reproduces it with \
+        FailureKind::Other => "`cudamgr verify <version> --compile` reproduces it with \
              the machine attached, and `cudamgr bugreport` collects what a maintainer needs."
             .to_string(),
     };
     Explanation {
         kind,
         cause: match kind {
-            CompileFailure::Architecture => {
+            FailureKind::Architecture => {
                 "nvcc does not know that architecture: the toolkit was released before the \
                  card it was asked for."
             }
-            CompileFailure::HostCompiler => {
+            FailureKind::HostCompiler => {
                 "nvcc reached the host compiler and refused it: it is outside the versions \
                  this toolkit accepts."
             }
-            CompileFailure::NoHostCompiler => {
+            FailureKind::NoHostCompiler => {
                 "nvcc found no host compiler to run, so nothing was compiled and the toolkit \
                  is not implicated."
             }
-            CompileFailure::Linker => {
+            FailureKind::Linker => {
                 "the source compiled and the link stage could not find the CUDA runtime: \
                  cudaMalloc is declared by the headers and defined in libcudart, which the \
                  linker was never given. This is not a damaged toolkit, and reinstalling it \
                  will not change the answer."
             }
-            CompileFailure::Other => {
+            FailureKind::Driver => {
+                "the program was built against a CUDA release newer than this machine's \
+                 driver can run, so the runtime refused to start. The build is fine and the \
+                 toolkit is fine; the driver is the limit, and it is reported at run time \
+                 because the program may have been built on another machine."
+            }
+            FailureKind::Other => {
                 "this does not match a failure this version knows, so it is quoted rather \
                  than diagnosed."
             }
         },
         fix,
-        window: if kind == CompileFailure::HostCompiler {
+        window: if kind == FailureKind::HostCompiler {
             window
         } else {
             None
@@ -349,7 +392,7 @@ pub struct VerifyReport {
     /// True when `--compile` was asked for and the compile succeeded.
     pub compiled: bool,
     /// Set only when the compile check ran and failed.
-    pub compile_failure: Option<CompileFailure>,
+    pub compile_failure: Option<FailureKind>,
     /// The `-arch` the compile was given, so the remedy can name it. Absent unless
     /// the compile check ran: a run that compiled nothing proved nothing about a card.
     pub compile_arch: Option<String>,
@@ -398,12 +441,12 @@ impl VerifyReport {
             // toolkit that predates Blackwell was answered with "install an older
             // g++", which would not have changed anything.
             return match self.compile_failure {
-                Some(CompileFailure::Architecture) => format!(
+                Some(FailureKind::Architecture) => format!(
                     "{} does not know {}. The toolkit is older than that architecture, so a newer CUDA is the fix; the host compiler is not involved. Drop --arch to test the GPU this machine actually has.",
                     self.version,
                     self.compile_arch.as_deref().unwrap_or("that -arch")
                 ),
-                Some(CompileFailure::NoHostCompiler) => format!(
+                Some(FailureKind::NoHostCompiler) => format!(
                     "The toolkit is installed and its files are present, but nvcc found no host compiler to run, so nothing was compiled. {}. Reinstalling {} will not help.",
                     if cfg!(windows) {
                         "Open a Developer Command Prompt, or run vcvars64.bat, and try again"
@@ -412,14 +455,21 @@ impl VerifyReport {
                     },
                     self.version
                 ),
-                Some(CompileFailure::HostCompiler) => format!(
+                Some(FailureKind::HostCompiler) => format!(
                     "The toolkit is installed and its files are present. The host compiler is what failed, so a compiler this toolkit accepts (a Developer Prompt toolset on Windows, `-ccbin` with an older gcc on Linux) or a newer CUDA is the fix; reinstalling {} will not change either.",
                     self.version
                 ),
+                // Not reachable from this command: `verify` compiles, it does not run the
+                // program, so the driver can only fail the optional `driver` check.
+                Some(FailureKind::Driver) => "The program built and then could not start \
+                    because this machine's driver is older than the CUDA line it was built \
+                    against. `cudamgr doctor` prints both numbers; a newer driver or a build \
+                    against an older toolkit is the fix."
+                    .to_string(),
                 // The link stage could not resolve the runtime. nvcc passes its own library
                 // directory, so a compile this command ran ends here only when the tree's
                 // runtime is actually missing, which a reinstall repairs.
-                Some(CompileFailure::Linker) => format!(
+                Some(FailureKind::Linker) => format!(
                     "The toolkit compiled and then failed to link against its own runtime, so {}'s libcudart is missing from the tree. Reinstalling it restores it: `cudamgr install {} --force`.",
                     self.version, self.version
                 ),
@@ -555,8 +605,8 @@ fn host_compiler() -> Option<String> {
 /// `explain`; the only thing left here is the quote for a failure nothing recognises, which
 /// is the one case where the raw line is the most useful answer.
 fn explain_compile_failure(stderr: &str, host: Option<&str>) -> String {
-    let explanation = explain_compile_error(stderr, host);
-    if explanation.kind == CompileFailure::Other {
+    let explanation = explain_compile_error(stderr, &ExplainContext { host, driver: None });
+    if explanation.kind == FailureKind::Other {
         let first = stderr
             .lines()
             .find(|line| !line.trim().is_empty())
@@ -606,18 +656,19 @@ pub fn validate_arch(value: &str) -> Result<String, String> {
     Ok(trimmed.to_string())
 }
 
-impl CompileFailure {
+impl FailureKind {
     /// The name this failure carries in the `--json` document.
     ///
     /// A stable string rather than a Rust variant name, because a CI job greps this
     /// and a rename should not break it.
     pub fn tag(&self) -> &'static str {
         match self {
-            CompileFailure::HostCompiler => "host_compiler",
-            CompileFailure::Architecture => "architecture",
-            CompileFailure::NoHostCompiler => "no_host_compiler",
-            CompileFailure::Linker => "linker",
-            CompileFailure::Other => "other",
+            FailureKind::HostCompiler => "host_compiler",
+            FailureKind::Architecture => "architecture",
+            FailureKind::NoHostCompiler => "no_host_compiler",
+            FailureKind::Linker => "linker",
+            FailureKind::Driver => "driver",
+            FailureKind::Other => "other",
         }
     }
 }
@@ -629,18 +680,24 @@ impl CompileFailure {
 /// enough.
 pub use crate::system::toolkit_arch::{arch_key, supported_archs};
 
-/// Which kind of failure `nvcc` reported.
+/// What kind of failure a message describes, and the one vocabulary `verify` and `explain`
+/// share so the two cannot disagree about the same words.
+///
+/// It is called `FailureKind` rather than `CompileFailure` because one variant, [`Driver`],
+/// is not a compile failure at all: it is the runtime refusing to start on a driver older
+/// than the CUDA line the program was built with. `verify` never produces it, and `explain`
+/// does, which is the honest description of the two commands' questions.
 ///
 /// Two sentences cover almost everything, and both are quoted from nvcc's own
 /// output in the tests below. The architecture one is checked first because a
 /// toolkit too old for a GPU also tends to be too old for the host compiler, and the
 /// architecture is the fact the user asked about.
-fn classify_compile_failure(message: &str) -> CompileFailure {
+fn classify_compile_failure(message: &str) -> FailureKind {
     let lower = message.to_ascii_lowercase();
     if lower.contains("is not defined for option 'gpu-architecture'")
         || lower.contains("unsupported gpu architecture")
     {
-        return CompileFailure::Architecture;
+        return FailureKind::Architecture;
     }
     // "Cannot find compiler 'cl.exe' in PATH" on Windows, and "Failed to find
     // compilation tools" on Linux. Both mean nvcc never reached a compiler, which is a
@@ -649,7 +706,16 @@ fn classify_compile_failure(message: &str) -> CompileFailure {
         || lower.contains("failed to find compilation tools")
         || lower.contains("is not found in path")
     {
-        return CompileFailure::NoHostCompiler;
+        return FailureKind::NoHostCompiler;
+    }
+    // libcudart's own words when it cannot talk to the driver. Checked before the host
+    // compiler sentences because this message has nothing to do with the compiler: the
+    // build succeeded, maybe on a different machine.
+    if lower.contains("driver version is insufficient")
+        || lower.contains("cudaerrorinsufficientdriver")
+        || lower.contains("insufficient driver")
+    {
+        return FailureKind::Driver;
     }
     // GNU ld and MSVC's linker, in their own words. Checked before the host-compiler
     // sentences because the message can contain both: a link line built by a wrapper
@@ -657,7 +723,7 @@ fn classify_compile_failure(message: &str) -> CompileFailure {
     if (lower.contains("undefined reference to") && lower.contains("cuda"))
         || (lower.contains("unresolved external symbol") && lower.contains("cuda"))
     {
-        return CompileFailure::Linker;
+        return FailureKind::Linker;
     }
     if lower.contains("unsupported gnu version")
         || lower.contains("host compiler")
@@ -671,9 +737,9 @@ fn classify_compile_failure(message: &str) -> CompileFailure {
         || lower.contains("unsupported microsoft visual studio version")
         || lower.contains("unsupported host compiler version")
     {
-        return CompileFailure::HostCompiler;
+        return FailureKind::HostCompiler;
     }
-    CompileFailure::Other
+    FailureKind::Other
 }
 
 /// Compile a trivial kernel, which proves the compiler and headers agree.
@@ -687,7 +753,7 @@ fn compile_kernel(
     install_path: &Path,
     host_compiler: Option<&str>,
     arch: Option<&str>,
-) -> Result<u64, (String, CompileFailure)> {
+) -> Result<u64, (String, FailureKind)> {
     // Unique per call, not per process: two verify runs in one process (a test suite,
     // or a future parallel caller) would otherwise share a directory and delete each
     // other's source halfway through.
@@ -702,7 +768,7 @@ fn compile_kernel(
     std::fs::create_dir_all(&dir).map_err(|e| {
         (
             format!("could not create {}: {}", dir.display(), e),
-            CompileFailure::Other,
+            FailureKind::Other,
         )
     })?;
 
@@ -717,7 +783,7 @@ int main(void) { return 0; }
     .map_err(|e| {
         (
             format!("could not write the test source: {}", e),
-            CompileFailure::Other,
+            FailureKind::Other,
         )
     })?;
 
@@ -749,7 +815,7 @@ int main(void) { return 0; }
             if size == 0 {
                 Err((
                     "the compiler reported success but produced no binary".to_string(),
-                    CompileFailure::Other,
+                    FailureKind::Other,
                 ))
             } else {
                 Ok(size)
@@ -771,7 +837,7 @@ int main(void) { return 0; }
             cleanup(&dir);
             Err((
                 format!("could not run nvcc: {}", e),
-                CompileFailure::NoHostCompiler,
+                FailureKind::NoHostCompiler,
             ))
         }
     }
@@ -787,7 +853,7 @@ pub fn verify_tree(
     let arch = target.arch();
     let target_arch = target.target_arch();
     let mut checks: Vec<Check> = Vec::new();
-    let mut failure: Option<CompileFailure> = None;
+    let mut failure: Option<FailureKind> = None;
 
     checks.push(Check {
         name: "tree",
@@ -1056,14 +1122,15 @@ mod tests {
 
         for message in quoted {
             let from_verify = explain_compile_failure(message, host);
-            let from_explain = explain_compile_error(message, host);
+            let from_explain =
+                explain_compile_error(message, &ExplainContext { host, driver: None });
             assert_eq!(
                 from_verify, from_explain.fix,
                 "two answers for one message: {message}"
             );
             assert_ne!(
                 from_explain.kind,
-                CompileFailure::Other,
+                FailureKind::Other,
                 "the knowledge base quotes a message nothing classifies: {message}"
             );
             // Each one has to end in something a person can do.
@@ -1133,6 +1200,93 @@ are not supported! The nvcc flag '-allow-unsupported-compiler' can be used to ov
 
         assert!(message.contains("too new"), "{}", message);
         assert!(message.contains("gcc (GCC) 14.2.1"), "{}", message);
+    }
+
+    /// The runtime mismatch, in the words `libcudart` prints, with this machine's numbers in
+    /// the answer. The message contains no version, so the useful sentence is the driver that
+    /// is installed and the newest CUDA it can run.
+    #[test]
+    fn a_driver_that_is_too_old_names_the_ceiling_it_has() {
+        let explanation = explain_compile_error(
+            "CUDA error at main.cu:20 code=35(cudaErrorInsufficientDriver) \
+             \"cudaMalloc(&d_a, bytes)\"",
+            &ExplainContext {
+                host: None,
+                driver: Some(("580.65.06", "12.6")),
+            },
+        );
+
+        assert_eq!(explanation.kind, FailureKind::Driver);
+        assert_eq!(explanation.kind.tag(), "driver");
+        assert!(
+            explanation.fix.contains("580.65.06") && explanation.fix.contains("12.6"),
+            "{}",
+            explanation.fix
+        );
+        assert!(
+            explanation.fix.contains("cudamgr list --available"),
+            "the fix has to name the command that lists what fits: {}",
+            explanation.fix
+        );
+        assert!(
+            explanation.cause.contains("driver is the limit"),
+            "the cause has to say what is at fault: {}",
+            explanation.cause
+        );
+        assert!(
+            explanation.window.is_none(),
+            "a driver message states no MSVC window"
+        );
+    }
+
+    /// A container with no `nvidia-smi` has no ceiling, and the answer must not invent one.
+    #[test]
+    fn a_driver_that_cannot_be_read_is_not_guessed_at() {
+        let explanation = explain_compile_error(
+            "CUDA driver version is insufficient for CUDA runtime version",
+            &ExplainContext {
+                host: None,
+                driver: None,
+            },
+        );
+
+        assert_eq!(explanation.kind, FailureKind::Driver);
+        assert!(
+            explanation.fix.contains("Nothing on this host could read"),
+            "{}",
+            explanation.fix
+        );
+        assert!(
+            explanation.fix.contains("cudamgr doctor"),
+            "and it has to say where the number comes from: {}",
+            explanation.fix
+        );
+        assert!(
+            !explanation.fix.contains("can run CUDA up to"),
+            "a ceiling nothing read must not be printed: {}",
+            explanation.fix
+        );
+    }
+
+    /// The message is not the compiler's, so it must not be answered with compiler advice.
+    /// The classifier used to reach the host-compiler branch on any sentence with "host
+    /// compiler" in it, and this one mentions the driver only.
+    #[test]
+    fn the_driver_message_is_not_answered_with_a_compiler() {
+        let explanation = explain_compile_error(
+            "cudaErrorInsufficientDriver: CUDA driver version is insufficient",
+            &ExplainContext {
+                host: Some("gcc (GCC) 16.2.1"),
+                driver: None,
+            },
+        );
+
+        assert_eq!(explanation.kind, FailureKind::Driver);
+        assert!(
+            !explanation.fix.contains("vcvars64.bat") && !explanation.fix.contains("-ccbin"),
+            "no compiler fix belongs here: {}",
+            explanation.fix
+        );
     }
 
     #[test]
@@ -1226,15 +1380,12 @@ esac
 
         assert_eq!(
             classify_compile_failure(windows),
-            CompileFailure::NoHostCompiler
+            FailureKind::NoHostCompiler
         );
-        assert_eq!(
-            classify_compile_failure(linux),
-            CompileFailure::NoHostCompiler
-        );
+        assert_eq!(classify_compile_failure(linux), FailureKind::NoHostCompiler);
         assert_eq!(
             classify_compile_failure("cl.exe is not found in path"),
-            CompileFailure::NoHostCompiler
+            FailureKind::NoHostCompiler
         );
         assert_eq!(
             classify_compile_failure(windows).tag(),
@@ -1256,7 +1407,7 @@ esac
                 required: true,
             }],
             compiled: false,
-            compile_failure: Some(CompileFailure::NoHostCompiler),
+            compile_failure: Some(FailureKind::NoHostCompiler),
             compile_arch: None,
             target_arch: None,
         };
@@ -1577,17 +1728,17 @@ esac
             classify_compile_failure(
                 "nvcc failed: nvcc fatal   : Value 'sm_120' is not defined for option 'gpu-architecture'"
             ),
-            CompileFailure::Architecture
+            FailureKind::Architecture
         );
         assert_eq!(
             classify_compile_failure(
                 "g++ (GCC) 16.2.1 20260810 is too new for this toolkit (nvcc: unsupported GNU version! gcc versions later than 11 are not supported)."
             ),
-            CompileFailure::HostCompiler
+            FailureKind::HostCompiler
         );
         assert_eq!(
             classify_compile_failure("nvcc failed: something nobody has seen before"),
-            CompileFailure::Other
+            FailureKind::Other
         );
     }
 
@@ -1605,7 +1756,7 @@ esac
                 required: true,
             }],
             compiled: false,
-            compile_failure: Some(CompileFailure::Architecture),
+            compile_failure: Some(FailureKind::Architecture),
             compile_arch: Some("sm_120".to_string()),
             target_arch: None,
         };
@@ -1618,7 +1769,7 @@ esac
         );
 
         let host = VerifyReport {
-            compile_failure: Some(CompileFailure::HostCompiler),
+            compile_failure: Some(FailureKind::HostCompiler),
             ..base.clone()
         };
         // The host-compiler remedy cannot say "older g++" any more: since 0.43.0 this
@@ -1633,7 +1784,7 @@ esac
         assert!(host.remedy().contains("-ccbin"), "{}", host.remedy());
 
         let other = VerifyReport {
-            compile_failure: Some(CompileFailure::Other),
+            compile_failure: Some(FailureKind::Other),
             ..base
         };
         assert!(
@@ -1793,7 +1944,7 @@ esac
             compiled: false,
             // The classification is what picks the sentence now, so the fixture has
             // to say which failure it is modelling instead of relying on a default.
-            compile_failure: Some(CompileFailure::HostCompiler),
+            compile_failure: Some(FailureKind::HostCompiler),
             compile_arch: None,
             target_arch: None,
         };

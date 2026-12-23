@@ -355,3 +355,66 @@ fn an_undefined_reference_outside_cuda_is_not_claimed() {
     assert_eq!(value["data"]["kind"], "other", "{stdout}");
     assert_eq!(value["data"]["matched"], false, "{stdout}");
 }
+
+/// The sentence a program prints when it was built for a newer driver than this machine has.
+///
+/// `explain` used to answer it with "does not match a failure this version knows", which is
+/// the one moment the command exists for and misses: the build succeeded, the toolkit is
+/// fine, and the failure is reported at run time because the binary may come from another
+/// machine.
+#[test]
+fn a_driver_that_is_too_old_gets_the_ceiling() {
+    let (stdout, stderr, ok) = run(&[
+        "explain",
+        "CUDA driver version is insufficient for CUDA runtime version",
+        "--json",
+    ]);
+
+    assert!(ok, "{stdout}{stderr}");
+    let value: serde_json::Value = serde_json::from_str(&stdout).expect("one document");
+    let data = &value["data"];
+    assert_eq!(data["kind"], "driver", "{stdout}");
+    assert_eq!(data["matched"], true, "{stdout}");
+
+    let cause = data["cause"].as_str().unwrap_or_default();
+    assert!(
+        cause.contains("driver is the limit"),
+        "the cause has to say what is at fault: {cause}"
+    );
+
+    // The fix either quotes this host's ceiling or says nothing could read it, and either
+    // way it names the command that answers the question. Both are correct answers on a CI
+    // container with no `nvidia-smi`, so the test reads the one it is on.
+    let fix = data["fix"].as_str().unwrap_or_default();
+    assert!(
+        fix.contains("cudamgr list --available"),
+        "the fix has to name what lists the versions that fit: {fix}"
+    );
+    assert!(
+        fix.contains("can run CUDA up to") || fix.contains("could read the driver"),
+        "the fix is either this machine's ceiling or the reason there is none: {fix}"
+    );
+    assert!(
+        !fix.contains("vcvars64.bat") && !fix.contains("-ccbin"),
+        "no compiler advice belongs in a driver answer: {fix}"
+    );
+}
+
+/// The prose path, which is what a person uses when they paste the line into a terminal.
+#[test]
+fn the_driver_answer_reads_as_a_sentence() {
+    let (stdout, stderr, ok) = run(&[
+        "explain",
+        "CUDA error: CUDA driver version is insufficient for CUDA runtime version",
+    ]);
+
+    assert!(ok, "{stdout}{stderr}");
+    assert!(
+        stdout.contains("classified as driver"),
+        "the reader has to be told what it was classified as: {stdout}"
+    );
+    assert!(
+        stdout.contains("cause:") && stdout.contains("fix:"),
+        "both halves are the answer: {stdout}"
+    );
+}

@@ -178,6 +178,7 @@ driver in a container at all.
 | `list` warns that directories are "not in the registry" | Trees nothing claims, usually after a killed install | `cudamgr adopt <version>` to keep one, or `cudamgr gc --yes` to reclaim the space |
 | `verify` prints `ok: true, runnable: false` | The tree is fine; this machine's driver is older than that CUDA line needs | `cudamgr list --available`, then install a version at or below the driver ceiling |
 | `undefined reference to 'cudaMalloc'` at the link step | The compile step found the headers; the link step was never given the runtime, which is what building a `.cu` file with `gcc` does | `cudamgr explain "<the message>"`; link with `nvcc -o app app.cu`, or add `-L"$CUDA_HOME/lib64" -lcudart` to a gcc link |
+| `CUDA driver version is insufficient for CUDA runtime version` | The binary was built for a newer CUDA line than this driver can run. Nothing is broken and nothing needs reinstalling | `cudamgr explain "<the message>"` prints this driver's ceiling; `cudamgr list --available` marks the versions that fit |
 | A program compiles and then fails with a symbol or driver error naming no version | It loaded a `libcudart` from a system CUDA earlier in `LD_LIBRARY_PATH` | `cudamgr doctor` names the library that loads; put `eval "$(cudamgr env)"` after the system CUDA lines |
 
 ## 9. Keep it current, and undo it

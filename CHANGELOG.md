@@ -6,6 +6,31 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.55.0] - 2026-12-23
+
+**Objective:** Explain the runtime mismatch a program hits after a driver change, instead of leaving `CUDA driver version is insufficient for CUDA runtime version` unexplained.
+
+### Added
+
+- **`explain` answers the driver mismatch, with this machine's numbers.** The message names
+  a limit and no version, so the answer quotes the driver that is installed and the newest
+  CUDA line it can run, read from `nvidia-smi` and the same table `doctor` uses:
+  `This machine runs driver 620.85.02, which can run CUDA up to 13.5`. It is the one runtime
+  failure a person meets after a successful build, and until now it was answered with "does
+  not match a failure this version knows".
+- **Nothing is read is said, not guessed.** A container with no `nvidia-smi` has no ceiling,
+  so the sentence names the command that prints one instead of inventing a number, and a test
+  holds it: no "can run CUDA up to" appears when nothing read the driver.
+- **`driver` is its own kind**, because it is not a compile failure: the build succeeded,
+  often on another machine, and the program failed at run time. `verify` never produces it
+  and the schema page says so.
+
+### Changed
+
+- **`FailureKind` is the name of the vocabulary.** It was `CompileFailure`, which would have
+  been a lie for `driver`: `explain` answers run-time failures too, and `verify` consumes the
+  same classification for its compile check. Tags are unchanged, so no document moved.
+
 ## [0.54.0] - 2026-12-23
 
 **Objective:** Hold the landing page's version labels to the crate, so the site cannot describe an older build than the one that ships.
