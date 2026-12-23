@@ -161,7 +161,32 @@ impl Sandbox {
         std::fs::create_dir_all(root.join("home")).expect("home");
         let sandbox = Self { root };
         sandbox.toolkit("12.6.3");
+        // A toolkit cudamgr did not install, found through `CUDA_HOME`. It is what makes
+        // `verify --all` carry a `skipped` entry, and the page documents the shape of that
+        // entry. Without it the array is empty on a CI runner with no distro CUDA, the
+        // nested field names never appear, and the guard quietly checked less than it says.
+        sandbox.system_toolkit("11.8");
         sandbox
+    }
+
+    fn system(&self) -> PathBuf {
+        self.root.join("system/11.8")
+    }
+
+    fn system_toolkit(&self, version: &str) {
+        let tree = self.root.join("system").join(version);
+        std::fs::create_dir_all(tree.join("bin")).expect("bin");
+        std::fs::create_dir_all(tree.join("include")).expect("include");
+        std::fs::create_dir_all(tree.join("lib64")).expect("lib64");
+        std::fs::write(tree.join("include/cuda.h"), "// header").expect("header");
+        std::fs::write(tree.join("lib64/libcudart.so"), "// runtime").expect("runtime");
+        let (major, minor) = version.split_once('.').unwrap_or((version, "0"));
+        write_executable(
+            &tree.join("bin/nvcc"),
+            &format!(
+                "#!/bin/sh\ncase \"$1\" in\n  --version) echo 'Cuda compilation tools, release {major}.{minor}, V{major}.{minor}.0' ;;\n  --list-gpu-arch) echo 'compute_70' ;;\nesac\n"
+            ),
+        );
     }
 
     fn home(&self) -> PathBuf {
@@ -197,6 +222,7 @@ impl Sandbox {
             .env("HOME", self.home())
             .env("XDG_DATA_HOME", self.root.join("data"))
             .env("PATH", "")
+            .env("CUDA_HOME", self.system())
             .env_remove("CUDAMGR_JSON");
         if let Some(text) = stdin {
             use std::io::Write;
@@ -301,6 +327,19 @@ fn every_documented_field_is_one_the_binary_prints() {
             assert!(
                 has_key(&document, &field),
                 "`{field}` is documented for `{command}` and is not in its document: {document}"
+            );
+        }
+        if command == "verify --all" {
+            // Ours, by path: a runner that happens to have `/opt/cuda` must not be what
+            // makes this pass, or the test measures a different machine each time.
+            let ours = sandbox.system().display().to_string();
+            let found = document["skipped"]
+                .as_array()
+                .is_some_and(|list| list.iter().any(|entry| entry["path"] == ours.as_str()));
+            assert!(
+                found,
+                "the fixture has to give this command a skipped toolkit at {ours}, or the \
+                 nested shape is never checked: {document}"
             );
         }
         checked += 1;
