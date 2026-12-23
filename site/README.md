@@ -15,8 +15,12 @@ the mobile menu and pausing the demo.
 
 The screenshots and the demo are **not copied here**. The page references:
 
-- `../assets/demo/switch.gif` (1280×720, 20.6 s loop), the hero product shot, not lazy-loaded
-- `../assets/gallery/01-doctor.png` … `04-install.png` (1270×760), the four gallery frames
+- `../assets/demo/switch.gif` (1180×470, 503 frames, 20 s loop), the hero product shot, not
+  lazy-loaded. The terminal inside it ends at x=822, so the last 358 pixels are empty dark:
+  `.demo-stage` is 900/470 and anchors the image left, which keeps every line whole and
+  drops only that margin. A 16/9 stage cropped 15% off each side and every line lost its
+  left edge, which is what a reader saw before 23 December 2026.
+- `../assets/gallery/01-doctor.png` … `06-json.png` (1270×760), the six gallery frames
 
 so the page must be served from a directory whose sibling is `assets/`.
 

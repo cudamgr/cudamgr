@@ -210,8 +210,13 @@
     padding:5px 8px;font:600 9px/1 var(--mono);letter-spacing:.12em;text-transform:uppercase;
   }
   .demo-toggle:hover{background:var(--ink);color:#fff;border-color:var(--ink)}
-  .demo-stage{position:relative;aspect-ratio:16/9;border:1px solid var(--line-strong);background:var(--dark);overflow:hidden}
-  .demo-stage img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+  /* The capture is 1180x470 and the terminal inside it ends at x=822, so the last 358
+     pixels are empty dark. The old stage was 16/9 with a centred `cover`, which cropped
+     15% off each side: every line lost its left edge and started mid word. The stage is
+     now 900x470 anchored left, which keeps the terminal whole and drops only the empty
+     right margin. */
+  .demo-stage{position:relative;aspect-ratio:900/470;border:1px solid var(--line-strong);background:var(--dark);overflow:hidden}
+  .demo-stage img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:left center}
 
   .spec{
     display:flex;flex-wrap:wrap;align-items:center;margin:28px 0 0;padding:9px 14px;
@@ -376,6 +381,13 @@
     .problems{grid-template-columns:repeat(2,minmax(0,1fr))}
   }
   @media (max-width:720px){
+    /* A 1180px terminal squeezed into 340px is unreadable, and the same commands are in
+       the code block above it, so on a phone the figure is noise. The demo stays, with
+       the capture at a width a person can read, swiped sideways. */
+    .fcard figure,.shot{display:none}
+    .demo-stage{aspect-ratio:auto;overflow-x:auto;overscroll-behavior-x:contain}
+    .demo-stage img{position:static;display:block;width:680px;height:355px;max-width:none;
+      object-fit:cover;object-position:left center}
     .hero{padding-top:40px}
     .section{padding:48px 0}
     .ledger thead{display:none}
@@ -479,7 +491,7 @@
         </a>
         <a class="btn btn--ghost" href="https://github.com/cudamgr/cudamgr">View on GitHub</a>
       </div>
-      <p class="meta"><span>0.6</span><span>Windows + Linux</span><span>No root</span></p>
+      <p class="meta"><span>0.46</span><span>Windows + Linux</span><span>No root</span></p>
 
       <div class="cmdbox" role="group" aria-label="Install CudaMgr">
         <div class="cmdrow">
@@ -778,7 +790,7 @@
   <section class="section" id="limits" aria-labelledby="limits-title">
     <div class="wrap">
       <p class="kicker"><span class="dot" aria-hidden="true"></span>Honest limits</p>
-      <h2 id="limits-title"><span class="line">What 0.6</span> <span class="line">does not do yet</span></h2>
+      <h2 id="limits-title"><span class="line">What 0.46</span> <span class="line">does not do yet</span></h2>
       <p class="section-sub">The edges of the current release, stated plainly.</p>
 
       <div class="limits">
