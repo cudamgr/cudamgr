@@ -748,30 +748,7 @@ struct KeptArchive {
     reason: String,
 }
 
-/// Bytes a tree occupies, without following symlinks out of it.
-///
-/// A link is counted as nothing: the target is either inside the tree, where the walk
-/// already counted it, or outside, where it is not ours to reclaim.
-fn tree_bytes(path: &Path) -> u64 {
-    let Ok(entries) = std::fs::read_dir(path) else {
-        return 0;
-    };
-    let mut total = 0;
-    for entry in entries.filter_map(|entry| entry.ok()) {
-        let Ok(kind) = entry.file_type() else {
-            continue;
-        };
-        if kind.is_symlink() {
-            continue;
-        }
-        if kind.is_dir() {
-            total += tree_bytes(&entry.path());
-        } else if let Ok(metadata) = entry.metadata() {
-            total += metadata.len();
-        }
-    }
-    total
-}
+use crate::fsutil::tree_bytes;
 
 /// Partial downloads under the state root: a `.part` no live process is appending to.
 ///
@@ -1644,7 +1621,7 @@ impl CommandHandler for DoctorHandler {
             println!("{}", report);
         } else {
             // In normal mode, show a summary
-            Self::display_summary(&report);
+            Self::display_summary(&report, installed.as_ref());
         }
 
         // Return success/failure based on compatibility status
@@ -1870,7 +1847,7 @@ impl DoctorHandler {
     }
 
     /// Display a summary of the system report
-    fn display_summary(report: &crate::system::SystemReport) {
+    fn display_summary(report: &crate::system::SystemReport, installed: Option<&VersionRegistry>) {
         println!("=== CUDA System Compatibility Summary ===\n");
 
         // Overall status
@@ -1978,15 +1955,55 @@ impl DoctorHandler {
         // is where an `apt` or runfile user's toolkit appears at all: it is not in the
         // registry, so the selected-toolkit line above says nothing about it, and the failure
         // it would produce arrives later as a run-time error from a program that built fine.
-        if !report.cuda_detection.installations.is_empty() {
+        // Every toolkit on the machine, and the disk each one takes.
+        //
+        // This block held only the trees the detection scan finds under `/usr/local` and
+        // its friends, so a toolkit cudamgr installed was missing from the one place a
+        // reader looks when the disk fills up. The size is the tree as it is on disk, not
+        // the number recorded at install time: that one is stale after any file is added or
+        // removed by hand, and one of the two answers has to be the truthful one.
+        let trees: Vec<(String, PathBuf)> = installed
+            .map(|registry| {
+                registry
+                    .versions
+                    .iter()
+                    .map(|info| (info.version.clone(), info.install_path.clone()))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let mut toolkits: Vec<(String, PathBuf, u64)> = Vec::new();
+        for installation in &report.cuda_detection.installations {
+            let size = if installation.size_bytes > 0 {
+                installation.size_bytes
+            } else {
+                tree_bytes(&installation.install_path)
+            };
+            toolkits.push((
+                installation.version.clone(),
+                installation.install_path.clone(),
+                size,
+            ));
+        }
+        for (version, path) in &trees {
+            let resolved = std::fs::canonicalize(path).unwrap_or_else(|_| path.clone());
+            let already_listed = toolkits.iter().any(|(_, known, _)| {
+                std::fs::canonicalize(known).unwrap_or_else(|_| known.clone()) == resolved
+            });
+            if already_listed {
+                continue;
+            }
+            toolkits.push((version.clone(), path.clone(), tree_bytes(path)));
+        }
+
+        if !toolkits.is_empty() {
             let driver = report
                 .system_info
                 .driver
                 .as_ref()
                 .map(|info| info.version.clone());
-            println!("\nExisting CUDA Installations:");
-            for installation in &report.cuda_detection.installations {
-                let support = REGISTRY.driver_support(&installation.version, driver.as_deref());
+            println!("\nCUDA toolkits on this machine:");
+            for (version, path, size) in &toolkits {
+                let support = REGISTRY.driver_support(version, driver.as_deref());
                 let note = if support.is_known_problem() {
                     format!(
                         " [this driver runs CUDA up to {}]",
@@ -1996,10 +2013,28 @@ impl DoctorHandler {
                     String::new()
                 };
                 println!(
-                    "  {} at {}{}",
-                    installation.version,
-                    installation.install_path.display(),
+                    "  {} at {} ({}){}",
+                    version,
+                    path.display(),
+                    crate::install::downloader::format_bytes(*size),
                     note
+                );
+            }
+        }
+
+        // The other half of the disk question: a finished install leaves its archives in
+        // `downloads/<version>/`, and until 0.64.0 nothing in `doctor` mentioned them.
+        if let Ok(root) = crate::config::cudamgr_root() {
+            let sets = crate::install::archives::install_archives(&root.join("downloads"), &trees);
+            let reclaimable: u64 = sets
+                .iter()
+                .filter(|set| set.is_reclaimable())
+                .map(|set| set.bytes)
+                .sum();
+            if reclaimable > 0 {
+                println!(
+                    "\nReclaimable:\n  {} in install archives no reinstall needs (cudamgr gc --yes --include-archives)",
+                    crate::install::downloader::format_bytes(reclaimable)
                 );
             }
         }

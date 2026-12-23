@@ -69,6 +69,33 @@ pub fn quarantine(path: &Path) -> Option<PathBuf> {
     Some(quarantined)
 }
 
+/// Bytes a tree occupies, without following symlinks out of it.
+///
+/// A link is counted as nothing: the target is either inside the tree, where the walk
+/// already counted it, or outside, where it is not ours to reclaim. Both `gc` and `doctor`
+/// ask this question about a toolkit directory, and they must answer it the same way, so
+/// there is one copy of the walk.
+pub fn tree_bytes(path: &Path) -> u64 {
+    let Ok(entries) = std::fs::read_dir(path) else {
+        return 0;
+    };
+    let mut total = 0;
+    for entry in entries.filter_map(|entry| entry.ok()) {
+        let Ok(kind) = entry.file_type() else {
+            continue;
+        };
+        if kind.is_symlink() {
+            continue;
+        }
+        if kind.is_dir() {
+            total += tree_bytes(&entry.path());
+        } else if let Ok(metadata) = entry.metadata() {
+            total += metadata.len();
+        }
+    }
+    total
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

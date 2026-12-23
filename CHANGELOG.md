@@ -6,6 +6,35 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.66.0] - 2026-12-23
+
+**Objective:** Have `doctor` say how much disk each installed toolkit takes, and how much of it is archives `gc` could reclaim.
+
+### Changed
+
+- **Every toolkit on the machine gets a row, with its size.** The block a reader looks at
+  when the disk fills up listed only the trees the detection scan finds under `/usr/local`
+  and its friends, so the toolkits cudamgr installed were missing from it. It is now the union
+  of what detection found and what the registry holds, deduplicated by resolved path, printed
+  as `12.6.3 at /home/you/.cudamgr/versions/12.6.3 (6.8 GB)`. Measured on the development
+  host: 13.5 at `/opt/cuda` (16.3 GB), 11.8.0 (481.8 MB) and 12.6.3 (6.8 GB).
+- **The number is the tree on disk, not the one recorded at install time.** A registry
+  `size_bytes` is stale the moment a file is added or removed by hand, and a disk question
+  with a stale answer is worse than no answer.
+- **The heading is `CUDA toolkits on this machine:`,** because the block is no longer only
+  about installations found in the usual places.
+
+### Added
+
+- **A `Reclaimable:` line** naming the install archives `gc --yes --include-archives` would
+  free, with the command. It is absent when every archive set belongs to an install that never
+  finished, which is the same rule `gc` uses.
+
+### Fixed
+
+- **`tree_bytes` lives in `src/fsutil.rs`**, one copy shared by `gc` and `doctor`, so the two
+  commands cannot disagree about how large a tree is.
+
 ## [0.65.0] - 2026-12-23
 
 **Objective:** Explain a missing CUDA header as an include path problem, instead of answering that the message is not recognised.

@@ -64,6 +64,7 @@ The ten releases below are one arc: three commands a person runs when something 
 | 0.63.0 | Say why a version has no build for this platform, instead of answering a Grace or Jetson user with "No redist manifest found" | `tests/platform_gap_test.rs`, and a cached manifest through `install` against an unreachable mirror: `linux-x86_64` named as the key looked for, `linux-sbsa` named as the one it lists |
 | 0.64.0 | Let `gc` see the archives a finished install leaves beside the tree, and take them only when asked | `tests/gc_archives_test.rs`, seven tests: reported and kept by default, taken by `--include-archives`, and kept when the tree has no marker |
 | 0.65.0 | Explain a missing CUDA header as an include path problem, instead of answering that the message is not recognised | `tests/explain_headers_test.rs`, six tests, plus the measured `g++` line on CUDA 13.5.1 and the `-I` that fixes it |
+| 0.66.0 | Have `doctor` say how much disk each installed toolkit takes, and how much of it is archives `gc` could reclaim | `tests/doctor_space_test.rs`: a registered tree the scan never finds, a size the registry gets wrong, and a marked archive set |
 
 ## Planned
 
@@ -73,7 +74,7 @@ An item leaves this table by shipping, not by being reworded.
 
 | Version | Objective | Done when |
 |---|---|---|
-| 0.66.0 | Have `doctor` say how much disk each installed toolkit takes, and how much of it is archives `gc` could reclaim | `tests/doctor_space_test.rs`: two trees of known size and a marked archive set, with both numbers named |
+| 0.67.0 | Let `doctor --json` carry each toolkit's disk use and the reclaimable archives, so a script does not parse the summary | `tests/doctor_json_space_test.rs`: the document names both tree sizes and the reclaimable bytes |
 
 Two things are deliberately not on this list. A macOS build, because CUDA left macOS after
 10.2 and NVIDIA publishes nothing modern for it. And a compiler of our own: `nvcc` is
