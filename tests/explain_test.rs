@@ -272,3 +272,79 @@ supported! The nvcc flag '-allow-unsupported-compiler' can be used to override."
         "GNU states a version, not a window: {stdout}"
     );
 }
+
+/// The linker error a hand-written build line produces, in GNU ld's words.
+///
+/// This is the first wall a person hits after the compile succeeds: the headers were
+/// found, the source built, and then `cudaMalloc` has no definition because the link step
+/// was never given the runtime. Before 0.52.0 it was answered with "does not match a
+/// failure this version knows", which names no cause and no command.
+#[test]
+fn a_missing_runtime_gets_the_link_line_answer() {
+    let (stdout, stderr, ok) = run(&[
+        "explain",
+        "/usr/bin/ld: /tmp/cc9Jk2.o: in function `main':\nmain.cu:(.text+0x15): undefined reference to `cudaMalloc'\ncollect2: error: ld returned 1 exit status",
+    ]);
+
+    assert!(ok, "{stdout}{stderr}");
+    assert!(
+        stdout.contains("could not find the CUDA runtime"),
+        "the cause names the runtime, not the compiler: {stdout}"
+    );
+    assert!(
+        stdout.contains("libcudart"),
+        "and the library that defines it: {stdout}"
+    );
+    assert!(
+        stdout.contains("nvcc -o app app.cu"),
+        "the fix is the command that links it: {stdout}"
+    );
+    assert!(
+        stdout.contains("-lcudart"),
+        "and the flag for a link that has to stay in gcc: {stdout}"
+    );
+    assert!(
+        stdout.contains("reinstalling it will not change the answer"),
+        "a healthy tree must not be sent to reinstall: {stdout}"
+    );
+    assert!(stdout.contains("classified as linker"), "{stdout}");
+}
+
+/// The same failure from MSVC's linker, which says it in its own words.
+#[test]
+fn the_msvc_linker_error_gets_the_same_kind() {
+    let (stdout, stderr, ok) = run(&[
+        "explain",
+        "main.obj : error LNK2019: unresolved external symbol cudaMalloc referenced in function main",
+        "--json",
+    ]);
+
+    assert!(ok, "{stdout}{stderr}");
+    let value: serde_json::Value = serde_json::from_str(&stdout).expect("one document");
+    let data = &value["data"];
+    assert_eq!(data["kind"], "linker", "{stdout}");
+    assert_eq!(data["matched"], true, "{stdout}");
+    let fix = data["fix"].as_str().unwrap_or_default();
+    if cfg!(windows) {
+        assert!(fix.contains("cudart.lib"), "{fix}");
+    } else {
+        assert!(fix.contains("-lcudart"), "{fix}");
+    }
+}
+
+/// An `undefined reference` that is not about CUDA stays unclassified: the classifier is
+/// allowed to say "not mine", and a false match here would send a user to the wrong
+/// answer with confidence.
+#[test]
+fn an_undefined_reference_outside_cuda_is_not_claimed() {
+    let (stdout, stderr, ok) = run(&[
+        "explain",
+        "main.c:(.text+0x15): undefined reference to `pthread_create'",
+        "--json",
+    ]);
+
+    assert!(ok, "{stdout}{stderr}");
+    let value: serde_json::Value = serde_json::from_str(&stdout).expect("one document");
+    assert_eq!(value["data"]["kind"], "other", "{stdout}");
+    assert_eq!(value["data"]["matched"], false, "{stdout}");
+}

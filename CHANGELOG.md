@@ -6,6 +6,28 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.52.0] - 2026-12-23
+
+**Objective:** Explain the linker error a hand-written compile line produces, instead of leaving `undefined reference to cudaMalloc` unexplained.
+
+### Added
+
+- **`explain` answers the link step.** `undefined reference to 'cudaMalloc'` from GNU ld
+  and `LNK2019: unresolved external symbol cudaMalloc` from MSVC's linker are now their own
+  kind, `linker`, with a cause that names `libcudart` and a fix that names the command. The
+  answer used to be "does not match a failure this version knows", which is true and
+  useless, and this is the wall a person hits after the compile succeeds: the headers were
+  found, the source built, and the link step was never given the runtime. Building a `.cu`
+  file with `gcc`, or a Makefile that copied the compile flags out of a build log and
+  stopped before the link ones, both end here.
+- **The fix is a measured line, not advice.** `gcc app.o -o app -L"$CUDA_HOME/lib64"
+  -lcudart -lstdc++ -lm` linked and ran a real `nvcc -c` object on 13.5.1 in this
+  repository's own check, and the static variant with `-lcudart_static -lpthread -ldl -lrt`
+  did the same. `-lstdc++ -lm` is in the sentence because nvcc compiles as C++ and the gcc
+  link fails on `__gxx_personality_v0` without them.
+- **`docs/first-run.md` has the row**, so the table someone reads in their first ten minutes
+  names `cudamgr explain` for the same message.
+
 ## [0.51.0] - 2026-12-23
 
 **Objective:** Health-check the toolkit the registry does not own, which is what an `apt` or NVIDIA-runfile user has.

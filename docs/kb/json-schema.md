@@ -443,10 +443,11 @@ The three optional fields are about the compile check, and all three are **absen
   the runner does not have. With no GPU and no `--arch` it is absent, and the `compile`
   detail says the kernel went to nvcc's default architecture.
 - `compile_failure` is the kind of failure, one of `host_compiler`, `architecture`,
-  `no_host_compiler` or `other`, so a job can tell "this toolkit predates the card" from
-  "this GCC is too new" from "there was no compiler to run" without matching prose. The
-  remedies are different sentences, and `no_host_compiler` is the one that names a
-  Developer Command Prompt on Windows.
+  `no_host_compiler`, `linker` or `other`, so a job can tell "this toolkit predates the
+  card" from "this GCC is too new" from "there was no compiler to run" without matching
+  prose. The remedies are different sentences, and `no_host_compiler` is the one that names
+  a Developer Command Prompt on Windows. `linker` (0.52.0) means the tree compiled and the
+  link step could not resolve the CUDA runtime, which a reinstall of that tree repairs.
 - `remedy` is that sentence, present only when the verdict is bad. It is in the document
   because JSON mode is read by people in CI logs, and the prose branch that prints it is
   the branch that does not run there.
@@ -454,8 +455,8 @@ The three optional fields are about the compile check, and all three are **absen
 ### `explain`
 
 `{ kind, matched, cause, fix, window? }`. `kind` is one of `architecture`,
-`host_compiler`, `no_host_compiler`, `other`, the same names `verify` uses, so a script can
-treat a pasted error and a real verification the same way. `matched` is false for `other`:
+`host_compiler`, `no_host_compiler`, `linker`, `other`, the same names `verify` uses, so a
+script can treat a pasted error and a real verification the same way. `matched` is false for `other`:
 the command then quotes the text and points at `bugreport`, rather than inventing a cause.
 
 `window` is the MSVC build range nvcc stated in the message it was given, `"19.20 and

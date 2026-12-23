@@ -45,6 +45,15 @@ pub enum CompileFailure {
     /// `PATH` inside a Developer Command Prompt. Telling them the tree is damaged sends
     /// them to reinstall a toolkit that is fine.
     NoHostCompiler,
+    /// The source compiled and the link stage could not find the CUDA runtime.
+    ///
+    /// This is not a compiler failure and not a damaged tree: `cudaMalloc` is declared by
+    /// the headers the compile step found, and defined in `libcudart`, which the link step
+    /// was never given. Building a `.cu` file with `gcc` instead of `nvcc` ends here, and
+    /// so does a Makefile that copied the compile flags out of a build log and stopped
+    /// before the link ones. Before 0.52.0 both were answered with "does not match a
+    /// failure this version knows", which is a true sentence and a useless one.
+    Linker,
     /// Anything else, including errors nobody has classified yet.
     Other,
 }
@@ -197,6 +206,21 @@ pub fn explain_compile_error(message: &str, host: Option<&str>) -> Explanation {
             "Install gcc or g++, or put the compiler you want on PATH."
         }
         .to_string(),
+        // Measured, not guessed: the gcc line below is the one that linked and ran a real
+        // `nvcc -c` object on CUDA 13.5.1, and the static line is the one that did the same
+        // with libcudart_static. `-lstdc++ -lm` is not decoration: nvcc compiles as C++, so
+        // a gcc link against its object fails on `__gxx_personality_v0` without them.
+        CompileFailure::Linker => if cfg!(windows) {
+            "Link with nvcc, which adds the runtime itself: `nvcc -o app.exe app.cu`. In a \
+             Visual Studio project, add `cudart.lib` to the linker inputs and this \
+             toolkit's `lib\\x64` to the library directories."
+        } else {
+            "Link with nvcc, which adds the runtime itself: `nvcc -o app app.cu`. If the \
+             link has to stay in gcc or clang, add what nvcc would have added: \
+             `-L\"$CUDA_HOME/lib64\" -lcudart -lstdc++ -lm`; for the static runtime, \
+             `-lcudart_static` with `-lpthread -ldl -lrt` as well."
+        }
+        .to_string(),
         CompileFailure::Other => "`cudamgr verify <version> --compile` reproduces it with \
              the machine attached, and `cudamgr bugreport` collects what a maintainer needs."
             .to_string(),
@@ -215,6 +239,12 @@ pub fn explain_compile_error(message: &str, host: Option<&str>) -> Explanation {
             CompileFailure::NoHostCompiler => {
                 "nvcc found no host compiler to run, so nothing was compiled and the toolkit \
                  is not implicated."
+            }
+            CompileFailure::Linker => {
+                "the source compiled and the link stage could not find the CUDA runtime: \
+                 cudaMalloc is declared by the headers and defined in libcudart, which the \
+                 linker was never given. This is not a damaged toolkit, and reinstalling it \
+                 will not change the answer."
             }
             CompileFailure::Other => {
                 "this does not match a failure this version knows, so it is quoted rather \
@@ -385,6 +415,13 @@ impl VerifyReport {
                 Some(CompileFailure::HostCompiler) => format!(
                     "The toolkit is installed and its files are present. The host compiler is what failed, so a compiler this toolkit accepts (a Developer Prompt toolset on Windows, `-ccbin` with an older gcc on Linux) or a newer CUDA is the fix; reinstalling {} will not change either.",
                     self.version
+                ),
+                // The link stage could not resolve the runtime. nvcc passes its own library
+                // directory, so a compile this command ran ends here only when the tree's
+                // runtime is actually missing, which a reinstall repairs.
+                Some(CompileFailure::Linker) => format!(
+                    "The toolkit compiled and then failed to link against its own runtime, so {}'s libcudart is missing from the tree. Reinstalling it restores it: `cudamgr install {} --force`.",
+                    self.version, self.version
                 ),
                 _ => "The toolkit is installed and its files are present, and the compile \
                       failed for a reason this command does not classify. The line above is \
@@ -579,6 +616,7 @@ impl CompileFailure {
             CompileFailure::HostCompiler => "host_compiler",
             CompileFailure::Architecture => "architecture",
             CompileFailure::NoHostCompiler => "no_host_compiler",
+            CompileFailure::Linker => "linker",
             CompileFailure::Other => "other",
         }
     }
@@ -612,6 +650,14 @@ fn classify_compile_failure(message: &str) -> CompileFailure {
         || lower.contains("is not found in path")
     {
         return CompileFailure::NoHostCompiler;
+    }
+    // GNU ld and MSVC's linker, in their own words. Checked before the host-compiler
+    // sentences because the message can contain both: a link line built by a wrapper
+    // script mentions gcc and then fails on the runtime.
+    if (lower.contains("undefined reference to") && lower.contains("cuda"))
+        || (lower.contains("unresolved external symbol") && lower.contains("cuda"))
+    {
+        return CompileFailure::Linker;
     }
     if lower.contains("unsupported gnu version")
         || lower.contains("host compiler")
@@ -993,7 +1039,8 @@ mod tests {
     /// holds that true if a second copy is ever added back.
     #[test]
     fn the_two_commands_read_every_quoted_message_the_same_way() {
-        // The four messages `docs/kb/toolchain-compatibility.md` quotes.
+        // The five messages `docs/kb/toolchain-compatibility.md` and `docs/first-run.md`
+        // quote.
         let quoted = [
             "nvcc fatal   : Cannot find compiler 'cl.exe' in PATH",
             "error: unsupported Microsoft Visual Studio version! Only the versions between \
@@ -1003,6 +1050,7 @@ mod tests {
              supported! The nvcc flag '-allow-unsupported-compiler' can be used to override.",
             "nvcc fatal   : Unsupported host compiler version. Please check the host compiler \
              version support.",
+            "main.cu:(.text+0x15): undefined reference to `cudaMalloc'",
         ];
         let host = Some("Microsoft (R) C/C++ Optimizing Compiler Version 19.52.37032 for x64");
 
@@ -1023,7 +1071,8 @@ mod tests {
                 from_verify.contains("vcvars64.bat")
                     || from_verify.contains("-ccbin")
                     || from_verify.contains("Developer Command Prompt")
-                    || from_verify.contains("gcc"),
+                    || from_verify.contains("gcc")
+                    || from_verify.contains("-lcudart"),
                 "no remedy in the answer for {message}: {from_verify}"
             );
         }
