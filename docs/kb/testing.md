@@ -263,6 +263,25 @@ The general rule those two share: a probe asserts what it thinks it is asserting
 when the fixture is exactly what a user has. A missing `mkdir`, or the wrong profile,
 turns a real answer into a confident wrong one.
 
+## A fixture must not be a file this process just wrote
+
+The arch and compile tests need a fake `nvcc`. Each one used to write a shell script and then
+execute it, and in a test process with a dozen threads that is a race: another test's `fork`
+can happen between the write and the exec, the child inherits this process's write handle on
+the file, and the exec fails with `Text file busy (os error 26)`. Measured on 2026-12-24: one
+full `cargo test --lib` run in twenty was red, on whichever arch test lost the race, and zero
+in forty runs of a single test alone.
+
+The first hypothesis was that the child never started or exited 127, and a retry went into
+`supported_archs`. It did not help, because both attempts land inside the same window. The
+retry was removed, and the failing assertion was changed to print the checks it did get, which
+is what surfaced the `exec` error.
+
+The fix is the fixture: one fake compiled once per process with `rustc`, with its behaviour in
+a `mode` file beside it, and every test pointing at it with a symlink. Nothing this process
+writes is ever the thing it executes. Twenty five consecutive runs are green, and
+`the_fake_nvcc_is_never_a_file_this_process_writes` holds the shape.
+
 ## `doctor`'s exit code is about the machine, not about whether it ran
 
 `doctor` exits non-zero on a host whose compatibility status is `Incompatible`, and a hosted

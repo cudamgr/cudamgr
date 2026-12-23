@@ -6,6 +6,32 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.73.0] - 2026-12-24
+
+**Objective:** Stop the arch fixtures from executing a file another thread may still be holding open, so the suite stops failing once in twenty parallel runs.
+
+### Fixed
+
+- **The test fixtures are one compiled stub, not a script per test.** A script has to be
+  written and then executed, and in a process with a dozen test threads another test can
+  `fork` between those two steps: the child inherits this process's write handle on the file,
+  and the `exec` then fails with `Text file busy (os error 26)`. Measured on 2026-12-24, that
+  made one full `cargo test --lib` run in twenty red, on whichever arch test lost the race.
+  Every fixture now points at one binary compiled once by `rustc`, with its behaviour in a
+  `mode` file beside it, so nothing this process writes is ever the thing it executes. Twenty
+  five consecutive runs are green.
+- **The failure was diagnosed, not guessed at.** The first hypothesis, that the child exited
+  127 or never started, led to a retry inside `supported_archs`; the retry was measured not to
+  help, because both attempts land inside the same window. It was removed rather than shipped,
+  and the failing assertion now prints the checks it did get, which is how the exec error
+  surfaced.
+
+### Added
+
+- **`the_fake_nvcc_is_never_a_file_this_process_writes`**, which holds the shape: a symlink to
+  the shared stub, never a script written for one test.
+- **`docs/kb/testing.md`** records the measurement, the discarded retry, and the rule.
+
 ## [0.72.0] - 2026-12-24
 
 **Objective:** Have `uninstall` say how much disk it freed, measured before the tree goes, so the number cannot be the registry's stale record.

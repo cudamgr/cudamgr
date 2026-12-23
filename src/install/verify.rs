@@ -1513,46 +1513,124 @@ are not supported! The nvcc flag '-allow-unsupported-compiler' can be used to ov
     /// honest about argument handling without needing a CUDA install.
     #[cfg(unix)]
     fn fake_nvcc(dir: &Path, works: bool) {
-        use std::os::unix::fs::PermissionsExt;
-        let path = dir.join("bin").join("nvcc");
-        let body = if works {
-            r#"#!/bin/sh
-case "$1" in
-  --version) echo "Cuda compilation tools, release 12.6, V12.6.85" ;;
-  *) out=""; prev=""
-     for a in "$@"; do
-       if [ "$prev" = "-o" ]; then out="$a"; fi
-       prev="$a"
-     done
-     printf 'binary' > "$out" ;;
-esac
-"#
-        } else {
-            "#!/bin/sh\necho 'nvcc: not runnable here' >&2\nexit 1\n"
-        };
-        std::fs::write(&path, body).expect("write fake nvcc");
-        let mut perms = std::fs::metadata(&path).expect("stat").permissions();
-        perms.set_mode(0o755);
-        std::fs::set_permissions(&path, perms).expect("chmod");
+        install_fake_nvcc(dir, if works { "ok" } else { "broken" }, &[]);
     }
 
     /// A fake `nvcc` that publishes a list and answers `--version`, which is all the
     /// arch check needs: no host compiler, no GPU, no toolkit.
     #[cfg(unix)]
     fn fake_nvcc_listing(dir: &Path, list: &[&str]) {
-        use std::os::unix::fs::PermissionsExt;
-        let mut body = String::from(
-            "#!/bin/sh\ncase \"$1\" in\n  --version) echo 'Cuda compilation tools, release 12.6, V12.6.85' ;;\n  --list-gpu-arch)\n",
-        );
-        for arch in list {
-            body.push_str(&format!("    echo '{arch}'\n"));
+        install_fake_nvcc(dir, "list", list);
+    }
+
+    /// The source of the fake `nvcc` every fixture in this module points at.
+    ///
+    /// It is a compiled program rather than a shell script, and that is a fix rather than
+    /// a preference. A script has to be written and then executed, and in a test process
+    /// with a dozen threads another test can `fork` between those two steps: the child
+    /// inherits this process's write handle on the file, and the `exec` then fails with
+    /// `Text file busy`. Measured on 2026-12-24, that made one full `cargo test --lib` run
+    /// in twenty red, on whichever arch test lost the race. A binary is written once, by
+    /// `rustc`, before any of that, and every fixture points at it with a symlink.
+    #[cfg(unix)]
+    const FAKE_NVCC_SOURCE: &str = r#"
+use std::io::Write;
+use std::path::PathBuf;
+
+fn main() {
+    let argv0 = std::env::args().next().unwrap_or_default();
+    let bin = PathBuf::from(&argv0);
+    let dir = bin.parent().and_then(|bin| bin.parent()).map(PathBuf::from);
+    let read = |name: &str| {
+        dir.as_ref()
+            .and_then(|dir| std::fs::read_to_string(dir.join(name)).ok())
+            .unwrap_or_default()
+    };
+    let mode = read("mode");
+    let args: Vec<String> = std::env::args().skip(1).collect();
+
+    // Record what nvcc was told, one line per call: a test can then prove the flag reached
+    // the compiler rather than trusting the report's own sentence.
+    if let Some(dir) = &dir {
+        if let Ok(mut log) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(dir.join("args.txt"))
+        {
+            let _ = writeln!(log, "{}", args.join(" "));
         }
-        body.push_str("    ;;\n  *) exit 0 ;;\nesac\n");
-        let path = dir.join("bin").join("nvcc");
-        std::fs::write(&path, body).expect("fake nvcc");
-        let mut perms = std::fs::metadata(&path).expect("stat").permissions();
-        perms.set_mode(0o755);
-        std::fs::set_permissions(&path, perms).expect("chmod");
+    }
+
+    if mode == "broken" {
+        eprintln!("nvcc: not runnable here");
+        std::process::exit(1);
+    }
+    if args.first().map(String::as_str) == Some("--version") {
+        println!("Cuda compilation tools, release 12.6, V12.6.85");
+        return;
+    }
+    if args.first().map(String::as_str) == Some("--list-gpu-arch") {
+        if mode == "list" {
+            for line in read("list").lines().filter(|line| !line.is_empty()) {
+                println!("{line}");
+            }
+        }
+        return;
+    }
+    // Every other call is treated as a compile: write the file `-o` named.
+    let mut out: Option<&str> = None;
+    let mut previous = "";
+    for argument in &args {
+        if previous == "-o" {
+            out = Some(argument);
+        }
+        previous = argument;
+    }
+    if let Some(out) = out {
+        if let Ok(mut file) = std::fs::File::create(out) {
+            let _ = file.write_all(b"binary");
+        }
+    }
+}
+"#;
+
+    /// Compile the fake once per process and hand back its path.
+    #[cfg(unix)]
+    fn fake_nvcc_binary() -> &'static Path {
+        use std::sync::OnceLock;
+        static BINARY: OnceLock<PathBuf> = OnceLock::new();
+        BINARY.get_or_init(|| {
+            let dir =
+                std::env::temp_dir().join(format!("cudamgr-fake-nvcc-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).expect("stub dir");
+            let source = dir.join("fake_nvcc.rs");
+            std::fs::write(&source, FAKE_NVCC_SOURCE).expect("stub source");
+            let binary = dir.join("fake_nvcc");
+            let output = std::process::Command::new("rustc")
+                .arg("--edition=2021")
+                .arg("-o")
+                .arg(&binary)
+                .arg(&source)
+                .output()
+                .expect("run rustc for the fake nvcc");
+            assert!(
+                output.status.success(),
+                "the fake nvcc did not compile: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            binary
+        })
+    }
+
+    /// Point a fixture's `bin/nvcc` at the shared fake, with the behaviour it needs.
+    #[cfg(unix)]
+    fn install_fake_nvcc(dir: &Path, mode: &str, list: &[&str]) {
+        std::fs::write(dir.join("mode"), mode).expect("mode file");
+        std::fs::write(dir.join("list"), list.join("\n")).expect("list file");
+        let link = dir.join("bin").join("nvcc");
+        let _ = std::fs::remove_file(&link);
+        std::os::unix::fs::symlink(fake_nvcc_binary(), &link).expect("fake nvcc symlink");
     }
 
     /// The most common Windows first run: nvcc is there, `cl.exe` is not on `PATH`
@@ -1699,6 +1777,39 @@ esac
             "the newest the toolkit knows is worth naming: {}",
             arch.detail
         );
+    }
+
+    /// The fixture is never a file this process wrote, and that is the point.
+    ///
+    /// A script written and then executed from a dozen-threaded test process loses a race:
+    /// another test's `fork` inherits the write handle, and the `exec` fails with
+    /// `Text file busy`. Measured on 2026-12-24 at about one full run in twenty; zero in
+    /// twenty-five after every fixture was pointed at one compiled stub instead.
+    #[cfg(unix)]
+    #[test]
+    fn the_fake_nvcc_is_never_a_file_this_process_writes() {
+        let dir = scratch("fixture-shape");
+        install_fake_nvcc(&dir, "ok", &["compute_75"]);
+
+        let link = dir.join("bin").join("nvcc");
+        let metadata = std::fs::symlink_metadata(&link).expect("the fixture exists");
+        assert!(
+            metadata.file_type().is_symlink(),
+            "a written file is the race; a symlink to the shared stub is not"
+        );
+        let target = std::fs::read_link(&link).expect("a link has a target");
+        assert_eq!(
+            target,
+            fake_nvcc_binary(),
+            "every fixture shares one binary"
+        );
+        assert_ne!(
+            target.parent(),
+            Some(dir.as_path()),
+            "the stub is not inside the fixture directory"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A nvcc that will not answer makes no claim, rather than a passing or a failing
@@ -1857,22 +1968,9 @@ esac
     #[test]
     fn the_requested_arch_reaches_nvcc_and_the_detail_names_it() {
         let dir = scratch("arch");
-        // A fake that records the arguments it was handed.
-        let nvcc = dir.join("bin").join("nvcc");
-        std::fs::write(
-            &nvcc,
-            format!(
-                "#!/bin/sh\ncase \"$1\" in\n  --version) echo \"Cuda compilation tools, release 12.6, V12.6.85\" ;;\n  *) printf '%s\\n' \"$@\" > {}/args.txt; out=\"\"; prev=\"\"\n     for a in \"$@\"; do if [ \"$prev\" = \"-o\" ]; then out=\"$a\"; fi; prev=\"$a\"; done\n     printf 'binary' > \"$out\" ;;\nesac\n",
-                dir.display()
-            ),
-        )
-        .expect("fake nvcc");
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let mut perms = std::fs::metadata(&nvcc).expect("stat").permissions();
-            perms.set_mode(0o755);
-            std::fs::set_permissions(&nvcc, perms).expect("chmod");
-        }
+        // The shared fake records its argv in `args.txt`, so this proves the flag reached
+        // nvcc rather than trusting the report's own sentence.
+        install_fake_nvcc(&dir, "ok", &[]);
         std::fs::write(dir.join("include").join("cuda_runtime.h"), "").expect("header");
         std::fs::write(dir.join("lib64").join("libcudart.so.12"), "").expect("lib");
 
@@ -1885,7 +1983,9 @@ esac
         assert!(report.ok(), "reasons: {:#?}", report.checks);
         let args = std::fs::read_to_string(dir.join("args.txt")).expect("argv recorded");
         assert!(
-            args.lines().any(|line| line == "-arch=sm_75"),
+            args.lines().any(|line| line
+                .split_whitespace()
+                .any(|argument| argument == "-arch=sm_75")),
             "nvcc was not told the architecture: {args}"
         );
         let compile = report
@@ -1912,9 +2012,10 @@ esac
             compile.detail
         );
         let args = std::fs::read_to_string(dir.join("args.txt")).expect("argv recorded");
+        let last = args.lines().last().unwrap_or_default();
         assert!(
-            !args.contains("-arch="),
-            "no architecture was asked for, so none may be passed: {args}"
+            !last.contains("-arch="),
+            "no architecture was asked for, so none may be passed: {last}"
         );
 
         let _ = std::fs::remove_dir_all(&dir);
