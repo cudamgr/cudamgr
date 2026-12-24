@@ -369,3 +369,15 @@ keeping:
   nothing under it.
 - **A stream refuses `--json`.** Half an envelope plus a stream of lines is unreadable by any
   parser, so the combination is an error with the reason, not a half-print.
+
+## Windows gives a recreated file the old one's creation time
+
+The first version of the rotation check on Windows used `Metadata::creation_time()` as a file
+identity, on the reasoning that a new file is created later than the one it replaced. The Windows
+job failed with the new file read from the old offset, and the cause is file system tunnelling:
+when a file is recreated at a path it recently occupied, NTFS hands the new file the creation time
+(and short name) of the old one, so the two look identical for about fifteen seconds, which is
+exactly the window a rotation happens in.
+
+The rule: identity is device and inode on Unix, and `GetFileInformationByHandle`'s volume serial
+number and file index on Windows. Both are exact. `creation_time` is a timestamp, not an identity.

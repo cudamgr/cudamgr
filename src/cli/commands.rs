@@ -6250,27 +6250,45 @@ pub(crate) fn active_removal_note() -> &'static str {
 /// grew": a follower that started on a nearly empty file holds a small offset, and the new file
 /// can pass it before the next poll.
 ///
-/// Unix answers exactly, with device and inode. Windows would answer exactly with the volume
-/// serial number and the file index, and both are still unstable in the standard library
-/// (`windows_by_handle`, issue 63010), so the creation stamp stands in: the writer creates the
-/// new log after renaming the old one, so the two files cannot share it. A platform that cannot
-/// answer returns zero, which the loop reads as "no identity" rather than as a match, and the
-/// size check still covers it.
-fn file_identity(metadata: &std::fs::Metadata) -> (u64, u64) {
+/// Unix answers with device and inode. Windows answers with the volume serial number and the
+/// file index, which is the same number Explorer's "file ID" shows, through one call on an open
+/// handle. The creation stamp was the first attempt and it is wrong on this platform: Windows
+/// gives a file recreated at a path it recently vacated the creation time of the old one (file
+/// system tunnelling), so a rotation looked like an append.
+///
+/// `None` means the platform could not answer, and the caller falls back to comparing sizes.
+fn file_identity(path: &std::path::Path) -> Option<(u64, u64)> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
-        (metadata.dev(), metadata.ino())
+        let metadata = std::fs::metadata(path).ok()?;
+        Some((metadata.dev(), metadata.ino()))
     }
     #[cfg(windows)]
     {
-        use std::os::windows::fs::MetadataExt;
-        (metadata.creation_time(), 0)
+        use std::os::windows::io::AsRawHandle;
+        use windows_sys::Win32::Storage::FileSystem::{
+            GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION,
+        };
+
+        let file = std::fs::File::open(path).ok()?;
+        let mut info: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
+        // Safe because the handle is open for the length of this call and the output is a
+        // plain struct the function fills in; a zero return means it filled nothing, which is
+        // why the answer is checked before it is used.
+        let answered = unsafe { GetFileInformationByHandle(file.as_raw_handle() as _, &mut info) };
+        if answered == 0 {
+            return None;
+        }
+        Some((
+            info.dwVolumeSerialNumber as u64,
+            ((info.nFileIndexHigh as u64) << 32) | info.nFileIndexLow as u64,
+        ))
     }
     #[cfg(not(any(unix, windows)))]
     {
-        let _ = metadata;
-        (0, 0)
+        let _ = path;
+        None
     }
 }
 
@@ -6327,6 +6345,9 @@ impl LogsHandler {
         // A log is written line by line, so the last line of a file can be half-written. It
         // is held here until its newline arrives, which is also why the printed tail drops it.
         let mut pending = String::new();
+        // The file being followed, so a replacement is noticed even when the new file is
+        // longer than the offset held for the old one.
+        let mut identity = file_identity(path);
         match std::fs::read_to_string(path) {
             Ok(body) => {
                 let mut complete = body.as_str();
@@ -6341,6 +6362,7 @@ impl LogsHandler {
                     println!("{line}");
                 }
                 offset = body.len() as u64;
+                identity = file_identity(path);
                 // An empty file is the normal state of a fresh install: the writer creates it
                 // on the first run, before it has anything to say. "Following" with no lines
                 // under it reads as a follower that is broken rather than one that is early.
@@ -6372,20 +6394,14 @@ impl LogsHandler {
             }
         }
 
-        // The file being followed, so a replacement is noticed even when the new file is
-        // longer than the offset held for the old one.
-        let mut identity = std::fs::metadata(path)
-            .ok()
-            .map(|meta| file_identity(&meta));
         loop {
             std::thread::sleep(std::time::Duration::from_millis(300));
             let Ok(metadata) = std::fs::metadata(path) else {
                 continue;
             };
             let length = metadata.len();
-            let current = file_identity(&metadata);
-            let replaced =
-                current != (0, 0) && identity.is_some_and(|seen| seen != (0, 0) && seen != current);
+            let current = file_identity(path);
+            let replaced = matches!((identity, current), (Some(seen), Some(now)) if seen != now);
             if replaced || length < offset {
                 // Rotated. The writer renames this file to `cudamgr.log.1` at 2 MiB and starts
                 // a new one, so whatever it wrote after our last read is at the end of that
@@ -6406,7 +6422,7 @@ impl LogsHandler {
                 offset = 0;
                 pending.clear();
             }
-            identity = Some(current);
+            identity = current;
             if length == offset {
                 continue;
             }

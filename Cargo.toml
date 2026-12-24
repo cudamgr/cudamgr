@@ -90,6 +90,10 @@ libc = "0.2"
 [target.'cfg(windows)'.dependencies]
 winreg = "0.56"
 is_elevated = "0.1"
+# The file identity `logs --follow` needs to tell "the log grew" from "the log was
+# replaced": volume serial number and file index, in one call. Already in the tree
+# through `winreg`, so this names a dependency that was being compiled anyway.
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
 
 [dev-dependencies]
 tokio-test = "0.4"
