@@ -6,6 +6,24 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.88.0] - 2026-12-24
+
+**Objective:** Warn at the moment of selection when the toolkit just picked cannot build for the card in this machine, instead of leaving that to a compiler error in someone else's project.
+
+### Added
+
+- **`use` asks the card question, and answers it in one sentence.** A toolkit older than the
+  silicon compiles for an architecture the card does not have, and the failure arrives later, in
+  a build log, naming `nvcc` rather than the version that was selected minutes before. The
+  selection still happens: cross-compiling for another machine is a real reason to pick an older
+  toolkit, so this is a warning, not a refusal. The sentence names the card, the newest
+  architecture the tree knows, and the command that answers the same question for every tree
+  (`cudamgr doctor`).
+- **The document carries the same pair.** `use --json` gains `card_supported` and `card_warning`,
+  the card's answer beside the driver's `runnable` and `driver_warning`. `card_supported` is
+  three-valued for the same reason: `null` means no card was read, which is every build host and
+  container, and a missing answer is not a `false`.
+
 ## [0.87.0] - 2026-12-24
 
 **Objective:** Answer the card question for every toolkit `doctor` lists, which is what `verify --all` tells a user it is doing, instead of for one of them.

@@ -670,7 +670,7 @@ unknown driver is not a verdict.
 
 ### `use`
 
-`{ version, path, nvcc_present, shell_changed, path_shadow, runnable, driver_warning? }`.
+`{ version, path, nvcc_present, shell_changed, path_shadow, runnable, driver_warning?, card_supported, card_warning? }`.
 
 `shell_changed` is always `false`, and it is in the document on purpose: a child process
 cannot export into its parent shell, and a script that reads this cannot be left believing
@@ -688,6 +688,14 @@ that case, present only when there is one, because the JSON branch is the branch
 CI and the prose is the branch that does not. `use` prints the warning at the moment of selection, because the
 person who just chose the version is the one who can fix it in one line. The prose line goes
 through `outln!`, so in `--json` mode it lands on stderr and the document stays parsable.
+
+`card_supported` and `card_warning` (0.88.0) are the same pair for the card instead of the
+driver: whether the version just selected can build for the card in this machine, read from
+that tree's own `nvcc --list-gpu-arch`. `card_supported` is three-valued for the same reason
+`runnable` is: `null` means no card was read, which is every build host and container, and it
+is not a `false`. The prose prints the sentence at the moment of selection and the selection
+still happens: cross-compiling for another machine is a real reason to pick an older toolkit,
+so this is a warning and not a refusal.
 
 ## Commands not yet covered
 

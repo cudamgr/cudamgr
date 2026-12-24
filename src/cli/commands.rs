@@ -3615,6 +3615,37 @@ impl UseHandler {
     }
 }
 
+impl UseHandler {
+    /// Whether the version just selected can build for the card in this machine.
+    ///
+    /// Returns the verdict and, when it is `false`, the sentence to print. The card is read
+    /// once and the list once, so the prose and the document cannot disagree, and a machine
+    /// with no card answers `(None, None)` rather than warning about hardware it cannot see.
+    fn card_warning(version: &str, nvcc: &std::path::Path) -> (Option<bool>, Option<String>) {
+        let card = crate::system::gpu::GpuInfo::detect()
+            .ok()
+            .flatten()
+            .and_then(|gpu| gpu.compute_capability);
+        let Some(card) = card else {
+            return (None, None);
+        };
+        let Some(support) =
+            crate::system::toolkit_arch::CardSupport::inspect(version, nvcc, Some(card))
+        else {
+            return (None, None);
+        };
+        let note = match (support.card.as_deref(), support.card_supported) {
+            (Some(card), Some(false)) => Some(format!(
+                "CUDA {version} cannot build for the {card} card in this machine: its newest \
+                 architecture is {}. `cudamgr doctor` answers this for every toolkit here.",
+                support.newest
+            )),
+            _ => None,
+        };
+        (support.card_supported, note)
+    }
+}
+
 #[async_trait]
 impl CommandHandler for UseHandler {
     async fn execute(&self) -> CudaMgrResult<()> {
@@ -3687,6 +3718,13 @@ impl CommandHandler for UseHandler {
             DriverMoment::Selection,
         );
 
+        // The card question, at the same moment as the driver one. A toolkit whose `nvcc`
+        // predates the silicon compiles for an architecture the card does not have, and the
+        // error arrives later, in a build log, naming `nvcc` rather than the version just
+        // selected. The selection still happens: cross-compiling for another machine is a
+        // real reason to pick an older toolkit, so this is a warning and not a refusal.
+        let (card_supported, card_note) = Self::card_warning(&version_info.version, &nvcc_path);
+
         // The registry write above has already happened, so the document describes what
         // is true now, including `nvcc_present: false` for a version whose tree is
         // damaged. A caller that wants to fail its build can read that field; the exit
@@ -3713,6 +3751,13 @@ impl CommandHandler for UseHandler {
                 /// the branch that runs in CI and the prose one does not.
                 #[serde(skip_serializing_if = "Option::is_none")]
                 driver_warning: Option<String>,
+                /// Whether this toolkit can build for the card in this machine. `None`
+                /// when there is no card to ask about, which is every build host.
+                card_supported: Option<bool>,
+                /// The sentence that goes with `false`, because the JSON branch is the
+                /// one that runs in CI and the prose one does not.
+                #[serde(skip_serializing_if = "Option::is_none")]
+                card_warning: Option<String>,
             }
 
             crate::cli::json::emit(
@@ -3728,6 +3773,8 @@ impl CommandHandler for UseHandler {
                     ),
                     runnable: driver_support.adequate,
                     driver_warning: driver_note.clone(),
+                    card_supported,
+                    card_warning: card_note.clone(),
                 },
             )?;
             return Ok(());
@@ -3760,6 +3807,10 @@ impl CommandHandler for UseHandler {
             println!();
         }
         if let Some(note) = &driver_note {
+            OutputFormatter::warning(note);
+            println!();
+        }
+        if let Some(note) = &card_note {
             OutputFormatter::warning(note);
             println!();
         }
