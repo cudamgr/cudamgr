@@ -6,6 +6,23 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.92.0] - 2026-12-24
+
+**Objective:** Finish the rotated file in `logs --follow`, because the writer moves the lines it just wrote to `cudamgr.log.1` and the follower was watching the other path.
+
+### Fixed
+
+- **The lines between the last poll and the rotation are printed.** The writer renames the log
+  when it passes 2 MiB, so everything written in that window lands in `cudamgr.log.1`. The loop
+  now reads that file from its offset first and then follows the new one from the first line,
+  which is the difference between watching an install and missing the line that explains it.
+- **A replaced file is noticed by identity, not by size.** A follower that started on a nearly
+  empty log holds a small offset, and the new file can pass it before the next poll; the loop
+  compares device and inode on Unix and volume and file index on Windows, with the size check
+  kept for a truncation, where the file is the same one.
+- **Neither path prints a line twice.** The test asserts each line appears exactly once, because
+  a duplicate is as misleading as a gap when the reader is watching a failure happen.
+
 ## [0.91.0] - 2026-12-24
 
 **Objective:** Let `cudamgr logs` follow the file while a long install runs, because the command it pointed at was a snapshot taken after the fact.

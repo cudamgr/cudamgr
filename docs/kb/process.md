@@ -357,9 +357,13 @@ keeping:
 
 - **No signal handler.** `Ctrl-C` terminates the process the way it terminates `tail -f`; a
   follower that is being killed has nothing to flush. The loop's only real work is the file.
-- **A shorter file is a rotation, not an error.** The writer renames the log at 2 MiB and starts a
-  new one, so the loop resets its offset and rereads from zero instead of reading from an offset
-  past the end of the new file.
+- **A replaced file is identified, not guessed from its size.** The writer renames the log at
+  2 MiB and starts a new one, so whatever it wrote after the last poll is at the end of
+  `cudamgr.log.1`. The loop reads that file from its offset, prints the partial tail as the end of
+  that file, and then follows the new one from zero. Identity is device and inode on Unix, volume
+  and file index on Windows: a follower that started on a nearly empty log holds a small offset,
+  and a new file can pass that offset before the next poll, so size alone would skip its opening
+  lines. The size check stays for a truncation, where the file is the same one.
 - **An empty file is the normal fresh state.** The writer creates the log before it has anything
   to say, so the command says it is waiting for the first line rather than printing a heading with
   nothing under it.

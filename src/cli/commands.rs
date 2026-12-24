@@ -6244,6 +6244,36 @@ pub(crate) fn active_removal_note() -> &'static str {
     }
 }
 
+/// Identity of the file a path names, as the platform reports it.
+///
+/// Size alone cannot tell "the log grew" from "the log was replaced by a shorter one and then
+/// grew": a follower that started on a nearly empty file holds a small offset, and the new file
+/// can pass it before the next poll.
+///
+/// Unix answers exactly, with device and inode. Windows would answer exactly with the volume
+/// serial number and the file index, and both are still unstable in the standard library
+/// (`windows_by_handle`, issue 63010), so the creation stamp stands in: the writer creates the
+/// new log after renaming the old one, so the two files cannot share it. A platform that cannot
+/// answer returns zero, which the loop reads as "no identity" rather than as a match, and the
+/// size check still covers it.
+fn file_identity(metadata: &std::fs::Metadata) -> (u64, u64) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        (metadata.dev(), metadata.ino())
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        (metadata.creation_time(), 0)
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        let _ = metadata;
+        (0, 0)
+    }
+}
+
 pub struct LogsHandler {
     args: LogsArgs,
 }
@@ -6261,6 +6291,30 @@ impl LogsHandler {
     /// logged anything yet, and a caller that treated a missing file as an error would
     /// fail on the state most likely to be healthy. `lines` is always present so a jq
     /// filter never has to distinguish "absent" from "empty".
+    /// Print the complete lines of `path` that start at `offset`, keeping a partial tail.
+    ///
+    /// Shared by the follow loop and by the read that finishes a rotated file, so both split
+    /// lines the same way: a log is written line by line, and half a line is never printed.
+    fn print_new_bytes(path: &std::path::Path, offset: u64, pending: &mut String) {
+        use std::io::{Read, Seek, SeekFrom};
+
+        let Ok(mut file) = std::fs::File::open(path) else {
+            return;
+        };
+        if file.seek(SeekFrom::Start(offset)).is_err() {
+            return;
+        }
+        let mut added = String::new();
+        if file.read_to_string(&mut added).is_err() {
+            return;
+        }
+        pending.push_str(&added);
+        while let Some(position) = pending.find('\n') {
+            let line: String = pending.drain(..=position).collect();
+            println!("{}", line.trim_end_matches(['\r', '\n']));
+        }
+    }
+
     /// Print the tail, then every line appended after this point, until interrupted.
     ///
     /// No signal handler: `Ctrl-C` terminates the process the way it terminates `tail -f`, and
@@ -6269,8 +6323,6 @@ impl LogsHandler {
     /// 2 MiB and a follower reading a shorter file would otherwise reprint the new one from
     /// the start as if it were an append.
     fn follow(path: &std::path::Path, lines: usize) -> CudaMgrResult<()> {
-        use std::io::{Read, Seek, SeekFrom};
-
         let mut offset: u64 = 0;
         // A log is written line by line, so the last line of a file can be half-written. It
         // is held here until its newline arrives, which is also why the printed tail drops it.
@@ -6320,37 +6372,46 @@ impl LogsHandler {
             }
         }
 
+        // The file being followed, so a replacement is noticed even when the new file is
+        // longer than the offset held for the old one.
+        let mut identity = std::fs::metadata(path)
+            .ok()
+            .map(|meta| file_identity(&meta));
         loop {
             std::thread::sleep(std::time::Duration::from_millis(300));
             let Ok(metadata) = std::fs::metadata(path) else {
                 continue;
             };
             let length = metadata.len();
-            if length < offset {
-                // Rotated or truncated: what is there now is new, and rereading it from zero
-                // is the honest answer rather than skipping it.
+            let current = file_identity(&metadata);
+            let replaced =
+                current != (0, 0) && identity.is_some_and(|seen| seen != (0, 0) && seen != current);
+            if replaced || length < offset {
+                // Rotated. The writer renames this file to `cudamgr.log.1` at 2 MiB and starts
+                // a new one, so whatever it wrote after our last read is at the end of that
+                // file, and it is exactly the part a reader is following. Printing it first
+                // finishes the old file instead of jumping to the new one.
+                //
+                // The size test also covers a truncation, where the file is the same one and
+                // the identity cannot see the change.
+                if let Ok(previous) = crate::logging::previous_path() {
+                    Self::print_new_bytes(&previous, offset, &mut pending);
+                    // A partial line at the end of a rotated file is the end of that file, not
+                    // the start of one in the new one, so it is printed rather than carried.
+                    if !pending.is_empty() {
+                        println!("{}", pending.trim_end_matches(['\r', '\n']));
+                        pending.clear();
+                    }
+                }
                 offset = 0;
                 pending.clear();
             }
+            identity = Some(current);
             if length == offset {
                 continue;
             }
-            let Ok(mut file) = std::fs::File::open(path) else {
-                continue;
-            };
-            if file.seek(SeekFrom::Start(offset)).is_err() {
-                continue;
-            }
-            let mut added = String::new();
-            if file.read_to_string(&mut added).is_err() {
-                continue;
-            }
+            Self::print_new_bytes(path, offset, &mut pending);
             offset = length;
-            pending.push_str(&added);
-            while let Some(position) = pending.find('\n') {
-                let line: String = pending.drain(..=position).collect();
-                println!("{}", line.trim_end_matches(['\r', '\n']));
-            }
         }
     }
 

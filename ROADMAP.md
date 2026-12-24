@@ -93,6 +93,7 @@ The ten releases below are one arc: three commands a person runs when something 
 | 0.89.0 | Keep the archive of the toolkit in use, because that one file is how a machine with no network reinstalls the tree it is actually running | `tests/gc_selected_archive_test.rs`: the selected tree's archive stays and is named with the reason, another tree's archive is still taken, `doctor` reports one reclaimable archive instead of two, and the text view names the kept file |
 | 0.90.0 | Explain the archive `gc` keeps, because a smaller total with no explanation reads like a file the command missed | `tests/gc_selected_archive_test.rs`: the `doctor` sentence names the kept archive and the reason, the document carries `kept_archive_version` and `kept_archive_bytes`, and the same run still reports one reclaimable archive |
 | 0.91.0 | Let `cudamgr logs` follow the file while a long install runs, because the command it points at today is a snapshot taken after the fact | `tests/logs_follow_test.rs`: `--follow` prints the tail, then a line appended while it is running, then rereads a rotated file; an empty log reads as waiting; `--follow --json` and `--follow --path` are refused with the reason |
+| 0.92.0 | Finish the rotated file in `logs --follow`, because the writer moves the lines it just wrote to `cudamgr.log.1` and the follower was watching the other path | `tests/logs_rotation_test.rs`: a line appended to `cudamgr.log.1` after the rename is printed, the new file is then followed from its first line, and each line appears exactly once |
 
 ## Planned
 
@@ -102,7 +103,7 @@ An item leaves this table by shipping, not by being reworded.
 
 | Version | Objective | Done when |
 |---|---|---|
-| 0.92.0 | Finish the rotated file in `logs --follow`, because the writer moves the lines it just wrote to `cudamgr.log.1` and the follower is watching the other path | `tests/logs_rotation_test.rs`: a line appended to `cudamgr.log.1` after the rename is printed, the new file is then followed from its first line, and nothing is printed twice |
+| 0.93.0 | Make `cudamgr logs --follow` stop on Ctrl-C with a sentence instead of a bare signal, because the reader is left without knowing whether the command died | `tests/logs_interrupt_test.rs`: sending the interrupt prints one closing line and exits 0, and the file is left untouched |
 
 Two things are deliberately not on this list. A macOS build, because CUDA left macOS after
 10.2 and NVIDIA publishes nothing modern for it. And a compiler of our own: `nvcc` is
