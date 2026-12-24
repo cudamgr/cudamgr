@@ -409,3 +409,23 @@ The rule: a function that classifies a rendered path splits on both separators, 
 that rule feeds it a Windows-shaped string on whatever host the test runs. `cache_kind` has such
 a test in `src/cli/tests.rs` precisely because the interesting input cannot come from the machine
 the test runs on.
+
+## A fixture built on first use is a fixture built twice
+
+`tests/doctor_stub_test.rs` compiles two stubs with `rustc` into one directory, and `PATH` for
+every child process is that directory. Two mistakes, both of which made the same commit pass and
+fail on alternating runs:
+
+- `stub()` was check-then-compile with no lock: two tests on two threads both saw the target
+  missing, both ran `rustc` against the same output path, and one test's `cudamgr` could execute a
+  program the other test was still writing. On Windows that spawn is refused, `nvidia-smi` looks
+  absent, and the card half of the answer falls back to WMI.
+- Only one of the two tests ever asked for the compiler stub. The directory is shared, so the
+  other test's answer silently depended on the first test having run far enough, and on a fast
+  machine it had not: `nvcc` was absent from `PATH` and `doctor` reported this host's `/opt/cuda`
+  instead of the fixture.
+
+The rules: a lazy build in a fixture holds a lock across the check and the compile, and a sandbox
+that points a child process at a shared directory builds everything that directory needs before
+the first test uses it. Both live in `Sandbox::new` now, so the fixture is the same for every test
+in the file regardless of order or timing.

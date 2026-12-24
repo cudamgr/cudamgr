@@ -12,7 +12,7 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 
 const NVCC_STUB: &str = r#"
 fn main() {
@@ -49,8 +49,23 @@ fn exe(name: &str) -> String {
 }
 
 /// Compile `source` into a program called `name`, once per process.
+///
+/// The whole check-then-compile sits under one process-wide lock, and that is not
+/// belt-and-braces: two tests in this file run on two threads and both reach for
+/// `nvidia-smi` on their first `Sandbox::run`, so both can see the target missing,
+/// both can spawn `rustc` against the same output path, and the winner can be
+/// executed by the other test's `cudamgr` while it is still being written. Windows
+/// refuses to start such a file, `nvidia-smi` looks absent, the GPU falls back to
+/// WMI, and the card half of the answer turns into `Microsoft Hyper-V Video` on a
+/// machine where the stub would have answered `12.0`. That is what made this file
+/// pass and fail on alternating runs on the same commit.
 fn stub(name: &str, source: &str) -> &'static Path {
+    static BUILD: OnceLock<Mutex<()>> = OnceLock::new();
     static DIRS: OnceLock<(PathBuf, PathBuf)> = OnceLock::new();
+    let _build = BUILD
+        .get_or_init(|| Mutex::new(()))
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let (nvcc, smi) = DIRS.get_or_init(|| {
         let dir = std::env::temp_dir().join(format!("cudamgr-stub-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -96,6 +111,15 @@ struct Sandbox {
 
 impl Sandbox {
     fn new(tag: &str) -> Self {
+        // Both stubs are compiled before any test uses the directory, not on first need.
+        // `PATH` for every child process is that one directory, so a test that only asks
+        // about the card would otherwise run `cudamgr` in a directory holding `nvidia-smi`
+        // and no `nvcc`, and the toolkit half of the answer would depend on whether the
+        // other test in this file had already compiled the compiler. That is the failure
+        // this line removes: on a fast machine the second test lost the race, `nvcc` was
+        // absent from `PATH`, and `doctor` fell back to this host's `/opt/cuda`, so the
+        // assertion about an `11.8` compiler read `13.5` instead.
+        let _ = (stub("nvcc", NVCC_STUB), stub("nvidia-smi", SMI_STUB));
         let root =
             std::env::temp_dir().join(format!("cudamgr-stub-sandbox-{}-{tag}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
@@ -190,39 +214,23 @@ fn doctor_compares_a_real_card_with_a_real_compiler_on_this_platform() {
         "nothing is selected on this machine: {stdout}"
     );
 
-    // The card half is a Linux assertion, and the reason is the platform, not the code: Windows
-    // reads the adapter and its compute capability from WMI, so a runner with `Microsoft Hyper-V
-    // Video` has no NVIDIA card for a PATH'd `nvidia-smi` stub to describe. The driver half is
-    // still read from the stub, which is why the document above carries `620.85.02` on both.
-    #[cfg(unix)]
-    {
-        assert_eq!(
-            support["card"], "sm_120",
-            "the card came from the driver: {stdout}"
-        );
-        assert_eq!(support["card_supported"], false, "{stdout}");
+    // One assertion for every platform, because the answer is read from the same place on
+    // every platform: the card comes from `nvidia-smi --query-gpu=compute_cap`, which the stub
+    // answers `12.0` to, and the toolkit's newest architecture comes from the stub `nvcc`.
+    // The name Windows puts on the adapter in WMI (`Microsoft Hyper-V Video` on a runner) never
+    // reaches this answer, so there is nothing platform-specific left to assert.
+    assert_eq!(
+        support["card"], "sm_120",
+        "the card came from the driver: {stdout}"
+    );
+    assert_eq!(support["card_supported"], false, "{stdout}");
 
-        // And the prose says the same thing, because both views come from one document.
-        let (prose, _, _) = sandbox.run(&["doctor"]);
-        assert!(
-            prose.contains("cannot build for this sm_120 card"),
-            "the sentence has to match the document: {prose}"
-        );
-    }
-    #[cfg(windows)]
-    {
-        // A runner has no NVIDIA adapter, so the answer is still an answer: the toolkit list was
-        // read from a real executable, and the card is simply not there to compare.
-        assert!(
-            support["card"].is_null(),
-            "no NVIDIA adapter means no card, not a guessed one: {stdout}"
-        );
-        assert_ne!(
-            support["card_supported"],
-            serde_json::json!(false),
-            "and no verdict against a card that was never read: {stdout}"
-        );
-    }
+    // And the prose says the same thing, because both views come from one document.
+    let (prose, _, _) = sandbox.run(&["doctor"]);
+    assert!(
+        prose.contains("cannot build for this sm_120 card"),
+        "the sentence has to match the document: {prose}"
+    );
 }
 
 /// The machine most NVIDIA users actually have: a toolkit from `apt` or the NVIDIA

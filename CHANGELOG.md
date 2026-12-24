@@ -8,17 +8,25 @@ All notable changes to this project are documented here. The format follows
 
 ## [0.86.2] - 2026-12-24
 
-**Objective:** Stop two Windows-only test failures from hiding behind each other, so a green job means the suite passed on the platform NVIDIA users run.
+**Objective:** Stop two tests from racing over state they share with the rest of the process, which is what made the same commit pass and fail on alternating runs.
 
 ### Fixed
 
-- **The stub `doctor` test asserted a card on a machine that has none.** Windows reads the
-  adapter and its compute capability from WMI, so a runner whose display device is
-  `Microsoft Hyper-V Video` has no NVIDIA card for a PATH'd `nvidia-smi` stub to describe. The
-  document was right and the assertion was wrong: the card half is a Unix claim, and on Windows
-  the test now asserts that no card is reported rather than inventing one. The toolkit list,
-  the `newest` architecture and `selected` are read from a real compiled stub on both platforms
-  and stay asserted on both.
+- **The stub `doctor` test compiled its stubs without a lock.** `stub()` is a check-then-compile:
+  it asks whether the target exists and runs `rustc` if it does not. Two tests in the file run on
+  two threads and both reach for `nvidia-smi` on their first `Sandbox::run`, so both could see the
+  target missing and both could compile into the same path, and one test's `cudamgr` could then
+  execute a program the other test was still writing. Windows refuses to start such a file, so
+  `nvidia-smi` looked absent, the GPU fell back to WMI, and the card half of the answer read
+  `Microsoft Hyper-V Video` with no compute capability on a machine where the stub answers `12.0`.
+  The check and the compile now sit under one process-wide lock, and the card assertion is one
+  assertion again on both platforms instead of a Unix claim and a Windows workaround.
+- **The second test depended on the first test having compiled `nvcc`.** `PATH` for every child
+  process is the shared stub directory, but only one test built the compiler stub, so on a fast
+  machine the other test ran `cudamgr` in a directory holding `nvidia-smi` and no `nvcc`. The
+  toolkit half of the document then fell through to this host's `/opt/cuda` and the assertion
+  about an `11.8` compiler read `13.5`. Both stubs are now compiled once in `Sandbox::new`, before
+  any test uses the directory, so the fixture no longer depends on test order or on timing.
 - **The signature tests shared one process-wide key.** Six tests each call `set_key`, and
   `cargo test` runs them on parallel threads, so one test's key could replace another's mid
   verification and the failure read "the signature ... does not verify", a sentence about the
