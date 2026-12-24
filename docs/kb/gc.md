@@ -186,3 +186,12 @@ the reason, and every other tree's archive is still taken.
 
 The rule is not "never delete an archive": it is that the one archive a reader would need to
 recover the toolkit they are actually using is not the one to take by default.
+
+## The total names what it left out
+
+`doctor`'s `Reclaimable:` sentence is built from the same walk as `gc`, so from 0.89.0 it was
+missing the selected toolkit's archive with no explanation. A smaller number that nothing on
+the screen accounts for reads like a file the command failed to see. The sentence now carries
+the second half: `The 2.0 MB archive of 12.6.3 is kept: reinstalling that toolkit reads it
+instead of the network.` When that archive is the only one on the machine, that sentence is the
+whole line rather than a blank.

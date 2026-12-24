@@ -6,6 +6,23 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.90.0] - 2026-12-24
+
+**Objective:** Explain the archive `gc` keeps, because a smaller total with no explanation reads like a file the command missed.
+
+### Changed
+
+- **`doctor` names the kept archive and why.** Since 0.89.0 the toolkit in use keeps its
+  archive, so it is missing from `reclaimable_archives_bytes`. The sentence now carries the
+  reason instead of leaving a reader to wonder:
+  `3.0 MB in install archives no reinstall needs (cudamgr gc --yes --include-archives). The
+  2.0 MB archive of 12.6.3 is kept: reinstalling that toolkit reads it instead of the network.`
+  When that archive is the only one on the machine the sentence is the second half alone,
+  rather than nothing.
+- **The document carries the pair.** `kept_archive_version` and `kept_archive_bytes` are filled
+  from the same walk that produces the reclaimable total, so the two cannot describe different
+  machines.
+
 ## [0.89.0] - 2026-12-24
 
 **Objective:** Keep the archive of the toolkit in use, because that one file is how a machine with no network reinstalls the tree it is actually running.

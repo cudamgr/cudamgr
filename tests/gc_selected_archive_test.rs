@@ -146,6 +146,15 @@ fn gc_keeps_the_archive_of_the_toolkit_in_use() {
         "and the tree nobody is using gave its archive up: {stdout}"
     );
 
+    assert_eq!(
+        doctor["data"]["kept_archive_version"], "12.8.0",
+        "and the document says which archive it kept: {doctor}"
+    );
+    assert_eq!(
+        doctor["data"]["kept_archive_bytes"], 4096,
+        "with its size, so the total is explainable: {doctor}"
+    );
+
     let kept = data["archives_kept"]
         .as_array()
         .expect("the list of archives that stayed");
@@ -176,6 +185,14 @@ fn the_sentence_names_the_kept_archive_in_the_text_view() {
 
     sandbox.toolkit("12.8.0", true);
     sandbox.toolkit("11.8.0", false);
+
+    // `doctor` says why the total leaves it out, in the same run the reader compares with
+    // `gc`: a smaller number with no explanation reads like a file that was missed.
+    let (prose, prose_err, _) = sandbox.run(&["doctor"]);
+    assert!(
+        prose.contains("archive of 12.8.0 is kept") && prose.contains("instead of the network"),
+        "the doctor sentence explains the kept archive: {prose}{prose_err}"
+    );
 
     let (stdout, stderr, _) = sandbox.run(&["gc", "--include-archives", "--yes"]);
     assert!(

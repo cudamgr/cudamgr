@@ -73,6 +73,8 @@ fn report_with(storage: StorageInfo) -> SystemReport {
         reclaimable_archives_bytes: 0,
         partial_downloads_bytes: 0,
         cache_bytes: 0,
+        kept_archive_version: None,
+        kept_archive_bytes: 0,
     }
 }
 

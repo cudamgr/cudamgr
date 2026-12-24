@@ -293,6 +293,8 @@ fn test_system_report_display() {
         reclaimable_archives_bytes: 0,
         partial_downloads_bytes: 0,
         cache_bytes: 0,
+        kept_archive_version: None,
+        kept_archive_bytes: 0,
     };
 
     // Test that the report can be formatted without panicking

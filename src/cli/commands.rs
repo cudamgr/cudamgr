@@ -1898,19 +1898,49 @@ impl CommandHandler for DoctorHandler {
                 });
             }
             report.toolkits = toolkits;
-            report.reclaimable_archives_bytes = crate::config::cudamgr_root()
+            // One walk for both numbers: the reclaimable archives, and the one set that is
+            // kept because it belongs to the toolkit in use. Summing them from the same
+            // `install_archives` is what stops `doctor` and `gc` from disagreeing, and the
+            // kept pair is what stops the total from looking like a file that was missed.
+            let archive_sets = crate::config::cudamgr_root()
                 .map(|root| {
                     crate::install::archives::install_archives(
                         &root.join("downloads"),
                         &trees,
                         installed.as_ref().and_then(|r| r.active_version.as_deref()),
                     )
-                    .iter()
-                    .filter(|set| set.is_reclaimable())
-                    .map(|set| set.bytes)
-                    .sum()
                 })
-                .unwrap_or(0);
+                .unwrap_or_default();
+            report.reclaimable_archives_bytes = archive_sets
+                .iter()
+                .filter(|set| set.is_reclaimable())
+                .map(|set| set.bytes)
+                .sum();
+            // Only the rule this release added, not every kept set: a tree with no
+            // completed install keeps its archives for a different reason, and `gc` already
+            // says that one in its own line.
+            if let Some(selected) = installed.as_ref().and_then(|r| r.active_version.as_deref()) {
+                let completed = installed
+                    .as_ref()
+                    .and_then(|registry| {
+                        registry
+                            .versions
+                            .iter()
+                            .find(|info| info.version == selected)
+                    })
+                    .is_some_and(|info| {
+                        crate::install::marker::ToolkitMarker::read(&info.install_path).is_some()
+                    });
+                if completed {
+                    if let Some(set) = archive_sets
+                        .iter()
+                        .find(|set| set.version == selected && !set.is_reclaimable())
+                    {
+                        report.kept_archive_version = Some(set.version.clone());
+                        report.kept_archive_bytes = set.bytes;
+                    }
+                }
+            }
             // The other list `gc` reports, summed the same way it sums it, so the two
             // commands cannot print different totals for the same machine.
             report.partial_downloads_bytes = crate::config::cudamgr_root()

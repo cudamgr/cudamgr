@@ -127,6 +127,11 @@ installed lives in the state root and never appears in the detection scan. `byte
 tree as it is on disk, not the `size_bytes` recorded at install time, so a script comparing
 the two is looking at a real discrepancy rather than a stale number.
 
+`kept_archive_version` and `kept_archive_bytes` (0.90.0) name the one archive `gc` keeps
+because it belongs to the toolkit in use, and it is the same walk that produces
+`reclaimable_archives_bytes`: the total excludes that set, so the pair is what makes the number
+explainable. Both are absent-or-zero on a machine with nothing selected.
+
 `card_supported`, `newest` and `card` (0.87.0) are that row's own answer to the question
 `toolkit_arch` answers once for the machine: whether this tree's `nvcc` can build for the card
 the same document reports. `newest` is the newest architecture the tree itself knows and `card`

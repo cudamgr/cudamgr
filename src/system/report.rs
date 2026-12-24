@@ -50,6 +50,15 @@ pub struct SystemReport {
     /// view names both, and `gc` reports the same two lists from the same walks.
     #[serde(default)]
     pub partial_downloads_bytes: u64,
+    /// The version whose archive is kept because it is the toolkit in use, and its size.
+    ///
+    /// `gc --include-archives` leaves that one archive alone, so it is missing from
+    /// `reclaimable_archives_bytes`. Without the pair the sentence would read as a smaller
+    /// total with no explanation, and a reader would think `gc` had missed a file.
+    #[serde(default)]
+    pub kept_archive_version: Option<String>,
+    #[serde(default)]
+    pub kept_archive_bytes: u64,
     /// Bytes in `<root>/cache`: the manifests, indexes and remembered sizes.
     ///
     /// `gc` has named them since 0.84.0 and this line did not, so two commands that answer the
@@ -226,6 +235,8 @@ impl SystemReportGenerator {
             reclaimable_archives_bytes: 0,
             partial_downloads_bytes: 0,
             cache_bytes: 0,
+            kept_archive_version: None,
+            kept_archive_bytes: 0,
             system_info,
             cuda_detection,
             compatibility_status,
@@ -690,7 +701,14 @@ impl SystemReport {
         let archives = self.reclaimable_archives_bytes;
         let partials = self.partial_downloads_bytes;
         let caches = self.cache_bytes;
-        if archives == 0 && partials == 0 && caches == 0 {
+        // The archive of the toolkit in use is not reclaimable, and that is the whole point:
+        // `install --force` of that tree reads it instead of the network. It is named in its
+        // own sentence rather than silently missing from the total.
+        let kept = self
+            .kept_archive_version
+            .as_deref()
+            .map(|version| (version.to_string(), self.kept_archive_bytes));
+        if archives == 0 && partials == 0 && caches == 0 && kept.is_none() {
             return None;
         }
         let bytes = |value: u64| crate::install::downloader::format_bytes(value);
@@ -711,11 +729,28 @@ impl SystemReport {
             parts.push(format!("{} in cached manifests and indexes", bytes(caches)));
             flags.push("--include-caches");
         }
-        Some(format!(
-            "{} (cudamgr gc --yes {})",
-            parts.join(" and "),
-            flags.join(" ")
-        ))
+        let reclaimable = if parts.is_empty() {
+            String::new()
+        } else {
+            format!(
+                "{} (cudamgr gc --yes {})",
+                parts.join(" and "),
+                flags.join(" ")
+            )
+        };
+        let kept_sentence = kept.map(|(version, bytes)| {
+            format!(
+                "The {} archive of {version} is kept: reinstalling that toolkit reads it \
+                 instead of the network.",
+                crate::install::downloader::format_bytes(bytes)
+            )
+        });
+        match (reclaimable.is_empty(), kept_sentence) {
+            (true, Some(kept)) => Some(kept),
+            (false, Some(kept)) => Some(format!("{reclaimable} {kept}")),
+            (false, None) => Some(reclaimable),
+            (true, None) => None,
+        }
     }
 }
 
@@ -1299,6 +1334,8 @@ mod tests {
             reclaimable_archives_bytes: 0,
             partial_downloads_bytes: 0,
             cache_bytes: 0,
+            kept_archive_version: None,
+            kept_archive_bytes: 0,
         };
         let rendered = report.to_string();
 
@@ -1333,6 +1370,8 @@ mod tests {
             reclaimable_archives_bytes: 0,
             partial_downloads_bytes: 0,
             cache_bytes: 0,
+            kept_archive_version: None,
+            kept_archive_bytes: 0,
         };
         let rendered = report.to_string();
 
