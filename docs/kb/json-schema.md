@@ -114,7 +114,8 @@ libc. Measured boundary and the table are in
 `Serialize` type, not a parallel DTO that can drift (`src/system/report.rs`).
 
 `data.toolkits` (0.67.0) lists every toolkit on the machine with the disk it takes,
-`[{ "version", "path", "bytes" }]`, and `data.reclaimable_archives_bytes` is the part of
+`[{ "version", "path", "bytes", "card_supported", "newest", "card" }]`, and
+`data.reclaimable_archives_bytes` is the part of
 `downloads/<version>/` that `gc --yes --include-archives` would free, and
 `data.partial_downloads_bytes` (0.71.0) is the `.part` total that
 `gc --yes --include-partials` would free. Two fields rather than one, because the bytes are
@@ -124,7 +125,15 @@ totals for one machine. Both are filled by
 `doctor` itself, because the report generator does not read the registry: a tree cudamgr
 installed lives in the state root and never appears in the detection scan. `bytes` is the
 tree as it is on disk, not the `size_bytes` recorded at install time, so a script comparing
-the two is looking at a real discrepancy rather than a stale number. Both fields have a
+the two is looking at a real discrepancy rather than a stale number.
+
+`card_supported`, `newest` and `card` (0.87.0) are that row's own answer to the question
+`toolkit_arch` answers once for the machine: whether this tree's `nvcc` can build for the card
+the same document reports. `newest` is the newest architecture the tree itself knows and `card`
+is the architecture the verdict is about, so a row read on its own is not a claim about
+hardware the reader cannot see. All three are `null` when the question cannot be put: no card
+was read (`system_info.gpu` is absent) or the tree has no `nvcc`. `null` is not `false`; a
+script that gates on this checks for `false`, because `null` is the absence of an answer. Both fields have a
 serde default, so a cache written by an older build reads back as an empty list and `0`
 rather than failing to parse.
 

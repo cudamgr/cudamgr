@@ -6,6 +6,25 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.87.0] - 2026-12-24
+
+**Objective:** Answer the card question for every toolkit `doctor` lists, which is what `verify --all` tells a user it is doing, instead of for one of them.
+
+### Changed
+
+- **Each toolkit row carries its own verdict.** A machine with an `apt` toolkit under `/opt/cuda`
+  and two trees in `~/.cudamgr` had one sentence about one of them, and the reader had to work out
+  which row it belonged to. Every row in `toolkits[]` now carries `card_supported`, `newest` and
+  the `card` the verdict is about, and the text view prints it beside the size:
+  `13.5 at /opt/cuda (6.0 GB) [builds for sm_75]`. The question costs one `nvcc` run per tree,
+  which is the process the single answer already paid for.
+- **A toolkit that cannot be asked says nothing.** No card was read, or the tree's `nvcc` is gone:
+  the row reports `null` rather than claiming the worst, and the `verify` question is left to the
+  command that runs the checks.
+- **The single answer stays where it was.** `toolkit_arch` still names the one toolkit worth
+  using; the rows add to it rather than compete with it, and a test asserts both readings from one
+  document so they cannot drift into two different answers.
+
 ## [0.86.2] - 2026-12-24
 
 **Objective:** Stop two tests from racing over state they share with the rest of the process, which is what made the same commit pass and fail on alternating runs.

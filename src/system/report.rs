@@ -68,6 +68,33 @@ pub struct ToolkitDiskUse {
     pub version: String,
     pub path: std::path::PathBuf,
     pub bytes: u64,
+    /// Whether this toolkit can build for the card in the same report.
+    ///
+    /// `None` when the question cannot be put to it: no card was read, or the tree has no
+    /// `nvcc` left to ask. `verify --all` promises the card answer for every toolkit on the
+    /// machine, and until 0.87.0 `doctor` listed the trees and answered it for one of them.
+    #[serde(default)]
+    pub card_supported: Option<bool>,
+    /// The newest architecture this toolkit knows, as its own `nvcc` reported it.
+    #[serde(default)]
+    pub newest: Option<String>,
+    /// The card the verdict is about, e.g. `sm_120`, so a row read on its own is not a
+    /// claim about a machine the reader cannot see.
+    #[serde(default)]
+    pub card: Option<String>,
+}
+
+/// One line of a toolkit list, borrowing from the report it was built from.
+///
+/// A five-element tuple was the first version of this, and clippy was right that it reads as a
+/// puzzle at the call site: the two fields that matter most here are the card verdict and the
+/// card it is about, and neither is guessable from position four and five.
+struct ToolkitRow<'a> {
+    version: &'a str,
+    path: &'a std::path::Path,
+    bytes: u64,
+    card_supported: Option<bool>,
+    card: Option<&'a str>,
 }
 
 /// Overall compatibility status
@@ -583,51 +610,74 @@ impl SystemReport {
             .driver
             .as_ref()
             .map(|info| info.version.clone());
-        let rows: Vec<(&str, &std::path::Path, u64)> = if self.toolkits.is_empty() {
+        // The card verdict travels with each row, so a machine with three toolkits gets three
+        // answers here and not one. Nothing is asked of a row that has no verdict: the
+        // detection fallback is a scan, and asking its `nvcc` twice would print a different
+        // answer than the JSON document beside it.
+        let rows: Vec<ToolkitRow> = if self.toolkits.is_empty() {
             self.cuda_detection
                 .installations
                 .iter()
-                .map(|installation| {
-                    (
-                        installation.version.as_str(),
-                        installation.install_path.as_path(),
-                        installation.size_bytes,
-                    )
+                .map(|installation| ToolkitRow {
+                    version: installation.version.as_str(),
+                    path: installation.install_path.as_path(),
+                    bytes: installation.size_bytes,
+                    card_supported: None,
+                    card: None,
                 })
                 .collect()
         } else {
             self.toolkits
                 .iter()
-                .map(|toolkit| {
-                    (
-                        toolkit.version.as_str(),
-                        toolkit.path.as_path(),
-                        toolkit.bytes,
-                    )
+                .map(|toolkit| ToolkitRow {
+                    version: toolkit.version.as_str(),
+                    path: toolkit.path.as_path(),
+                    bytes: toolkit.bytes,
+                    card_supported: toolkit.card_supported,
+                    card: toolkit.card.as_deref(),
                 })
                 .collect()
         };
         rows.into_iter()
-            .map(|(version, path, bytes)| {
-                // The driver note is the summary's: the row says what the toolkit is, and the
-                // bracket says whether this driver can run it.
-                let support = REGISTRY.driver_support(version, driver.as_deref());
-                let note = if support.is_known_problem() {
+            .map(
+                |ToolkitRow {
+                     version,
+                     path,
+                     bytes,
+                     card_supported,
+                     card,
+                 }| {
+                    // The driver note is the summary's: the row says what the toolkit is, and the
+                    // bracket says whether this driver can run it.
+                    let support = REGISTRY.driver_support(version, driver.as_deref());
+                    let note = if support.is_known_problem() {
+                        format!(
+                            " [this driver runs CUDA up to {}]",
+                            support.max_cuda.as_deref().unwrap_or("an older line")
+                        )
+                    } else {
+                        String::new()
+                    };
+                    // The card verdict sits before the driver note: whether a toolkit can build
+                    // for this card at all is the question `verify --all` promises to answer, and
+                    // a driver that runs it is no use if the toolkit is too old for the silicon.
+                    let card_note = match (card, card_supported) {
+                        (Some(card), Some(true)) => format!(" [builds for {card}]"),
+                        (Some(card), Some(false)) => {
+                            format!(" [cannot build for this {card} card]")
+                        }
+                        _ => String::new(),
+                    };
                     format!(
-                        " [this driver runs CUDA up to {}]",
-                        support.max_cuda.as_deref().unwrap_or("an older line")
+                        "{} at {} ({}){}{}",
+                        version,
+                        path.display(),
+                        crate::install::downloader::format_bytes(bytes),
+                        card_note,
+                        note
                     )
-                } else {
-                    String::new()
-                };
-                format!(
-                    "{} at {} ({}){}",
-                    version,
-                    path.display(),
-                    crate::install::downloader::format_bytes(bytes),
-                    note
-                )
-            })
+                },
+            )
             .collect()
     }
 

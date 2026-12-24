@@ -1859,10 +1859,18 @@ impl CommandHandler for DoctorHandler {
                 } else {
                     tree_bytes(&installation.install_path)
                 };
+                let (card_supported, newest, card_name) = Self::toolkit_card_verdict(
+                    card,
+                    &installation.version,
+                    &installation.toolkit_path.join(nvcc_name()),
+                );
                 toolkits.push(crate::system::report::ToolkitDiskUse {
                     version: installation.version.clone(),
                     path: installation.install_path.clone(),
                     bytes,
+                    card_supported,
+                    newest,
+                    card: card_name,
                 });
             }
             for (version, path) in &trees {
@@ -1874,10 +1882,15 @@ impl CommandHandler for DoctorHandler {
                 if already_listed {
                     continue;
                 }
+                let (card_supported, newest, card_name) =
+                    Self::toolkit_card_verdict(card, version, &path.join("bin").join(nvcc_name()));
                 toolkits.push(crate::system::report::ToolkitDiskUse {
                     version: version.clone(),
                     path: path.clone(),
                     bytes: tree_bytes(path),
+                    card_supported,
+                    newest,
+                    card: card_name,
                 });
             }
             report.toolkits = toolkits;
@@ -2058,6 +2071,27 @@ impl DoctorHandler {
     /// card" is exactly as answerable as it is for a tree cudamgr downloaded. The answer is
     /// marked `managed: false` because `cudamgr use` cannot select it: reporting it as a
     /// candidate the reader can switch to would send them to a command that refuses.
+    /// The card verdict for one toolkit in the list, so every row can carry its own.
+    ///
+    /// `verify --all` says it checks every toolkit, and `doctor` listed every toolkit while
+    /// answering the card question for one of them. The answer costs one `nvcc` run per
+    /// tree, the same process the single answer already pays for, and nothing at all is
+    /// asked when no card was read: a verdict about an unread card would be a guess.
+    fn toolkit_card_verdict(
+        card: Option<(u32, u32)>,
+        version: &str,
+        nvcc: &std::path::Path,
+    ) -> (Option<bool>, Option<String>, Option<String>) {
+        let Some(card) = card else {
+            return (None, None, None);
+        };
+        match crate::system::toolkit_arch::CardSupport::inspect(version, nvcc, Some(card)) {
+            Some(support) => (support.card_supported, Some(support.newest), support.card),
+            // A tree whose `nvcc` is gone says nothing here rather than claiming the worst.
+            None => (None, None, None),
+        }
+    }
+
     fn system_card_support(
         card: Option<(u32, u32)>,
         detection: &crate::system::cuda::CudaDetectionResult,
