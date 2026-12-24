@@ -191,8 +191,12 @@ fn the_summary_and_the_verbose_report_agree_on_the_rows() {
 fn both_views_say_the_same_thing_about_reclaimable_bytes() {
     let sandbox = Sandbox::new("reclaimable");
     let tree = sandbox.tree("11.8.0", 1024 * 1024);
-    sandbox.register(&[("11.8.0", &tree)]);
-    sandbox.archive("11.8.0", "cuda_11.8.0_linux.run", 3 * 1024 * 1024);
+    // The archive belongs to the tree nobody selected, because the selected one keeps its
+    // own: with a single selected tree there is nothing reclaimable to compare the two
+    // views about.
+    let spare = sandbox.tree("12.1.0", 2048);
+    sandbox.register(&[("11.8.0", &tree), ("12.1.0", &spare)]);
+    sandbox.archive("12.1.0", "cuda_12.1.0_linux.run", 3 * 1024 * 1024);
 
     let summary = text(&sandbox.run(&["doctor"]));
     let verbose = text(&sandbox.run(&["doctor", "--verbose"]));

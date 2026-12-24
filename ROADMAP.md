@@ -90,6 +90,7 @@ The ten releases below are one arc: three commands a person runs when something 
 | 0.86.2 | Stop three tests from racing over state they share with the rest of the process, so the same commit stops passing and failing on alternating runs | `stub()` in `tests/doctor_stub_test.rs` compiling under a process-wide lock, both stubs built in `Sandbox::new` so neither test depends on the other, five green runs of that file where it failed three in a row before, the six signature tests taking `KEY_LOCK`, and five consecutive green `cargo test --lib` runs |
 | 0.87.0 | Answer the card question for every toolkit `doctor` lists, which is what `verify --all` tells a user it does, instead of for one of them | `tests/doctor_all_cards_test.rs`: two registered toolkits whose stub `nvcc` lists end at `compute_120` and `compute_90` on an `sm_120` card, `card_supported` true and false on the two rows, the same two notes in `doctor` and `doctor --verbose`, and the unchanged single answer in `toolkit_arch` |
 | 0.88.0 | Warn at selection time when the toolkit `use` just picked cannot build for the card in this machine, because today that surfaces as a compiler error in someone else's project | `tests/use_card_warning_test.rs`: `use` on the `compute_90`-only tree against an `sm_120` card prints the card and points at `cudamgr doctor`, `use` on the tree that supports it prints neither, and the registry shows the selection happened in both cases |
+| 0.89.0 | Keep the archive of the toolkit in use, because that one file is how a machine with no network reinstalls the tree it is actually running | `tests/gc_selected_archive_test.rs`: the selected tree's archive stays and is named with the reason, another tree's archive is still taken, `doctor` reports one reclaimable archive instead of two, and the text view names the kept file |
 
 ## Planned
 
@@ -99,7 +100,7 @@ An item leaves this table by shipping, not by being reworded.
 
 | Version | Objective | Done when |
 |---|---|---|
-| 0.89.0 | Refuse a `gc --include-archives` that would delete the archive of the toolkit currently selected, because a rollback needs the file this command is about to remove | `tests/gc_selected_archive_test.rs`: the selected tree's archive is kept and named, another tree's archive is still taken, and `--include-archives --yes` reports the kept file instead of deleting it |
+| 0.90.0 | Name the toolkit each `doctor` warning is about, because a machine with three trees gets undifferentiated advice today | `tests/doctor_warning_subject_test.rs`: a driver warning names the version it applies to, a warning that is about the machine stays unlabelled, and the JSON names the same version |
 
 Two things are deliberately not on this list. A macOS build, because CUDA left macOS after
 10.2 and NVIDIA publishes nothing modern for it. And a compiler of our own: `nvcc` is

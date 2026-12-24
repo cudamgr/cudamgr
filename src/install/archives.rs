@@ -41,7 +41,11 @@ impl ArchiveSet {
 /// `trees` is the registry as `(version, install_path)` pairs. The decision is made from
 /// the tree's own marker rather than from the registry, because a registry entry says a
 /// version was installed and a marker says the install finished.
-pub fn install_archives(downloads: &Path, trees: &[(String, PathBuf)]) -> Vec<ArchiveSet> {
+pub fn install_archives(
+    downloads: &Path,
+    trees: &[(String, PathBuf)],
+    selected: Option<&str>,
+) -> Vec<ArchiveSet> {
     let Ok(entries) = std::fs::read_dir(downloads) else {
         return Vec::new();
     };
@@ -84,7 +88,7 @@ pub fn install_archives(downloads: &Path, trees: &[(String, PathBuf)]) -> Vec<Ar
             continue;
         }
         files.sort();
-        let kept = why_kept(&version, trees);
+        let kept = why_kept(&version, trees, selected);
         sets.push(ArchiveSet {
             version,
             path,
@@ -98,7 +102,19 @@ pub fn install_archives(downloads: &Path, trees: &[(String, PathBuf)]) -> Vec<Ar
 }
 
 /// Why a set stays, or `None` when it may go.
-fn why_kept(version: &str, trees: &[(String, PathBuf)]) -> Option<String> {
+fn why_kept(version: &str, trees: &[(String, PathBuf)], selected: Option<&str>) -> Option<String> {
+    // The toolkit in use comes first: when it breaks, `install <version> --force` rebuilds it
+    // from this archive without a network, and that is the one recovery path a machine with
+    // no connection has left. It is stated here rather than in `gc` so that `doctor`, which
+    // sums the reclaimable bytes from this same walk, cannot print a different total for the
+    // same machine.
+    if selected == Some(version) {
+        return Some(
+            "this is the selected toolkit: reinstalling it with --force reads this archive \
+             instead of the network"
+                .to_string(),
+        );
+    }
     let Some((_, tree)) = trees.iter().find(|(name, _)| name == version) else {
         return Some(format!(
             "no {version} tree in the registry, so this is the only copy of that download"

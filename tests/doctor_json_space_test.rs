@@ -112,13 +112,19 @@ impl Drop for Sandbox {
 }
 
 /// Both registered trees appear, with the size on disk, and the reclaimable bytes are named.
+///
+/// The archives belong to two different trees on purpose: the selected toolkit keeps its
+/// archive (a reinstall of the tree in use reads it instead of the network), so the number
+/// this test measures is the one `gc` would actually take.
 #[test]
 fn the_document_names_each_toolkit_size_and_the_reclaimable_bytes() {
     let sandbox = Sandbox::new("both");
     let small = sandbox.tree("11.8.0", 1024 * 1024, false);
     let large = sandbox.tree("12.6.3", 2 * 1024 * 1024, true);
-    sandbox.register(&[("11.8.0", &small), ("12.6.3", &large)]);
+    let spare = sandbox.tree("12.1.0", 512 * 1024, true);
+    sandbox.register(&[("11.8.0", &small), ("12.6.3", &large), ("12.1.0", &spare)]);
     sandbox.archive("12.6.3", 3 * 1024 * 1024);
+    sandbox.archive("12.1.0", 2 * 1024 * 1024);
 
     let document = sandbox.run_json();
     let toolkits = document["data"]["toolkits"]
@@ -146,8 +152,8 @@ fn the_document_names_each_toolkit_size_and_the_reclaimable_bytes() {
     );
     assert_eq!(
         document["data"]["reclaimable_archives_bytes"].as_u64(),
-        Some(3 * 1024 * 1024),
-        "the archives a gc would take: {document}"
+        Some(2 * 1024 * 1024),
+        "the archives a gc would take, which excludes the selected tree's: {document}"
     );
 }
 

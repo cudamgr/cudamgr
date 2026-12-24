@@ -1018,7 +1018,11 @@ impl CommandHandler for GcHandler {
             .map(|version| (version.version.clone(), version.install_path.clone()))
             .collect();
         let downloads_root = root.join("downloads");
-        let archives = crate::install::archives::install_archives(&downloads_root, &trees);
+        let archives = crate::install::archives::install_archives(
+            &downloads_root,
+            &trees,
+            registry.active_version.as_deref(),
+        );
         // The maps an install reads instead of the network. Kept for the same reason the
         // archives are, from the other side: without them an offline reinstall and an offline
         // preview cannot answer, and with them the directory is not invisible.
@@ -1896,11 +1900,15 @@ impl CommandHandler for DoctorHandler {
             report.toolkits = toolkits;
             report.reclaimable_archives_bytes = crate::config::cudamgr_root()
                 .map(|root| {
-                    crate::install::archives::install_archives(&root.join("downloads"), &trees)
-                        .iter()
-                        .filter(|set| set.is_reclaimable())
-                        .map(|set| set.bytes)
-                        .sum()
+                    crate::install::archives::install_archives(
+                        &root.join("downloads"),
+                        &trees,
+                        installed.as_ref().and_then(|r| r.active_version.as_deref()),
+                    )
+                    .iter()
+                    .filter(|set| set.is_reclaimable())
+                    .map(|set| set.bytes)
+                    .sum()
                 })
                 .unwrap_or(0);
             // The other list `gc` reports, summed the same way it sums it, so the two

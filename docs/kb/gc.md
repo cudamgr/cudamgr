@@ -174,3 +174,15 @@ takes every file behind the line: grouping is a display decision.
 Measured on this host the day it shipped: `cudamgr gc` names the manifests, 52.9 KB in total,
 next to two registered trees of 481.8 MB and 6.8 GB. The point is not
 the size on this machine. The point is that the number exists at all.
+
+## The selected toolkit keeps its archive
+
+`--include-archives --yes` takes the finished archives of a tree that records a completed
+install, because the tree is the thing that matters and the download beside it is redundant.
+The exception is the tree in use right now: when it breaks, `install <version> --force` rebuilds
+it from `<root>/downloads/<version>/` and touches the network not at all, which is the only way
+back on a machine that has none. So that one set stays, the run names it in `archives_kept` with
+the reason, and every other tree's archive is still taken.
+
+The rule is not "never delete an archive": it is that the one archive a reader would need to
+recover the toolkit they are actually using is not the one to take by default.

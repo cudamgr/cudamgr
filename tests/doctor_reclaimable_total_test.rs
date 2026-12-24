@@ -73,6 +73,32 @@ impl Sandbox {
         .expect("registry");
     }
 
+    /// A second tree the registry knows about and nobody selected.
+    ///
+    /// The archive half of these tests needs one: a tree in use keeps its own archive, so a
+    /// fixture with a single selected tree has no reclaimable archive at all.
+    fn register_extra(&self, version: &str, tree: &Path) {
+        let text = std::fs::read_to_string(self.root().join("registry.json")).expect("registry");
+        let mut body: serde_json::Value = serde_json::from_str(&text).expect("registry json");
+        let active = body["active_version"].clone();
+        body["versions"]
+            .as_array_mut()
+            .expect("versions")
+            .push(serde_json::json!({
+                "version": version,
+                "install_path": tree.display().to_string(),
+                "is_active": false,
+                "install_date": "2026-12-24T00:00:00Z",
+                "size_bytes": 1,
+            }));
+        body["active_version"] = active;
+        std::fs::write(
+            self.root().join("registry.json"),
+            serde_json::to_string(&body).expect("registry json"),
+        )
+        .expect("registry");
+    }
+
     fn archive(&self, version: &str, name: &str, bytes: usize) {
         let path = self.root().join("downloads").join(version).join(name);
         std::fs::create_dir_all(path.parent().expect("parent")).expect("archive dir");
@@ -121,7 +147,11 @@ fn the_line_and_the_document_name_both_kinds_of_reclaimable_bytes() {
     let sandbox = Sandbox::new("both");
     let tree = sandbox.tree("12.6.3", 4096);
     sandbox.register("12.6.3", &tree);
-    sandbox.archive("12.6.3", "cudart.tar.xz", 3 * 1024 * 1024);
+    // The archive belongs to the tree nobody selected: the selected one keeps its own, so a
+    // fixture with one tree would measure the new rule instead of the line under test.
+    let spare = sandbox.tree("12.1.0", 2048);
+    sandbox.register_extra("12.1.0", &spare);
+    sandbox.archive("12.1.0", "cudart.tar.xz", 3 * 1024 * 1024);
     sandbox.archive("12.6.3", "cublas.tar.xz.part", 512 * 1024);
 
     let (_output, text) = sandbox.run(&["doctor"], false);
@@ -161,7 +191,10 @@ fn doctor_and_gc_agree_about_the_same_bytes() {
     let sandbox = Sandbox::new("agree");
     let tree = sandbox.tree("12.6.3", 4096);
     sandbox.register("12.6.3", &tree);
-    sandbox.archive("12.6.3", "cudart.tar.xz", 2 * 1024 * 1024);
+    // Same reason as above: the archive a `gc` would take belongs to an unselected tree.
+    let spare = sandbox.tree("12.1.0", 2048);
+    sandbox.register_extra("12.1.0", &spare);
+    sandbox.archive("12.1.0", "cudart.tar.xz", 2 * 1024 * 1024);
     sandbox.archive("12.6.3", "cublas.tar.xz.part", 256 * 1024);
 
     let (doctor_output, _) = sandbox.run(&["doctor", "--json"], true);

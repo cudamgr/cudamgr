@@ -128,8 +128,11 @@ fn every_toolkit_is_listed_with_its_disk_use_and_what_gc_could_reclaim() {
     let sandbox = Sandbox::new("both");
     let small = sandbox.tree("11.8.0", 1024 * 1024, false);
     let large = sandbox.tree("12.6.3", 2 * 1024 * 1024, true);
-    sandbox.register(&[("11.8.0", &small), ("12.6.3", &large)]);
-    let archive = sandbox.archive("12.6.3", 3 * 1024 * 1024);
+    // The archive belongs to a tree nobody selected: the selected one keeps its own, because
+    // `install --force` of the toolkit in use reads it instead of the network.
+    let spare = sandbox.tree("12.1.0", 4096, true);
+    sandbox.register(&[("11.8.0", &small), ("12.6.3", &large), ("12.1.0", &spare)]);
+    let archive = sandbox.archive("12.1.0", 3 * 1024 * 1024);
 
     let output = sandbox.run(&["doctor"]);
     let text = combined(&output);

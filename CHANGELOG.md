@@ -6,6 +6,25 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.89.0] - 2026-12-24
+
+**Objective:** Keep the archive of the toolkit in use, because that one file is how a machine with no network reinstalls the tree it is actually running.
+
+### Changed
+
+- **`gc --include-archives` leaves the selected toolkit's archive alone.** The archive beside a
+  finished tree is redundant until the tree breaks: then `install <version> --force` rebuilds it
+  from `<root>/downloads/<version>/` and touches the network not at all, which is the only way
+  back on a machine that has none. That one set stays, the run names it in `archives_kept` with
+  the reason, and every other tree's archive is still taken.
+- **The rule lives in the archive walk, not in `gc`.** `doctor` sums the same walk into
+  `reclaimable_archives_bytes`, so a rule written only in `gc` would have made the two commands
+  print different totals for one machine, which is the thing the pair was built to prevent. A
+  test asserts both readings of the same fixture.
+- **Five existing fixtures now own an unselected tree, or select nothing.** They were written
+  when any completed tree's archive was reclaimable, so each one measured the new rule by
+  accident. None of them changed what it asserts about `gc` or `doctor`.
+
 ## [0.88.0] - 2026-12-24
 
 **Objective:** Warn at the moment of selection when the toolkit just picked cannot build for the card in this machine, instead of leaving that to a compiler error in someone else's project.

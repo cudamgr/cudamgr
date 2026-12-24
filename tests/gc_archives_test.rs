@@ -62,15 +62,21 @@ impl Sandbox {
     /// The fixture is built with `serde_json`, not `format!`: a Windows path in a JSON
     /// string needs its backslashes escaped, and a fixture that cannot be parsed fails the
     /// test that was meant to check something else.
+    /// Register the trees with nothing selected.
+    ///
+    /// The selected toolkit keeps its own archive, because `install --force` of the tree in
+    /// use reads it instead of the network, so a fixture that selected one would be measuring
+    /// that rule rather than the archive handling these tests are about. That rule has its own
+    /// file, `tests/gc_selected_archive_test.rs`. Nothing selected is also a real machine: one
+    /// where `use` has never run.
     fn register(&self, entries: &[(&str, &Path)]) {
         let versions: Vec<serde_json::Value> = entries
             .iter()
-            .enumerate()
-            .map(|(index, (version, tree))| {
+            .map(|(version, tree)| {
                 serde_json::json!({
                     "version": version,
                     "install_path": tree.display().to_string(),
-                    "is_active": index == 0,
+                    "is_active": false,
                     "install_date": "2026-12-01T00:00:00Z",
                     "size_bytes": 1,
                 })
@@ -78,7 +84,7 @@ impl Sandbox {
             .collect();
         let body = serde_json::json!({
             "versions": versions,
-            "active_version": entries.first().map(|(version, _)| *version),
+            "active_version": serde_json::Value::Null,
         });
         std::fs::write(
             self.root().join("registry.json"),
