@@ -199,12 +199,25 @@ mod tests {
         (signing, hex)
     }
 
+    /// The trusted key is process-wide, so these tests take turns.
+    ///
+    /// Every test here calls `set_key`, and `cargo test` runs them on parallel threads: without a
+    /// lock, one test's key replaces another's mid-verification and the failure reads
+    /// "the signature ... does not verify", which is a sentence about the wrong thing. Measured
+    /// on 23 December 2026 as an intermittent red `cargo test --lib`.
+    static KEY_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    fn exclusive() -> std::sync::MutexGuard<'static, ()> {
+        KEY_LOCK.lock().unwrap_or_else(|error| error.into_inner())
+    }
+
     fn set_key(hex: &str) {
         std::env::set_var("CUDAMGR_TRUSTED_KEY", hex);
     }
 
     #[test]
     fn a_signature_over_the_exact_bytes_verifies() {
+        let _guard = exclusive();
         let (signing, hex) = keypair();
         set_key(&hex);
 
@@ -216,6 +229,7 @@ mod tests {
 
     #[test]
     fn one_changed_byte_in_the_sums_is_refused() {
+        let _guard = exclusive();
         let (signing, hex) = keypair();
         set_key(&hex);
 
@@ -231,6 +245,7 @@ mod tests {
 
     #[test]
     fn a_signature_from_another_key_is_refused() {
+        let _guard = exclusive();
         let (_, hex) = keypair();
         set_key(&hex);
 
@@ -243,6 +258,7 @@ mod tests {
 
     #[test]
     fn a_truncated_signature_says_so_instead_of_passing() {
+        let _guard = exclusive();
         let (signing, hex) = keypair();
         set_key(&hex);
 
@@ -255,6 +271,7 @@ mod tests {
 
     #[test]
     fn the_hex_spelling_of_a_signature_is_accepted() {
+        let _guard = exclusive();
         let (signing, hex) = keypair();
         set_key(&hex);
 
@@ -271,6 +288,7 @@ mod tests {
 
     #[test]
     fn a_key_that_is_not_hex_is_named_as_the_problem() {
+        let _guard = exclusive();
         set_key("zz");
 
         let error = verify_sums(b"sums", &[0u8; 64]).expect_err("a broken key must not verify");

@@ -183,24 +183,46 @@ fn doctor_compares_a_real_card_with_a_real_compiler_on_this_platform() {
         .unwrap_or_else(|e| panic!("one document ({e}): {stdout}{stderr}"));
 
     let support = &value["data"]["toolkit_arch"];
-    assert_eq!(
-        support["card"], "sm_120",
-        "the card came from the driver: {stdout}"
-    );
     assert_eq!(support["toolkit"], "11.8.0", "{stdout}");
     assert_eq!(support["newest"], "compute_90", "{stdout}");
-    assert_eq!(support["card_supported"], false, "{stdout}");
     assert_eq!(
         support["selected"], false,
         "nothing is selected on this machine: {stdout}"
     );
 
-    // And the prose says the same thing, because both views come from one document.
-    let (prose, _, _) = sandbox.run(&["doctor"]);
-    assert!(
-        prose.contains("cannot build for this sm_120 card"),
-        "the sentence has to match the document: {prose}"
-    );
+    // The card half is a Linux assertion, and the reason is the platform, not the code: Windows
+    // reads the adapter and its compute capability from WMI, so a runner with `Microsoft Hyper-V
+    // Video` has no NVIDIA card for a PATH'd `nvidia-smi` stub to describe. The driver half is
+    // still read from the stub, which is why the document above carries `620.85.02` on both.
+    #[cfg(unix)]
+    {
+        assert_eq!(
+            support["card"], "sm_120",
+            "the card came from the driver: {stdout}"
+        );
+        assert_eq!(support["card_supported"], false, "{stdout}");
+
+        // And the prose says the same thing, because both views come from one document.
+        let (prose, _, _) = sandbox.run(&["doctor"]);
+        assert!(
+            prose.contains("cannot build for this sm_120 card"),
+            "the sentence has to match the document: {prose}"
+        );
+    }
+    #[cfg(windows)]
+    {
+        // A runner has no NVIDIA adapter, so the answer is still an answer: the toolkit list was
+        // read from a real executable, and the card is simply not there to compare.
+        assert!(
+            support["card"].is_null(),
+            "no NVIDIA adapter means no card, not a guessed one: {stdout}"
+        );
+        assert_ne!(
+            support["card_supported"],
+            serde_json::json!(false),
+            "and no verdict against a card that was never read: {stdout}"
+        );
+    }
 }
 
 /// The machine most NVIDIA users actually have: a toolkit from `apt` or the NVIDIA

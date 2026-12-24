@@ -6,6 +6,26 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.86.2] - 2026-12-24
+
+**Objective:** Stop two Windows-only test failures from hiding behind each other, so a green job means the suite passed on the platform NVIDIA users run.
+
+### Fixed
+
+- **The stub `doctor` test asserted a card on a machine that has none.** Windows reads the
+  adapter and its compute capability from WMI, so a runner whose display device is
+  `Microsoft Hyper-V Video` has no NVIDIA card for a PATH'd `nvidia-smi` stub to describe. The
+  document was right and the assertion was wrong: the card half is a Unix claim, and on Windows
+  the test now asserts that no card is reported rather than inventing one. The toolkit list,
+  the `newest` architecture and `selected` are read from a real compiled stub on both platforms
+  and stay asserted on both.
+- **The signature tests shared one process-wide key.** Six tests each call `set_key`, and
+  `cargo test` runs them on parallel threads, so one test's key could replace another's mid
+  verification and the failure read "the signature ... does not verify", a sentence about the
+  wrong thing. Measured on this host as an intermittent red `cargo test --lib`, then five green
+  runs in a row after the lock. That is the third instance of this class in this file's history,
+  which is why `docs/kb/testing.md` states the rule rather than the incident.
+
 ## [0.86.1] - 2026-12-24
 
 **Objective:** Stop the cache grouping from reading only the Linux separator, so a Windows machine groups its manifests instead of calling them `other`.

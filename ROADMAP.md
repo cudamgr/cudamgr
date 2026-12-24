@@ -87,6 +87,7 @@ The ten releases below are one arc: three commands a person runs when something 
 | 0.85.0 | Have `doctor` name the cache the same way `gc` does, so the two commands that report reclaimable bytes keep agreeing after 0.84.0 | `tests/doctor_cache_test.rs`, four tests: 100.0 KB named in the summary with `--include-caches`, the same sentence in both views, `cache_bytes` equal to the sum of `gc`'s items, and no sentence on a machine with no cache |
 | 0.86.0 | Group the cache lines in `gc` by kind, so a machine with a year of cached manifests gets one line with a total instead of a wall of them | `tests/gc_cache_grouped_test.rs`, three tests: six manifests as one line with `60.0 KB`, `--include-caches` still taking all eight files, and `cache_groups` adding up to `caches[]` |
 | 0.86.1 | Stop the cache grouping from reading only the Linux separator, so a Windows machine groups its manifests instead of calling them `other` | `the_cache_kind_reads_both_path_separators` in `src/cli/tests.rs`, which feeds a Windows-shaped name on any host, and a green Windows job |
+| 0.86.2 | Stop two Windows-only test failures from hiding behind each other, so a green job means the suite passed on the platform NVIDIA users run | the card half of `tests/doctor_stub_test.rs` gated to Unix with the WMI reason recorded, `a_key_that_is_not_hex_is_named_as_the_problem` and its five siblings taking a lock, and five consecutive green `cargo test --lib` runs |
 
 ## Planned
 
