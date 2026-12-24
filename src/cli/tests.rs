@@ -54,12 +54,14 @@ fn test_logs_args_validation() {
     let args = LogsArgs {
         lines: 50,
         path: false,
+        follow: false,
     };
     assert!(args.validate().is_ok());
 
     let args = LogsArgs {
         lines: 0,
         path: false,
+        follow: false,
     };
     assert!(args.validate().is_err());
 }
@@ -114,6 +116,7 @@ fn test_command_handlers_exist() {
     let _logs_handler = LogsHandler::new(LogsArgs {
         lines: 50,
         path: false,
+        follow: false,
     });
 }
 

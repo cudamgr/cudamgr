@@ -92,6 +92,7 @@ The ten releases below are one arc: three commands a person runs when something 
 | 0.88.0 | Warn at selection time when the toolkit `use` just picked cannot build for the card in this machine, because today that surfaces as a compiler error in someone else's project | `tests/use_card_warning_test.rs`: `use` on the `compute_90`-only tree against an `sm_120` card prints the card and points at `cudamgr doctor`, `use` on the tree that supports it prints neither, and the registry shows the selection happened in both cases |
 | 0.89.0 | Keep the archive of the toolkit in use, because that one file is how a machine with no network reinstalls the tree it is actually running | `tests/gc_selected_archive_test.rs`: the selected tree's archive stays and is named with the reason, another tree's archive is still taken, `doctor` reports one reclaimable archive instead of two, and the text view names the kept file |
 | 0.90.0 | Explain the archive `gc` keeps, because a smaller total with no explanation reads like a file the command missed | `tests/gc_selected_archive_test.rs`: the `doctor` sentence names the kept archive and the reason, the document carries `kept_archive_version` and `kept_archive_bytes`, and the same run still reports one reclaimable archive |
+| 0.91.0 | Let `cudamgr logs` follow the file while a long install runs, because the command it points at today is a snapshot taken after the fact | `tests/logs_follow_test.rs`: `--follow` prints the tail, then a line appended while it is running, then rereads a rotated file; an empty log reads as waiting; `--follow --json` and `--follow --path` are refused with the reason |
 
 ## Planned
 
@@ -101,7 +102,7 @@ An item leaves this table by shipping, not by being reworded.
 
 | Version | Objective | Done when |
 |---|---|---|
-| 0.91.0 | Let `cudamgr logs` follow the file while a long install runs, because the command it points at today is a snapshot taken after the fact | `tests/logs_follow_test.rs`: `logs --follow` prints a line appended while it is running and stops on Ctrl-C, and `logs --follow --json` is refused with the reason rather than printing half a document |
+| 0.92.0 | Finish the rotated file in `logs --follow`, because the writer moves the lines it just wrote to `cudamgr.log.1` and the follower is watching the other path | `tests/logs_rotation_test.rs`: a line appended to `cudamgr.log.1` after the rename is printed, the new file is then followed from its first line, and nothing is printed twice |
 
 Two things are deliberately not on this list. A macOS build, because CUDA left macOS after
 10.2 and NVIDIA publishes nothing modern for it. And a compiler of our own: `nvcc` is

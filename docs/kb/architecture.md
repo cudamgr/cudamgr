@@ -48,7 +48,7 @@ forward the inner message verbatim, so the dedup is load-bearing, not cosmetic.
 | `current` | `CurrentHandler` `:987`, `:991` | report only |
 | `pin` | `PinHandler` `:1032`, `:1044` | writes `.cuda-version` |
 | `init` | `InitHandler` `:1098`, `:1110` | prints the hook |
-| `logs` | `LogsHandler` `:1537` | `hide = true` (`:43`); returns "not yet implemented" (`:1553-1557`) |
+| `logs` | `LogsHandler` | Reads `<root>/logs/cudamgr.log`: `--lines`, `--path` (name the file), and `--follow` since 0.91.0, which prints the tail and then every line appended. `--follow` refuses `--json` and `--path`. |
 
 `logs` is hidden and unimplemented. Never ask a user for its output, see
 [triage.md](triage.md).

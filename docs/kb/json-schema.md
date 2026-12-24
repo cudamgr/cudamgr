@@ -433,6 +433,11 @@ yet, so a caller should read `exists` rather than infer from the exit code. `lin
 present, so a filter never has to tell absent from empty. `--path` does not add a field:
 `path` is always there, and the flag only decides which text view prints.
 
+`--follow` (0.91.0) has no document and refuses to share the flag with `--json`, with the reason
+in the error rather than a half-printed envelope: a stream of lines after one JSON object is not
+readable by anything. Callers that want both run `logs --json` for the snapshot and follow the
+file themselves, or drop `--json`.
+
 ### `install`
 
 Dry run and a real install emit the same shape, differing only in `dry_run` and

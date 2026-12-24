@@ -464,6 +464,9 @@ pub struct LogsArgs {
     /// Print the log file's path and exit, without reading it
     #[arg(long)]
     pub path: bool,
+    /// Keep printing lines as they are written, until interrupted
+    #[arg(short, long)]
+    pub follow: bool,
 }
 
 impl LogsArgs {
@@ -477,6 +480,25 @@ impl LogsArgs {
         if self.lines > 10000 {
             return Err(CudaMgrError::Cli(
                 "Number of lines cannot exceed 10000".to_string(),
+            ));
+        }
+
+        if self.follow && self.path {
+            return Err(CudaMgrError::Cli(
+                "`logs --follow` streams the file, and `--path` only names it. Ask for one of \
+                 them."
+                    .to_string(),
+            ));
+        }
+
+        // A stream has no single document: emitting an envelope and then hundreds of lines
+        // would break every parser that reads this command, so the combination is refused
+        // here rather than half-printed.
+        if self.follow && crate::cli::json::enabled() {
+            return Err(CudaMgrError::Cli(
+                "`logs --follow` prints lines as they arrive, so it has no document to emit. \
+                 Run `cudamgr logs --json` for a snapshot, or drop `--json` to follow."
+                    .to_string(),
             ));
         }
 
@@ -6239,6 +6261,99 @@ impl LogsHandler {
     /// logged anything yet, and a caller that treated a missing file as an error would
     /// fail on the state most likely to be healthy. `lines` is always present so a jq
     /// filter never has to distinguish "absent" from "empty".
+    /// Print the tail, then every line appended after this point, until interrupted.
+    ///
+    /// No signal handler: `Ctrl-C` terminates the process the way it terminates `tail -f`, and
+    /// a follow loop that is being killed has nothing left to flush. What the loop does handle
+    /// is rotation, because the writer renames this file to `cudamgr.log.1` when it passes
+    /// 2 MiB and a follower reading a shorter file would otherwise reprint the new one from
+    /// the start as if it were an append.
+    fn follow(path: &std::path::Path, lines: usize) -> CudaMgrResult<()> {
+        use std::io::{Read, Seek, SeekFrom};
+
+        let mut offset: u64 = 0;
+        // A log is written line by line, so the last line of a file can be half-written. It
+        // is held here until its newline arrives, which is also why the printed tail drops it.
+        let mut pending = String::new();
+        match std::fs::read_to_string(path) {
+            Ok(body) => {
+                let mut complete = body.as_str();
+                if !body.ends_with('\n') {
+                    pending = body
+                        .rsplit_once('\n')
+                        .map(|(_, tail)| tail.to_string())
+                        .unwrap_or_else(|| body.clone());
+                    complete = &body[..body.len() - pending.len()];
+                }
+                for line in crate::logging::tail_lines(complete, lines) {
+                    println!("{line}");
+                }
+                offset = body.len() as u64;
+                // An empty file is the normal state of a fresh install: the writer creates it
+                // on the first run, before it has anything to say. "Following" with no lines
+                // under it reads as a follower that is broken rather than one that is early.
+                if body.is_empty() {
+                    OutputFormatter::info(&format!(
+                        "{} is empty. Waiting for the first line.",
+                        path.display()
+                    ));
+                    println!();
+                    println!("  Interrupt to stop.");
+                } else {
+                    OutputFormatter::info("Following. Interrupt to stop.");
+                }
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                OutputFormatter::info(&format!(
+                    "No log file yet at {}. Waiting for the first line.",
+                    path.display()
+                ));
+                println!();
+                println!("  Interrupt to stop.");
+            }
+            Err(error) => {
+                return Err(CudaMgrError::Cli(format!(
+                    "Cannot read {}: {}",
+                    path.display(),
+                    error
+                )))
+            }
+        }
+
+        loop {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            let Ok(metadata) = std::fs::metadata(path) else {
+                continue;
+            };
+            let length = metadata.len();
+            if length < offset {
+                // Rotated or truncated: what is there now is new, and rereading it from zero
+                // is the honest answer rather than skipping it.
+                offset = 0;
+                pending.clear();
+            }
+            if length == offset {
+                continue;
+            }
+            let Ok(mut file) = std::fs::File::open(path) else {
+                continue;
+            };
+            if file.seek(SeekFrom::Start(offset)).is_err() {
+                continue;
+            }
+            let mut added = String::new();
+            if file.read_to_string(&mut added).is_err() {
+                continue;
+            }
+            offset = length;
+            pending.push_str(&added);
+            while let Some(position) = pending.find('\n') {
+                let line: String = pending.drain(..=position).collect();
+                println!("{}", line.trim_end_matches(['\r', '\n']));
+            }
+        }
+    }
+
     fn emit_json(args: &LogsArgs) -> CudaMgrResult<()> {
         use serde::Serialize;
 
@@ -6293,6 +6408,10 @@ impl CommandHandler for LogsHandler {
         if self.args.path {
             println!("{}", path.display());
             return Ok(());
+        }
+
+        if self.args.follow {
+            return Self::follow(&path, self.args.lines);
         }
 
         let body = match std::fs::read_to_string(&path) {

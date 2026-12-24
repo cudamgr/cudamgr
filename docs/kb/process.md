@@ -348,3 +348,20 @@ refuses to publish when it is empty or has no objective line. A candidate tag bo
 `Unreleased` entry, because that is the text it is testing. `generate_release_notes: true`
 is gone, deliberately: commit subjects are written for the person reviewing a diff, and
 the release page is read by someone who will never open one.
+
+## Following a log is a different command
+
+`logs` answers "what already happened", which is the wrong question while an install is running.
+`logs --follow` prints the tail and then every line appended after it. Four decisions are worth
+keeping:
+
+- **No signal handler.** `Ctrl-C` terminates the process the way it terminates `tail -f`; a
+  follower that is being killed has nothing to flush. The loop's only real work is the file.
+- **A shorter file is a rotation, not an error.** The writer renames the log at 2 MiB and starts a
+  new one, so the loop resets its offset and rereads from zero instead of reading from an offset
+  past the end of the new file.
+- **An empty file is the normal fresh state.** The writer creates the log before it has anything
+  to say, so the command says it is waiting for the first line rather than printing a heading with
+  nothing under it.
+- **A stream refuses `--json`.** Half an envelope plus a stream of lines is unreadable by any
+  parser, so the combination is an error with the reason, not a half-print.

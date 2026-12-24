@@ -6,6 +6,26 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.91.0] - 2026-12-24
+
+**Objective:** Let `cudamgr logs` follow the file while a long install runs, because the command it pointed at was a snapshot taken after the fact.
+
+### Added
+
+- **`logs --follow`, or `-f`.** It prints the tail (`--lines`, default 50) and then every line
+  appended after that point, which is the question a reader has while a four gigabyte install is
+  running. Interrupting stops it, the same way it stops `tail -f`. The loop rereads the file when
+  it gets shorter, because the writer rotates it at 2 MiB and a follower that kept its old offset
+  would silently skip the new content.
+- **An empty log reads as waiting, not as following.** A fresh install creates the file before it
+  has anything to say, so `--follow` says it is waiting for the first line instead of printing a
+  heading with nothing under it. A log that does not exist yet is the same state and the same
+  sentence.
+- **Two combinations are refused with the reason.** `--follow --json` has no single document to
+  emit, and half an envelope plus a stream would break every parser of this command; `--follow
+  --path` answers a different question. Both name the problem instead of printing something
+  unusable.
+
 ## [0.90.0] - 2026-12-24
 
 **Objective:** Explain the archive `gc` keeps, because a smaller total with no explanation reads like a file the command missed.
